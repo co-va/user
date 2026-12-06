@@ -1,5 +1,8 @@
 # USER — карта бизнес-готовности и аудит дублирования
 
+> **07.12.2026 — обязательное решение владельца для каждого нового чата:** [BUSINESS_ARCHITECTURE.md — актуальная граница Core/Professional и порядок продолжения](https://github.com/co-va/core/blob/staging/BUSINESS_ARCHITECTURE.md). Прикладная бизнес-логика Professional, в том числе склад и себестоимость, переносится в Professional; Core — общая платформа и хранение фактов. Старые указания об обратном исторические. Не выпускать в main до отдельного решения владельца. Не начинать заново.
+
+
 **Дата:** 13.11.2026  
 **Область:** только `co-va/user`. Эталон, с которого начат аудит: `main = staging = ba8334c9f733ce5ac3aec6c5b0cc82ef2da3163f`.  
 **Нормативные источники:** `co-va/core/staging/BUSINESS_ARCHITECTURE.md`, `COMMERCIAL_TARIFF_CONTRACT.md`; готовность инструментов управляется в Core через `AdminToolReadiness`, **не** определяется процентом тарифа.  
