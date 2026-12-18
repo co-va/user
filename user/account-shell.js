@@ -1462,11 +1462,13 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
   const removedAt = record.deleted ? receiptMoment(record.deletedAt) : '';
   const statuses = requestStatuses(record);
   const cancelled = ['cancelled', 'canceled'].includes(String(record.status || '').toLowerCase());
-  const startsAt = Date.parse(`${String(record.date || '').slice(0, 10)}T${String(record.from || '').slice(0, 5)}:00`);
+  const expectedVisit = overview || overviewBookings([record]).length > 0;
   const recordStatus = record.deleted ? 'Удалена'
-    : cancelled || statuses.action === 'cancelled' ? 'Отменена'
-    : overview ? (record.confirmed === true ? 'Подтверждена' : (startsAt > Date.now() ? 'Предстоящая' : ''))
-    : statuses.action === 'booked' ? '' : ACTION_STATUS_LABELS[statuses.action];
+    : cancelled || statuses.action === 'cancelled' ? 'Отмена записи'
+    : record.attendance === 'no-show' || statuses.visit === 'no-show' ? 'Неявка'
+    : record.completed === true ? 'Визит завершён'
+    : record.confirmed === true ? 'Подтверждённый визит'
+    : expectedVisit ? 'Ожидание визита' : '';
   const payment = record.payment || {};
   const paid = receiptAmount(payment.paid);
   const due = receiptAmount(payment.due);
@@ -1502,7 +1504,7 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
       <div class="record-confirmation-notice__row"><span>Место визита</span><strong class="overview-receipt__place-name history-receipt__service-name" title="${escapeHtml(place.name)}">${escapeHtml(place.name || (place.address ? '' : '—'))}</strong></div>
       ${place.address ? `<div class="overview-receipt__place-address history-receipt__service-name" title="${escapeHtml(place.address)}">${escapeHtml(place.address)}</div>` : ''}
     </div>` : ''}
-    ${recordStatus ? row('Статус записи', recordStatus, record.deleted ? [removedBy, removedAt || '—'] : []) : ''}
+    ${recordStatus ? row(record.deleted ? 'Статус записи' : 'Статус визита', recordStatus, record.deleted ? [removedBy, removedAt || '—'] : []) : ''}
     ${serviceRows ? `<div class="record-confirmation-notice__procedures">${serviceRows}</div>` : ''}
     ${total == null ? '' : row('Итого', money(total))}
     ${row('Оплата', paymentStatus)}
