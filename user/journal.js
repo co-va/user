@@ -772,7 +772,7 @@ function historyRemovable(item) {
   return tenantId && id ? { key: 'r' + hidden, tenantId, id, hidden, type: 'record' } : null;
 }
 
-function bindHistorySelection(root, selection, items, ordered, hiddenKeys, draw) {
+function bindHistorySelection(root, selection, ordered, hiddenKeys, draw) {
   if (!selection) return;
   const { toolbar, keys } = selection;
   const allowed = new Map(ordered.map(historyRemovable).filter(Boolean).map((item) => [item.key, item]));
@@ -783,7 +783,7 @@ function bindHistorySelection(root, selection, items, ordered, hiddenKeys, draw)
   const selectAll = toolbar.querySelector('[data-selection-value="all"]');
   const remove = toolbar.querySelector('[data-history-remove-selected]');
   const controls = Array.from(root.querySelectorAll('[data-selection-value]'));
-  const total = items.length.toLocaleString('ru-RU');
+  const total = ordered.length.toLocaleString('ru-RU');
   const sync = () => {
     const selected = keys.size.toLocaleString('ru-RU');
     counter.textContent = `${total} / ${selected}`;
@@ -873,7 +873,7 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
 
     if (!items.length) {
       root.innerHTML = emptyState(historyQuery ? 'История пуста' : 'Список', 'Записей и событий пока нет.');
-      if (historyQuery) bindHistorySelection(root, historySelection, items, items, hiddenKeys, draw);
+      if (historyQuery) bindHistorySelection(root, historySelection, items, hiddenKeys, draw);
       return;
     }
 
@@ -883,7 +883,7 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
         ? v2ListEntries(ordered.map(historyItemCard))
         : emptyState('Ничего не найдено', 'Измените запрос или фильтр.');
       bindListItems(root, recordRows, eventRows, deletedRows, draw, onOpenHistoryReceipt);
-      bindHistorySelection(root, historySelection, items, ordered, hiddenKeys, draw);
+      bindHistorySelection(root, historySelection, ordered, hiddenKeys, draw);
       return;
     }
 

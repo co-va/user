@@ -401,11 +401,16 @@ try {
   assert.equal(await cards.first().locator('.note-sticker--event .note-sticker__title').textContent(), 'Консультация');
   await historySearch.fill('несуществующее');
   await h.getByText('Ничего не найдено').waitFor();
+  assert.equal(await h.locator('[data-history-count]').textContent(), '0 / 0', 'The total follows search too');
   await historySearch.fill('');
   await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
   await h.getByRole('checkbox', { name: 'События', exact: true }).click();
   assert.equal(await historyList.locator('[data-user-history-record]').count(), 0, 'Event filter hides records');
   assert.equal(await historyList.locator('[data-user-history-event]').count(), 1);
+  assert.equal(await h.locator('[data-history-count]').textContent(), '1 / 0', 'The total follows the event filter');
+  await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
+  await h.getByRole('checkbox', { name: 'Записи', exact: true }).click();
+  assert.equal(await h.locator('[data-history-count]').textContent(), '4 / 0', 'The total excludes events when looking at bookings');
   await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
   await h.getByRole('checkbox', { name: 'Всё', exact: true }).click();
   await h.getByRole('button', { name: 'Сортировка', exact: true }).click();
