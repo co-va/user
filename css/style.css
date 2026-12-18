@@ -7,16 +7,21 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
 .app-shell:has([data-v2-app]){position:fixed;top:var(--ui-visual-top,0px);left:0;right:0;transform:translateX(var(--ui-visual-left,0px));height:var(--app-stable-vh,100dvh);min-height:0;padding-top:0;overflow:hidden;background:var(--surface-dark)}
 
 /* User root H screen: compact actions are separate from forms and records. */
-.app-shell:has([data-user-h-shell]) { width: 100%; }
+.app-shell:has([data-user-h-shell]) {
+  --user-h-screen-height: var(--app-stable-vh, 100dvh);
+  width: 100%;
+  height: var(--user-h-screen-height);
+}
 /* H navigation follows the visible screen; form keyboards still use the
    shared stable viewport so an editor does not move while typing. */
-html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { height: 100dvh; }
+html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-height: 100dvh; }
 .user-h-shell.v2-app {
   width: 100%;
   max-width: none;
   min-height: 0;
-  height: 100%;
-  max-height: 100%;
+  height: var(--user-h-screen-height, 100dvh);
+  max-height: var(--user-h-screen-height, 100dvh);
+  --user-h-nav-safe: max(4px, calc(env(safe-area-inset-bottom, 0px) - 6px));
   padding-top: 0;
   display: flex;
   flex-direction: column;
@@ -65,8 +70,10 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { height: 100dvh; }
 }
 .user-h-tools .user-h-control > svg { width: 20px; height: 20px; }
 .user-h-shell .user-h-stage {
+  position: static;
   display: flex;
   flex-direction: column;
+  padding-bottom: calc(60px + var(--user-h-nav-safe));
 }
 .user-h-body {
   flex: 1;
@@ -76,6 +83,10 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { height: 100dvh; }
   padding-bottom: 12px;
 }
 .user-h-navigation {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 0;
+  bottom: 0;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
@@ -83,7 +94,7 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { height: 100dvh; }
   gap: 5px;
   flex: none;
   padding-top: 6px;
-  padding-bottom: max(4px, calc(env(safe-area-inset-bottom, 0px) - 6px));
+  padding-bottom: var(--user-h-nav-safe);
 }
 .user-h-control, .user-h-avatar {
   appearance: none;
