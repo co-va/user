@@ -482,7 +482,16 @@ try {
   await deletedMenu.click();
   await menu.getByRole('button', { name: 'Удалить', exact: true }).click();
   await page.getByText('Убрать запись из истории?', { exact: true }).first().waitFor();
-  await page.locator('[data-user-confirm-removal]').click();
+  const confirmRemove = page.locator('[data-user-confirm-removal]');
+  const cancelRemove = page.locator('[data-user-cancel-removal]');
+  const [confirmBox, cancelBox, actionsBox] = await Promise.all([
+    confirmRemove.boundingBox(), cancelRemove.boundingBox(), page.locator('.modal-actions--split').boundingBox(),
+  ]);
+  assert.ok(confirmBox && cancelBox && actionsBox, 'Both confirmation actions are visible');
+  assert.ok(Math.abs(confirmBox.x - actionsBox.x) < 1, 'Delete is aligned to the left edge');
+  assert.ok(Math.abs(cancelBox.x + cancelBox.width - actionsBox.x - actionsBox.width) < 1, 'Cancel is aligned to the right edge');
+  assert.ok(Math.abs(confirmBox.y - cancelBox.y) < 1 && confirmBox.x + confirmBox.width < cancelBox.x, 'Both compact actions share one row');
+  await confirmRemove.click();
   await status('deleted').waitFor({ state: 'detached' });
   assert.deepEqual(hiddenRecords, [{ tenantId: 'perf-tenant', recordId: 'perf-deleted' }], 'Only writes Account visibility; leaves professional booking unchanged');
   await bottomMenu.getByRole('button', { name: 'Обзор' }).click();
