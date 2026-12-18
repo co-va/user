@@ -485,7 +485,7 @@ try {
   const confirmRemove = page.locator('[data-user-confirm-removal]');
   const cancelRemove = page.locator('[data-user-cancel-removal]');
   const [confirmBox, cancelBox, actionsBox] = await Promise.all([
-    confirmRemove.boundingBox(), cancelRemove.boundingBox(), page.locator('.modal-actions--split').boundingBox(),
+    confirmRemove.boundingBox(), cancelRemove.boundingBox(), page.locator('.modal--bottom .modal-actions').boundingBox(),
   ]);
   assert.ok(confirmBox && cancelBox && actionsBox, 'Both confirmation actions are visible');
   assert.ok(Math.abs(confirmBox.x - actionsBox.x) < 1, 'Delete is aligned to the left edge');

@@ -93,7 +93,7 @@ export function confirmRemoval({ title = 'Удалить?', message = '', onConf
   if (typeof onConfirm !== 'function') return null;
   const layer = mountModal(document.body, modal(`
     <div class="modal-title"><h2>${escapeHtml(title)}</h2>${message ? `<p>${escapeHtml(message)}</p>` : ''}</div>
-    <div class="modal-actions modal-actions--split">
+    <div class="modal-actions">
       ${button('Удалить', { variant: 'danger', data: 'data-user-confirm-removal' })}
       ${button('Отмена', { variant: 'outline', data: 'data-user-cancel-removal' })}
     </div>`, { variant: 'x', title, xRole: 'action' }));
