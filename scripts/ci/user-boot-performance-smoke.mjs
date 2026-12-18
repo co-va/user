@@ -130,8 +130,22 @@ try {
     ['Назад', 'm9 10-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4'],
   ], 'All standard Q and Z headers use the single common back icon');
   const photo = toolbar.getByRole('button', { name: 'Фото', exact: true });
-  assert.equal(await photo.evaluate((button) => getComputedStyle(button).backgroundColor), 'rgb(255, 255, 255)');
+  assert.deepEqual(await photo.evaluate((button) => {
+    const paint = getComputedStyle(button);
+    return [paint.backgroundColor, paint.borderTopColor];
+  }), ['rgb(255, 255, 255)', 'rgb(47, 51, 56)'], 'Photo has white fill and the H outline');
+  const photoBeforeChange = await photo.boundingBox();
+  const save = toolbar.getByRole('button', { name: 'Сохранить', exact: true });
+  assert.equal(await save.count(), 0, 'Save is absent before any edit');
   await editor.locator('input[name="name"]').fill('Черновик');
+  const saveBox = await save.boundingBox();
+  const photoAfterChange = await photo.boundingBox();
+  assert.ok(saveBox && Math.abs(saveBox.height - 36) < 0.6 && saveBox.x + saveBox.width < photoAfterChange.x,
+    'Compact 36px Save belongs directly left of Photo: ' + JSON.stringify({ saveBox, photoAfterChange }));
+  assert.ok(Math.abs(photoBeforeChange.x - photoAfterChange.x) < 0.6 && Math.abs(photoBeforeChange.y - photoAfterChange.y) < 0.6,
+    'Photo must not move when Save appears');
+  assert.equal(await save.getAttribute('form'), 'account-personal-data-form');
+  assert.equal(await editor.locator('[data-v2-q-body] [data-account-personal-save]').count(), 0, 'No footer Save in personal data');
   await photo.click();
   await toolbar.getByRole('button', { name: 'Загрузить фото', exact: true }).waitFor({ state: 'visible', timeout: 5000 }).catch(async (error) => {
     const expanded = await photo.getAttribute('aria-expanded');

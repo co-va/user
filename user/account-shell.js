@@ -362,7 +362,7 @@ function openProfileCardEditor(root, state, handlers) {
   let changed = false;
   let photoPending = false;
   const editor = openAccountPersonalDataZ(root, state, {
-    headerActions: `<div class="profile-editor__toolbar">${accountMenu('photo', 'Фото', accountPhotoOptions(state))}</div>`,
+    headerActions: accountMenu('photo', 'Фото', accountPhotoOptions(state)),
     onClosed: () => queueMicrotask(() => { if (changed) void handlers.render?.(); }),
     onSaved: () => {
       changed = false;

@@ -389,8 +389,8 @@ try {
     }
     const input = layer.querySelector('[name="name"]');
     const save = layer.querySelector('[data-account-personal-save]');
-    const actions = save?.closest('.modal-actions');
-    if (!input || !actions) throw new Error('Profile field or save action missing');
+    const actions = save?.closest('[data-account-personal-save-slot]');
+    if (!input || !actions || !save.closest('[data-v2-q-header]')) throw new Error('Profile field or header Save action missing');
 
     const initiallyHidden = actions.hasAttribute('data-ui-action-hidden') && getComputedStyle(actions).visibility === 'hidden';
     const app = mount.querySelector('[data-v2-app]');

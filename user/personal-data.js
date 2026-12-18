@@ -43,7 +43,7 @@ export function openAccountPersonalDataZ(root, state, { onSaved, onDirtyChange, 
   const form = layer.querySelector('[data-account-personal-form]');
   const errorNode = layer.querySelector('[data-account-personal-error]');
   const saveButton = layer.querySelector('[data-account-personal-save]');
-  const saveActions = saveButton?.closest('.modal-actions');
+  const saveActions = saveButton?.closest('[data-account-personal-save-slot]');
   const initialSignature = form ? formSignature(form) : '';
   const syncDirty = () => {
     const dirty = Boolean(form && formSignature(form) !== initialSignature);
