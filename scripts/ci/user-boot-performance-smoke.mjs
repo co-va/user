@@ -449,7 +449,14 @@ try {
     has: page.locator('.mini-card__record-status[data-status="due"]'),
   }).getByText('Тест', { exact: true }).click();
   const receipt = page.locator('.modal--top [data-history-receipt]');
-  await receipt.getByText('Частично оплачено', { exact: true }).waitFor();
+  try {
+    await receipt.getByText('Частично оплачено', { exact: true }).waitFor({ timeout: 6000 });
+  } catch (error) {
+    throw new Error('Receipt missing or incorrect: ' + JSON.stringify({
+      runtime: errors,
+      layers: await page.locator('[data-v2-layer]').allTextContents(),
+    }), { cause: error });
+  }
   assert.match(await receipt.textContent(), /1\s*000/, 'Receipt shows the actual paid amount');
   assert.match(await receipt.textContent(), /5\s*000/, 'Receipt shows the actual balance');
   assert.equal(await receipt.getByText('Записался', { exact: true }).count(), 1);
@@ -458,7 +465,7 @@ try {
   assert.match(await receipt.textContent(), /03\.11\.26.*11\.11\.26/s, 'Creation stays separate from the visit');
   assert.equal(await receipt.getByText('Задолженность', { exact: true }).count(), 1);
   assert.equal(await receipt.getByRole('button').count(), 0, 'S receipt is informational only');
-  await receipt.evaluate((node) => node.closest('.v2-layer')?.v2Close?.());
+  await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
   await receipt.waitFor({ state: 'detached' });
   await page.evaluate(() => {
     window.__historyRepeat = null;
