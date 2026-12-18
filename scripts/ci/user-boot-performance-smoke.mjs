@@ -95,7 +95,10 @@ try {
   await h.getByRole('button', { name: 'Назад в меню' }).click();
   const columns = () => h.getByRole('navigation', { name: 'Меню' }).evaluate((nav) =>
     getComputedStyle(nav).gridTemplateColumns.split(/\s+/).length);
+  const bottomLabels = () => h.getByRole('navigation', { name: 'Меню' }).locator('.user-h-control').evaluateAll(
+    (controls) => controls.map((control) => control.getAttribute('aria-label')));
   assert.equal(await columns(), 3, 'Only three columns for three visible buttons');
+  assert.deepEqual(await bottomLabels(), ['Контакты', 'История', 'Настройки']);
   await h.locator('.user-h-avatar').click();
   assert.equal(await h.getByRole('heading', { name: 'Профиль' }).count(), 1);
   await h.getByRole('button', { name: 'Действия профиля' }).click();
@@ -140,11 +143,13 @@ try {
   assert.equal(recordsRequested, 1, 'History must be fetched only once');
   await h.getByRole('button', { name: 'Назад в меню' }).click();
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 1);
-  assert.equal(await columns(), 4, 'Enabling Journal adds one visible column without a gap');
+  assert.equal(await columns(), 3, 'Journal replaces History without adding a column');
+  assert.deepEqual(await bottomLabels(), ['Контакты', 'Журнал', 'Настройки']);
   await h.getByRole('button', { name: 'Настройки' }).click();
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
   await toggle.click();
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 0);
+  assert.deepEqual(await bottomLabels(), ['Контакты', 'История', 'Настройки']);
   await h.getByRole('button', { name: 'История' }).click();
   assert.equal(await h.getByRole('heading', { name: 'История' }).count(), 1);
   assert.equal(await h.locator('[data-view="day"], [data-view="month"]').count(), 0, 'History must not look like the appointment calendar');
