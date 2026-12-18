@@ -222,7 +222,7 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   padding: 14px;
   gap: 10px;
 }
-.user-history-event .note-sticker__title {
+.user-history-event .note-sticker--event .note-sticker__title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
