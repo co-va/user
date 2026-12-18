@@ -28,16 +28,18 @@ function notesForEvent(eventId = '') {
   return getAccountNotes().filter((note) => note?.targetType === 'event' && String(note?.targetId || '') === id);
 }
 
-export function userEventSticker(event, { action = '' } = {}) {
+export function userEventSticker(event, { action = '', inlineMoment = false } = {}) {
   const color = /^#[0-9A-F]{6}$/i.test(String(event.color || '')) ? event.color : '#777A7D';
+  const date = dateLabel(event.date || '');
+  const time = [event.from, event.to].filter(Boolean).join('–');
+  const moment = inlineMoment
+    ? `<span class="note-sticker__date">${escapeHtml([date, time].filter(Boolean).join(' – '))}</span>`
+    : `<span class="note-sticker__date">${escapeHtml(date)}</span><span class="note-sticker__date">${escapeHtml(time)}</span>`;
   return `<article class="note-sticker note-sticker--event" style="--note-color:${escapeHtml(color)}">
     ${action}
     <strong class="note-sticker__title">${escapeHtml(event.title || 'Событие')}</strong>
     ${event.description ? `<div class="note-sticker__text">${escapeHtml(event.description)}</div>` : ''}
-    <div class="event-sticker__meta">
-      <span class="note-sticker__date">${escapeHtml(dateLabel(event.date || ''))}</span>
-      <span class="note-sticker__date">${escapeHtml(event.from || '')}–${escapeHtml(event.to || '')}</span>
-    </div>
+    <div class="event-sticker__meta">${moment}</div>
   </article>`;
 }
 

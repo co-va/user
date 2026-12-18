@@ -414,6 +414,13 @@ try {
   assert.deepEqual(await dimensions(recordMenu), await dimensions(eventMenu), 'Both menus use the same H1 geometry');
   const miniSize = (await dimensions(historyList.locator('[data-user-history-record] .mini-card').first())).slice(0, 2);
   assert.deepEqual(await dimensions(sticker), [...miniSize, '0px'], 'Event matches record footprint, with square corners');
+  const moment = sticker.locator('.event-sticker__meta .note-sticker__date');
+  assert.equal(await moment.textContent(), '27.10.26 – 09:30–10:00');
+  assert.equal(await moment.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return range.getClientRects().length;
+  }), 1, 'Event date and time fit on one line');
   assert.equal(await historyList.getByRole('button', { name: 'Удалить', exact: true }).count(), 0, 'No Delete action in the History list');
   const menu = page.locator('.ui-anchored-picker');
   await eventMenu.click();

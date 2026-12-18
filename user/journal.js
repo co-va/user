@@ -644,7 +644,7 @@ function historyItemCard(item) {
       className: 'ui-button--header-action user-history-event__menu',
       data: 'data-user-history-menu="event" aria-expanded="false"', aria: 'Действия события',
     }) : '';
-    return `<div class="user-history-event mini-card-footprint" data-user-history-event="${escapeHtml(eventId(item.value))}">${userEventSticker(item.value, { action })}</div>`;
+    return `<div class="user-history-event mini-card-footprint" data-user-history-event="${escapeHtml(eventId(item.value))}">${userEventSticker(item.value, { action, inlineMoment: true })}</div>`;
   }
   const record = item.type === 'deleted-notice'
     ? { ...item.value, id: item.value.recordId, deleted: true }
