@@ -1,3 +1,11 @@
+import { escapeHtml } from '../utils/escape-html.js';
+
+export function selectionCheckbox({ value, label }) {
+  return `<label class="ui-selection-checkbox" data-selection-action>
+    <input type="checkbox" data-selection-value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}">
+  </label>`;
+}
+
 export function initMultiSelect(root, { selectedDates = [], selectedValues = [], selector = '[data-calendar-date]', valueAttribute = 'calendarDate', onChange = () => {} } = {}) {
   const initial = selectedValues.length ? selectedValues : selectedDates;
   const selection = new Set(initial.filter(Boolean));

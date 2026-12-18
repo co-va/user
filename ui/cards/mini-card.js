@@ -1,5 +1,6 @@
 import { escapeHtml } from '../utils/escape-html.js';
 import { compactControl, button } from '../buttons/index.js';
+import { selectionCheckbox } from '../selection/index.js';
 
 function attrs(data = '', aria = '') {
   return `${data ? ` ${String(data).trim()}` : ''}${aria ? ` aria-label="${escapeHtml(aria)}"` : ''}`;
@@ -41,6 +42,7 @@ function recordActionMarkup(action, side) {
   if (!action?.data || !action?.label) {
     return `<span class="mini-card__record-action-placeholder mini-card__record-action-placeholder--${side}" aria-hidden="true"></span>`;
   }
+  if (action.checkbox) return selectionCheckbox(action.checkbox);
   // Keep the 44px slots; callers can opt into the standard 36px H1 action.
   if (action.headerAction) {
     return button(`<span aria-hidden="true">${escapeHtml(action.label)}</span>`, {

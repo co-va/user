@@ -199,7 +199,7 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   .user-h-navigation .user-h-control { padding-inline: 4px; }
 }
 
-.user-history-screen { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+.user-history-screen { display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100%; }
 .user-history-screen > .user-account-query { position: relative; z-index: 1; }
 .user-h-history { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; color: #25272a; }
 .user-h-history .muted, .user-h-history .empty-state, .user-h-history .empty-state span { color: #e0d6d6; }
@@ -237,3 +237,12 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 
 .ui-anchored-picker .user-h-option[data-history-action] { justify-content: center; text-align: center; }
 .ui-anchored-picker .user-h-option > svg { width: 20px; height: 20px; flex: none; }
+
+.user-history-selection{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;margin-bottom:8px;color:#fff}
+.user-history-selection__counts{display:flex;flex-wrap:wrap;column-gap:12px;row-gap:2px;min-width:0;font-size:14px}
+.user-history-selection [data-history-remove-selected][hidden]{display:none}
+.ui-selection-checkbox{display:inline-grid;place-items:center;align-self:center;justify-self:center;width:36px;height:36px;cursor:pointer}
+.ui-selection-checkbox input{margin:0;width:19px;height:19px;cursor:inherit;accent-color:var(--surface-dark)}
+.user-history-event .ui-selection-checkbox{position:absolute;inset-block-start:10px;inset-inline-start:8px;z-index:1}
+.user-history-event .note-sticker--event:has(.ui-selection-checkbox) .note-sticker__title{padding-inline-start:32px}
+.user-history-record .mini-card__record-main :is(.mini-card__record-identity,.mini-card__record-status){text-align:left}

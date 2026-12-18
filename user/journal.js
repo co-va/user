@@ -47,6 +47,7 @@ import { createUserEventFlow } from './event-create.js';
 import { confirmUserEventRemoval, openUserEventView, userEventSticker } from './event-view.js';
 import { confirmRemoval } from '../ui/modals/index.js';
 import { openAnchoredPicker } from '../ui/selectors/anchored.js';
+import { selectionCheckbox } from '../ui/selection/index.js';
 import { createUserNoteFlow } from './note-create.js';
 import { openUserNoteView } from './note-view.js';
 import { noteTargetLabel } from './note-target.js';
@@ -186,6 +187,7 @@ function userRecordMiniCard(record, { history = false } = {}) {
     discount: !deleted && Number.isFinite(shownDiscount) && shownDiscount > 0.009 ? money(shownDiscount) : '',
     total: deleted ? '' : money(amountDue(record)),
     interactive: history,
+    selectionAction: history && deleted && canRepeat ? { value: 'r' + recordKey(record), label: 'Выбрать удалённую запись' } : null,
     data: history ? 'data-user-history-record-open' : '',
     aria: history ? (deleted ? 'Открыть удалённую запись' : 'Открыть чек записи') : '',
     compactAction: canRepeat ? (history ? {
@@ -647,7 +649,9 @@ function historyItemCard(item) {
       className: 'ui-button--header-action user-history-event__menu',
       data: 'data-user-history-menu="event" aria-expanded="false"', aria: 'Действия события',
     }) : '';
-    return `<div class="user-history-event mini-card-footprint" data-user-history-event="${escapeHtml(eventId(item.value))}">${userEventSticker(item.value, { action, inlineMoment: true })}</div>`;
+    const id = eventId(item.value);
+    const select = id ? selectionCheckbox({ value: 'e' + id, label: 'Выбрать событие' }) : '';
+    return `<div class="user-history-event mini-card-footprint" data-user-history-event="${escapeHtml(id)}">${userEventSticker(item.value, { action: select + action, inlineMoment: true })}</div>`;
   }
   const record = item.type === 'deleted-notice'
     ? { ...item.value, id: item.value.recordId, deleted: true }
@@ -677,7 +681,7 @@ function bindListItems(root, records, events, deletedNotices, rerender, onOpenHi
       else openUserRecord(record);
     };
     card.addEventListener('click', (event) => {
-      if (!event.target.closest('button')) open();
+      if (!event.target.closest('button, [data-selection-action]')) open();
     });
     card.addEventListener('keydown', (event) => {
       if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
@@ -756,7 +760,85 @@ function historyItems(items, query) {
   });
 }
 
-function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery, onOpenHistoryReceipt }) {
+function historyRemovable(item) {
+  if (item.type === 'event') {
+    const id = eventId(item.value);
+    return id ? { key: 'e' + id, id, type: 'event' } : null;
+  }
+  if (item.type !== 'deleted-notice' && item.value?.deleted !== true) return null;
+  const tenantId = String(item.value?.tenantId || '');
+  const id = recordId(item.type === 'deleted-notice' ? { id: item.value.recordId } : item.value);
+  const hidden = recordKey({ tenantId, id });
+  return tenantId && id ? { key: 'r' + hidden, tenantId, id, hidden, type: 'record' } : null;
+}
+
+function bindHistorySelection(root, selection, items, ordered, hiddenKeys, draw) {
+  if (!selection) return;
+  const { toolbar, keys } = selection;
+  const allowed = new Map(ordered.map(historyRemovable).filter(Boolean).map((item) => [item.key, item]));
+  for (const key of keys) if (!allowed.has(key)) keys.delete(key);
+
+  const total = toolbar.querySelector('[data-history-total]');
+  const selected = toolbar.querySelector('[data-history-selected]');
+  const remove = toolbar.querySelector('[data-history-remove-selected]');
+  const controls = Array.from(root.querySelectorAll('[data-selection-value]'));
+  total.textContent = 'Всего: ' + items.length.toLocaleString('ru-RU');
+  const sync = () => {
+    selected.hidden = !keys.size;
+    selected.textContent = 'Выбрано: ' + keys.size.toLocaleString('ru-RU');
+    remove.hidden = !keys.size;
+    remove.disabled = selection.busy;
+    controls.forEach((control) => {
+      control.checked = keys.has(control.dataset.selectionValue);
+      control.disabled = selection.busy;
+    });
+  };
+  sync();
+  controls.forEach((control) => control.addEventListener('change', () => {
+    const key = control.dataset.selectionValue;
+    if (!allowed.has(key) || selection.busy) return sync();
+    if (control.checked) keys.add(key);
+    else keys.delete(key);
+    sync();
+  }));
+
+  remove.onclick = () => {
+    const targets = [...keys].map((key) => allowed.get(key)).filter(Boolean);
+    if (!targets.length || selection.busy) return;
+    confirmRemoval({
+      title: 'Удалить выбранное?',
+      message: `Выбрано: ${targets.length}. События будут удалены, а удалённые записи исчезнут только из твоей истории.`,
+      onConfirm: async () => {
+        if (selection.busy) return;
+        selection.busy = true;
+        sync();
+        let failures = 0;
+        try {
+          for (const target of targets) {
+            if (!keys.has(target.key)) continue;
+            try {
+              if (target.type === 'event') {
+                if (!await accountEventActions.remove(target.id)) throw new Error('Событие не удалено');
+              } else {
+                await hideJournalRecord(target.tenantId, target.id);
+                hiddenKeys.add(target.hidden);
+              }
+              keys.delete(target.key);
+            } catch {
+              failures++;
+            }
+          }
+        } finally {
+          selection.busy = false;
+          draw();
+        }
+        if (failures) throw new Error(`Не удалось удалить: ${failures}. Эти позиции остались выбранными. Можно повторить.`);
+      },
+    });
+  };
+}
+
+function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery, onOpenHistoryReceipt, historySelection }) {
   let disposed = false;
   // Keep the same deleted rows while switching List modes; never flash them away.
   let deletedNotices = deletedHistory.items;
@@ -779,6 +861,7 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
 
     if (!items.length) {
       root.innerHTML = emptyState(historyQuery ? 'История пуста' : 'Список', 'Записей и событий пока нет.');
+      if (historyQuery) bindHistorySelection(root, historySelection, items, items, hiddenKeys, draw);
       return;
     }
 
@@ -788,6 +871,7 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
         ? v2ListEntries(ordered.map(historyItemCard))
         : emptyState('Ничего не найдено', 'Измените запрос или фильтр.');
       bindListItems(root, recordRows, eventRows, deletedRows, draw, onOpenHistoryReceipt);
+      bindHistorySelection(root, historySelection, items, ordered, hiddenKeys, draw);
       return;
     }
 
@@ -878,6 +962,9 @@ export function renderJournal(root, options = {}) {
     : new Date();
   let disposeView = () => {};
   const records = options.records;
+  const historySelection = options.historySelectionToolbar
+    ? { toolbar: options.historySelectionToolbar, keys: new Set(), busy: false }
+    : null;
   const hiddenKeys = new Set();
   // One Account history request per mounted Journal; List modes share its
   // result and don't replay the same expensive Core call.
@@ -947,7 +1034,7 @@ export function renderJournal(root, options = {}) {
         },
       });
     } else {
-      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery, onOpenHistoryReceipt: options.onOpenHistoryReceipt });
+      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery, onOpenHistoryReceipt: options.onOpenHistoryReceipt, historySelection });
       if (secondaryRoot) initViewNavigation(secondaryRoot, {
         views: LIST_MODES,
         activeView: listMode,

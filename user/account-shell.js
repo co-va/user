@@ -664,6 +664,12 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     body: history
       ? `<div class="user-history-screen">
         ${accountListQuery({ section: 'history', placeholder: 'Поиск по истории' })}
+        <div class="user-history-selection" data-history-selection-toolbar>
+          <div role="status" class="user-history-selection__counts">
+            <span data-history-total>Всего: 0</span><span data-history-selected hidden></span>
+          </div>
+          ${button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-history-remove-selected hidden' })}
+        </div>
         <section class="user-h-history"><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>
       </div>`
       : `<p class="user-h-journal-note">Это твой календарь, не расписание специалиста.</p>
@@ -682,6 +688,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     historyOnly: history,
     historyQuery,
     onOpenHistoryReceipt: history ? openHistoryReceiptS : null,
+    historySelectionToolbar: history ? root.querySelector('[data-history-selection-toolbar]') : null,
     navigationRoot: root.querySelector('[data-user-h-journal-nav]'),
     initialView: history ? 'list' : undefined,
     initialDate: state.accountJournalDate instanceof Date ? state.accountJournalDate : undefined,
