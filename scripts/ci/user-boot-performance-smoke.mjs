@@ -498,15 +498,23 @@ try {
   await cancelRemove.click();
   assert.equal(eventDeleted, false, 'Cancelling does not delete the event');
 
-  const count = h.locator('[data-history-total]');
-  const picked = h.locator('[data-history-selected]');
+  const count = h.locator('[data-history-count]');
+  const selectAll = h.getByRole('checkbox', { name: 'Выбрать всё', exact: true });
   const bulk = h.getByRole('button', { name: 'Удалить', exact: true });
-  assert.equal(await count.textContent(), 'Всего: 5', 'Total includes all visible history types');
+  assert.equal(await count.textContent(), '5 / 0', 'The visible counter contains numbers only');
   assert.equal(await bulk.count(), 0, 'Delete does not appear until an item is picked');
   assert.equal(await historyList.getByRole('checkbox').count(), 2, 'Only the deleted record and the event can be picked');
   await historyList.getByRole('checkbox', { name: 'Выбрать удалённую запись' }).check();
-  await historyList.getByRole('checkbox', { name: 'Выбрать событие' }).check();
-  assert.equal(await picked.textContent(), 'Выбрано: 2');
+  assert.equal(await count.textContent(), '5 / 1');
+  assert.equal(await selectAll.evaluate((node) => node.indeterminate), true);
+  await selectAll.click();
+  assert.equal(await count.textContent(), '5 / 2');
+  assert.equal(await historyList.getByRole('checkbox', { name: 'Выбрать событие' }).isChecked(), true);
+  assert.equal(await historyList.getByRole('checkbox', { name: 'Выбрать удалённую запись' }).isChecked(), true);
+  await selectAll.uncheck();
+  assert.equal(await count.textContent(), '5 / 0', 'Deselect all clears the selection');
+  await selectAll.check();
+  assert.equal(await count.textContent(), '5 / 2', 'Select all picks only entries the user may remove');
   const [counterBox, bulkBox] = await Promise.all([count.boundingBox(), bulk.boundingBox()]);
   assert.ok(counterBox.x < bulkBox.x && Math.abs(counterBox.y + counterBox.height / 2 - bulkBox.y - bulkBox.height / 2) < 2,
     'Count is on the left and compact bulk Delete is on the right');
@@ -517,7 +525,7 @@ try {
   await sticker.waitFor({ state: 'detached' });
   assert.deepEqual(hiddenRecords, [{ tenantId: 'perf-tenant', recordId: 'perf-deleted' }], 'Bulk hide only writes account history visibility');
   assert.equal(eventDeleted, true, 'Bulk delete removes the selected event through the event endpoint');
-  assert.equal(await count.textContent(), 'Всего: 3', 'The total updates after bulk removal');
+  assert.equal(await count.textContent(), '3 / 0', 'The total updates after bulk removal');
   assert.equal(await bulk.count(), 0, 'Selection clears after removal');
   await bottomMenu.getByRole('button', { name: 'Обзор' }).click();
   await bottomMenu.getByRole('button', { name: 'История' }).click();

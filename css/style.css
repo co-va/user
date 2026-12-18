@@ -239,7 +239,9 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .ui-anchored-picker .user-h-option > svg { width: 20px; height: 20px; flex: none; }
 
 .user-history-selection{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;margin-bottom:8px;color:#fff}
-.user-history-selection__counts{display:flex;flex-wrap:wrap;column-gap:12px;row-gap:2px;min-width:0;font-size:14px}
+.user-history-selection__counts{display:flex;align-items:center;gap:6px;min-width:0;font-size:14px;font-variant-numeric:tabular-nums}
+.user-history-selection__counts [data-history-count]{white-space:nowrap}
+.user-history-selection__counts .ui-selection-checkbox input{color-scheme:dark;accent-color:var(--user-h-icon-ink)}
 .user-history-selection [data-history-remove-selected][hidden]{display:none}
 .ui-selection-checkbox{display:inline-grid;place-items:center;align-self:center;justify-self:center;width:36px;height:36px;cursor:pointer}
 .ui-selection-checkbox input{margin:0;width:19px;height:19px;cursor:inherit;accent-color:var(--surface-dark)}

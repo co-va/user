@@ -778,14 +778,19 @@ function bindHistorySelection(root, selection, items, ordered, hiddenKeys, draw)
   const allowed = new Map(ordered.map(historyRemovable).filter(Boolean).map((item) => [item.key, item]));
   for (const key of keys) if (!allowed.has(key)) keys.delete(key);
 
-  const total = toolbar.querySelector('[data-history-total]');
-  const selected = toolbar.querySelector('[data-history-selected]');
+  const counter = toolbar.querySelector('[data-history-count]');
+  const counterLabel = toolbar.querySelector('[data-history-count-label]');
+  const selectAll = toolbar.querySelector('[data-selection-value="all"]');
   const remove = toolbar.querySelector('[data-history-remove-selected]');
   const controls = Array.from(root.querySelectorAll('[data-selection-value]'));
-  total.textContent = 'Всего: ' + items.length.toLocaleString('ru-RU');
+  const total = items.length.toLocaleString('ru-RU');
   const sync = () => {
-    selected.hidden = !keys.size;
-    selected.textContent = 'Выбрано: ' + keys.size.toLocaleString('ru-RU');
+    const selected = keys.size.toLocaleString('ru-RU');
+    counter.textContent = `${total} / ${selected}`;
+    counterLabel.textContent = `Всего ${total}, выбрано ${selected}`;
+    selectAll.disabled = !allowed.size || selection.busy;
+    selectAll.checked = allowed.size > 0 && keys.size === allowed.size;
+    selectAll.indeterminate = keys.size > 0 && !selectAll.checked;
     remove.hidden = !keys.size;
     remove.disabled = selection.busy;
     controls.forEach((control) => {
@@ -794,6 +799,13 @@ function bindHistorySelection(root, selection, items, ordered, hiddenKeys, draw)
     });
   };
   sync();
+  selectAll.onchange = () => {
+    if (selection.busy) return sync();
+    const checked = selectAll.checked;
+    keys.clear();
+    if (checked) for (const key of allowed.keys()) keys.add(key);
+    sync();
+  };
   controls.forEach((control) => control.addEventListener('change', () => {
     const key = control.dataset.selectionValue;
     if (!allowed.has(key) || selection.busy) return sync();

@@ -45,6 +45,7 @@ import {
 } from '../ui/user-ui.js';
 import { selectPhotoFile } from '../ui/inputs/index.js';
 import { compactControl } from '../ui/buttons/index.js';
+import { selectionCheckbox } from '../ui/selection/index.js';
 import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
 import { v2BackIcon } from '../ui/v2/z-affordance.js';
 import { documentTile, documentTiles, openDocumentViewer } from '../ui/documents/index.js';
@@ -665,8 +666,10 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
       ? `<div class="user-history-screen">
         ${accountListQuery({ section: 'history', placeholder: 'Поиск по истории' })}
         <div class="user-history-selection" data-history-selection-toolbar>
-          <div role="status" class="user-history-selection__counts">
-            <span data-history-total>Всего: 0</span><span data-history-selected hidden></span>
+          <div class="user-history-selection__counts">
+            ${selectionCheckbox({ value: 'all', label: 'Выбрать всё' })}
+            <span data-history-count aria-hidden="true">0 / 0</span>
+            <span class="sr-only" data-history-count-label role="status">Всего 0, выбрано 0</span>
           </div>
           ${button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-history-remove-selected hidden' })}
         </div>
