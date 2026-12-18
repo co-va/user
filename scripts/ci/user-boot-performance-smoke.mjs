@@ -445,6 +445,7 @@ try {
   assert.equal(await eventEditor.getByRole('button', { name: 'Удалить', exact: true }).count(), 1, 'Delete is inside the editor');
   await eventEditor.getByRole('button', { name: 'Отмена', exact: true }).click();
   await eventEditor.waitFor({ state: 'detached' });
+  await page.evaluate(() => document.documentElement.style.setProperty('--v2-s-safe-top', '54px'));
   await historyList.getByRole('button', { name: 'Открыть чек записи' }).filter({
     has: page.locator('.mini-card__record-status[data-status="due"]'),
   }).getByText('Тест', { exact: true }).click();
@@ -465,6 +466,10 @@ try {
   assert.match(await receipt.textContent(), /03\.11\.26.*11\.11\.26/s, 'Creation stays separate from the visit');
   assert.equal(await receipt.getByText('Задолженность', { exact: true }).count(), 1);
   assert.equal(await receipt.getByRole('button').count(), 0, 'S receipt is informational only');
+  assert.equal(await receipt.evaluate((node) => getComputedStyle(node.closest('.modal--top')).top), '54px');
+  await page.waitForFunction(() => document.querySelector('[data-history-receipt] h2')?.getBoundingClientRect().top >= 54);
+  assert.equal(await receipt.evaluate((node) => getComputedStyle(node.closest('.modal--top')).backdropFilter), 'none');
+  await page.evaluate(() => document.documentElement.style.removeProperty('--v2-s-safe-top'));
   await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
   await receipt.waitFor({ state: 'detached' });
   await page.evaluate(() => {
