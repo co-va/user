@@ -1452,12 +1452,15 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
   const createdLabel = historicalCreation || receiptMoment(createdAt);
   const actor = record.createdBy || {};
   const recordedActor = created?.actor || {};
-  const creatorId = String(actor.accountId || recordedActor.accountId || '');
-  const self = actor.type === 'self' || Boolean(creatorId && creatorId === String(state.account?.id || ''));
+  const actorRole = String(actor.role || actor.kind || actor.type || recordedActor.role || recordedActor.kind || recordedActor.type || '').trim().toLowerCase();
+  const actorProfileId = String(actor.profileId || recordedActor.profileId || '').trim();
+  const creatorId = String(actor.accountId || recordedActor.accountId || '').trim();
+  const self = ['self', 'account', 'user', 'client', 'customer', 'online', 'booking'].includes(actorRole)
+    || (!actorRole && !actorProfileId && Boolean(creatorId && creatorId === String(state.account?.id || '')));
   const historicalName = String(record.historicalCreatorName || '').trim();
   const creator = self ? '' : receiptProfessionalName(actor, state, record.tenantId)
     || receiptProfessionalName(recordedActor, state, record.tenantId)
-    || receiptProfessionalName({ displayName: historicalName, type: actor.type || recordedActor.type }, state, record.tenantId);
+    || receiptProfessionalName({ displayName: historicalName, type: actorRole }, state, record.tenantId);
   const removedBy = record.deleted ? receiptProfessionalName(record.deletedBy, state, record.tenantId) : '';
   const removedAt = record.deleted ? receiptMoment(record.deletedAt) : '';
   const statuses = requestStatuses(record);
