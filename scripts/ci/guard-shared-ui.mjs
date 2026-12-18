@@ -103,7 +103,7 @@ assert(rootSelectorCount(entity, '.entity-visual-card') === 1, 'Entity card geom
 
 // Approved across the platform: a single 290×200 Shared MiniCard shell for every data variant.
 assert(rootSelectorCount(mini, '.mini-card') === 1, 'Mini card geometry must have one owner');
-assert(mini.includes('.mini-card{--mini-card-width:290px;--mini-card-height:200px;'),
+assert(mini.includes('.mini-card,.mini-card-footprint{--mini-card-width:290px;--mini-card-height:200px}'),
   'ALL MiniCards must use exactly the approved 290×200 geometry');
 assert(mini.includes('grid-template-rows:auto minmax(0,1fr) auto'),
   'Shared MiniCard must keep fixed header, scrollable center and fixed footer');
@@ -286,7 +286,7 @@ assert(inputControlsCss.includes('.array-group[data-repeated-add-placement="head
   'All compact action slots must be 28px with no local size overrides');
 const calendarControls = read('ui/calendar/calendar.js');
 const calendarControlsCss = read('ui/calendar/calendar.css');
-assert(miniMarkup.includes("import { compactControl } from '../buttons/index.js';") &&
+assert(miniMarkup.includes("import { compactControl, button } from '../buttons/index.js';") &&
   count(miniMarkup, 'compactControl({') >= 2 &&
   !miniMarkup.includes('<button type="button" class="mini-card__record-action') &&
   !miniMarkup.includes('class="mini-card__compact-action') &&
@@ -294,7 +294,7 @@ assert(miniMarkup.includes("import { compactControl } from '../buttons/index.js'
   mini.includes('.mini-card__record-action-placeholder{width:44px') &&
   !/\.mini-card__record-action\{[^}]*\b(?:width|height):/.test(mini) &&
   !/\.mini-card__compact-action\{[^}]*\b(?:width|height):/.test(mini),
-  'MiniCard actions must use Compact 28px without modifying 290×200 card or 44px layout slots');
+  'MiniCard defaults to Compact 28px and allows standard H1 without modifying the 290×200 card or 44px slots');
 assert(calendarControls.includes("import { button, compactControl } from '../buttons/index.js';") &&
   calendarControls.includes("const previous = compactControl({ icon: 'previous'") &&
   calendarControls.includes("const following = compactControl({ icon: 'next'") &&

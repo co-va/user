@@ -199,7 +199,9 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   .user-h-navigation .user-h-control { padding-inline: 4px; }
 }
 
-.user-h-history { color: #25272a; }
+.user-history-screen { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+.user-history-screen > .user-account-query { position: relative; z-index: 1; }
+.user-h-history { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; color: #25272a; }
 .user-h-history .muted, .user-h-history .empty-state, .user-h-history .empty-state span { color: #e0d6d6; }
 .user-h-history .empty-state { background: transparent; border-color: rgba(224,214,214,.36); }
 .user-history-record { display: flex; justify-content: center; min-width: 0; }
@@ -209,7 +211,25 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-contact-search__status{margin-top:8px;color:#e0d6d6;font-size:14px}.user-contact-search__status[hidden]{display:none}
 
 .user-history-event { display: grid; justify-items: center; min-width: 0; }
-.user-history-event .note-sticker--event { position: relative; }
-.user-history-event .note-sticker__title { padding-inline-end: calc(var(--ui-header-action-size) + 10px); }
-.user-history-event .ui-button.user-history-event__edit { position: absolute; z-index: 1; inset-block-start: 10px; inset-inline-end: 10px; inline-size: var(--ui-header-action-size); min-inline-size: var(--ui-header-action-size); padding: 0; background: var(--surface-dark); color: #fff; }
+.user-history-record > .mini-card { max-inline-size: min(100%, var(--mini-card-width)); }
+.user-history-event .note-sticker--event {
+  position: relative;
+  inline-size: min(100%, var(--mini-card-width));
+  block-size: var(--mini-card-height);
+  min-block-size: var(--mini-card-height);
+  max-block-size: var(--mini-card-height);
+  border-radius: 0;
+  padding: 14px;
+  gap: 10px;
+}
+.user-history-event .note-sticker__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 22px;
+  min-block-size: var(--ui-header-action-size);
+  padding-inline-end: calc(var(--ui-header-action-size) + 8px);
+}
+.user-history-event .ui-button.user-history-event__edit { position: absolute; z-index: 1; inset-block-start: 10px; inset-inline-end: 14px; inline-size: var(--ui-header-action-size); min-inline-size: var(--ui-header-action-size); padding: 0; background: var(--surface-dark); color: #fff; }
 .user-history-event__edit svg { display: block; width: 20px; height: 20px; margin: auto; }

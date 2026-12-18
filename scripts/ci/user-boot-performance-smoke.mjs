@@ -41,7 +41,10 @@ const server = createServer(async (req, res) => {
     recordsRequested++;
     await pendingHistory;
     return send(res, [{ tenantId: 'perf-tenant', id: 'perf-record', date: '2026-11-11', from: '11:00', to: '12:00',
-      procedures: [{ name: 'Тест' }], payment: { state: 'due' } }]);
+      procedures: [{ name: 'Тест' }], payment: { state: 'due' } },
+      { tenantId: 'perf-tenant', id: 'perf-paid', date: '2026-11-10', from: '10:00', to: '11:00', payment: { state: 'paid' } },
+      { tenantId: 'perf-tenant', id: 'perf-debt', date: '2026-11-09', from: '10:00', to: '11:00', payment: { state: 'debt', due: 2000 } },
+    ]);
   }
   if (path === '/account/contacts') return send(res, accepted
     ? [localProfessional, secondProfessional, { ...directoryProfessional, connected: true }] : [localProfessional, secondProfessional]);
@@ -59,7 +62,9 @@ const server = createServer(async (req, res) => {
   if (path === '/account/events') return send(res, [
     { id: 'perf-event', date: '2026-10-27', from: '09:30', to: '10:00', title: 'Консультация', color: '#FFFF00' },
   ]);
-  if (path === '/account/deleted-record-history') return send(res, { items: [] });
+  if (path === '/account/deleted-record-history') return send(res, { items: [
+    { tenantId: 'perf-tenant', recordId: 'perf-deleted', date: '2026-11-08', from: '10:00', to: '11:00', deletedAt: '2026-11-09T12:00:00Z' },
+  ] });
   if (path === '/account/service-unseen') return send(res, { items: [] });
   if (path.startsWith('/account/')) return send(res, []);
   const file = resolve(baseDir, '.' + decodeURIComponent(path));
@@ -357,6 +362,18 @@ try {
   assert.equal(await historyList.locator('.journal-list-record').count(), 0, 'No intermediate V2 record row');
   const historySearch = h.getByRole('searchbox', { name: 'Поиск в истории' });
   assert.equal(await historySearch.evaluate((node) => node.offsetHeight), 36, 'History uses the standard search');
+  const status = (key) => historyList.locator('.mini-card__record-status[data-status="' + key + '"]');
+  assert.equal(await status('due').textContent(), 'К оплате');
+  assert.equal(await status('paid').textContent(), 'Оплачено');
+  assert.equal(await status('debt').textContent(), 'Задолженность');
+  assert.equal(await status('deleted').textContent(), 'Удалена');
+  assert.notEqual(await status('paid').evaluate((node) => getComputedStyle(node).color),
+    await status('debt').evaluate((node) => getComputedStyle(node).color));
+  const controls = [historySearch, h.getByRole('button', { name: 'Фильтр', exact: true }), h.getByRole('button', { name: 'Сортировка', exact: true })];
+  const toolbarBeforeScroll = await Promise.all(controls.map((control) => control.boundingBox()));
+  assert.ok(await historyList.evaluate((node) => { node.scrollTop = node.scrollHeight; return node.scrollTop > 0; }),
+    'History list really scrolled');
+  assert.deepEqual(await Promise.all(controls.map((control) => control.boundingBox())), toolbarBeforeScroll, 'Search, filter and sort stay pinned while cards scroll');
   await historySearch.fill('консультация 27.10.26');
   assert.equal(await cards.count(), 1);
   assert.equal(await cards.first().locator('.note-sticker--event .note-sticker__title').textContent(), 'Консультация');
@@ -377,7 +394,12 @@ try {
   assert.equal(await sticker.count(), 1);
   assert.equal(await historyList.locator('.journal-list-event').count(), 0, 'No intermediate V2 event row');
   const pencil = sticker.getByRole('button', { name: 'Редактировать событие' });
-  assert.deepEqual(await pencil.evaluate((node) => [node.offsetWidth, node.offsetHeight]), [36, 36]);
+  const dimensions = (locator) => locator.evaluate((node) => [node.offsetWidth, node.offsetHeight, getComputedStyle(node).borderRadius]);
+  const repeat = historyList.locator('[data-user-history-record]').filter({ has: status('due') }).getByRole('button', { name: 'Повторить запись' });
+  assert.deepEqual(await dimensions(pencil), [36, 36, '10px']);
+  assert.deepEqual(await dimensions(repeat), await dimensions(pencil), 'Repeat and pencil use the same H1 geometry');
+  const miniSize = (await dimensions(historyList.locator('[data-user-history-record] .mini-card').first())).slice(0, 2);
+  assert.deepEqual(await dimensions(sticker), [...miniSize, '0px'], 'Event matches record footprint, with square corners');
   assert.equal(await historyList.getByRole('button', { name: 'Удалить', exact: true }).count(), 0, 'No Delete action in the History list');
   await pencil.click();
   const eventEditor = page.locator('.user-event-detail-q');
@@ -392,7 +414,7 @@ try {
       window.__historyRepeat = event.detail;
     }, { once: true });
   });
-  await historyList.locator('[data-user-record-repeat]').click();
+  await repeat.click();
   assert.equal(await page.evaluate(() => window.__historyRepeat?.repeatRequest?.id), 'perf-record', 'Repeat works without opening a preview');
   assert.equal(await page.locator('[data-user-journal-record-preview]').count(), 0);
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));

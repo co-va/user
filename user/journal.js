@@ -146,12 +146,20 @@ function journalRecordPriceText(item = {}) {
   return `${variable ? 'от ' : ''}${money(amount)}`;
 }
 
-function userRecordMiniCard(record) {
+function userHistoryRecordStatus(record) {
+  if (record?.deleted === true) return { label: 'Удалена', key: 'deleted' };
+  const state = String(record?.status || '').toLowerCase();
+  if (state === 'cancelled' || state === 'canceled') return { label: 'Отменена', key: 'cancelled' };
+  return recordPaymentLabel(record, paymentFor(record));
+}
+
+function userRecordMiniCard(record, { history = false } = {}) {
   const deleted = record?.deleted === true;
   const cancelled = String(record?.status || '').toLowerCase() === 'cancelled';
   const canRepeat = Boolean(recordId(record) && String(record?.tenantId || ''));
   const workplace = String(record?.workplaceName || record?.workplace?.name || record?.workplaceTitle || '').trim();
   const status = deleted ? 'Удалена' : cancelled ? 'Отменена' : '';
+  const historyStatus = history ? userHistoryRecordStatus(record) : null;
   const procedures = (Array.isArray(record?.procedures) ? record.procedures : []).map((item) => ({
     name: String(item?.name || 'Процедура'),
     priceText: deleted ? '' : journalRecordPriceText(item),
@@ -163,7 +171,8 @@ function userRecordMiniCard(record) {
     confirmation: true,
     viewer: true,
     workplace: workplace || 'Запись',
-    status,
+    status: historyStatus?.label ?? status,
+    statusTone: historyStatus?.key,
     date: shortDate(record?.date, ''),
     from: String(record?.from || ''),
     to: String(record?.to || ''),
@@ -178,6 +187,7 @@ function userRecordMiniCard(record) {
       label: '↻',
       data: 'data-user-record-repeat',
       aria: 'Повторить запись',
+      ...(history ? { headerAction: true } : {}),
     } : null,
   });
 }
@@ -630,13 +640,13 @@ function historyItemCard(item) {
     const pencil = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h8M4 20l4-.8L20 7.3 16.7 4 4.8 15.9 4 20ZM14.8 5.9l3.3 3.3"/></svg>';
     const action = id ? button(pencil, { className: 'ui-button--header-action user-history-event__edit',
       data: `data-user-history-event-edit="${escapeHtml(id)}"`, aria: 'Редактировать событие' }) : '';
-    return `<div class="user-history-event" data-user-history-event>${userEventSticker(item.value, { action })}</div>`;
+    return `<div class="user-history-event mini-card-footprint" data-user-history-event>${userEventSticker(item.value, { action })}</div>`;
   }
   const record = item.type === 'deleted-notice'
     ? { ...item.value, id: item.value.recordId, deleted: true }
     : item.value;
   return `<article class="user-history-record" data-user-history-record="${escapeHtml(recordKey(record))}">
-    ${userRecordMiniCard(record)}
+    ${userRecordMiniCard(record, { history: true })}
   </article>`;
 }
 
@@ -686,7 +696,7 @@ function historyItems(items, query) {
     if (query.filter === 'deleted' && !deleted) return false;
     if (!words.length) return true;
     const name = event ? value.title : (Array.isArray(value.procedures) ? value.procedures.map((item) => item?.name || '').join(' ') : '');
-    const label = event ? 'Событие' : deleted ? 'Запись Удалена' : 'Запись';
+    const label = event ? 'Событие' : `Запись ${userHistoryRecordStatus(deleted ? { deleted: true } : value).label}`;
     const text = searchHistoryText([label, name, event ? value.description : '', value.date, shortDate(value.date, ''), value.from].join(' '));
     return words.every((word) => text.includes(word));
   }).sort((a, b) => {

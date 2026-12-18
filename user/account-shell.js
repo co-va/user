@@ -661,8 +661,10 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     home: !history,
     tools: history ? '' : accountProfileControl(),
     body: history
-      ? `${accountListQuery({ section: 'history', placeholder: 'Поиск по истории' })}
-        <section class="user-h-history"><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>`
+      ? `<div class="user-history-screen">
+        ${accountListQuery({ section: 'history', placeholder: 'Поиск по истории' })}
+        <section class="user-h-history"><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>
+      </div>`
       : `<p class="user-h-journal-note">Это твой календарь, не расписание специалиста.</p>
         <section class="user-h-journal"><div data-user-h-journal-nav></div><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>`,
   });
@@ -688,7 +690,10 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
       ])) || '',
     })),
   }) || null;
-  if (historyQuery) bindHistoryQuery(root, menuActions, historyQuery, () => journalRoot.userJournalRefresh?.());
+  if (historyQuery) bindHistoryQuery(root, menuActions, historyQuery, () => {
+    journalRoot.closest('.user-h-history').scrollTop = 0;
+    journalRoot.userJournalRefresh?.();
+  });
 }
 
 
