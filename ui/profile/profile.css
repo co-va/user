@@ -19,6 +19,7 @@
 .profile-editor__text-action[hidden]{display:none}
 
 /* Use the shared fixed editor header; the form keeps its own scroll area. */
-.profile-editor__toolbar{display:flex;justify-content:flex-end;align-items:center;gap:12px;min-height:44px}
+.profile-editor__toolbar{display:flex;justify-content:flex-end;align-items:center;gap:12px;min-height:var(--ui-header-action-size)}
 .profile-editor__toolbar [data-account-personal-save-slot][data-ui-action-hidden]{visibility:hidden;pointer-events:none}
-.profile-editor__toolbar .user-h-control{background:var(--white,#fff);color:var(--surface-dark,#2f3338);border:1px solid var(--surface-dark,#2f3338)}
+.profile-editor__toolbar .user-h-control{width:var(--ui-header-action-size);min-width:var(--ui-header-action-size);height:var(--ui-header-action-size);min-height:var(--ui-header-action-size);padding:0;background:var(--white,#fff);color:var(--surface-dark,#2f3338);border:1px solid var(--surface-dark,#2f3338)}
+.profile-editor__toolbar .user-h-control>svg{width:20px;height:20px}

@@ -52,6 +52,14 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   min-width: 0;
 }
 .user-h-tools { flex-shrink: 0; }
+.user-h-tools .user-h-control {
+  width: var(--ui-header-action-size);
+  min-width: var(--ui-header-action-size);
+  height: var(--ui-header-action-size);
+  min-height: var(--ui-header-action-size);
+  padding: 0;
+}
+.user-h-tools .user-h-control > svg { width: 20px; height: 20px; }
 .user-h-shell .user-h-stage {
   display: flex;
   flex-direction: column;

@@ -135,6 +135,8 @@ try {
     return [paint.backgroundColor, paint.borderTopColor];
   }), ['rgb(255, 255, 255)', 'rgb(47, 51, 56)'], 'Photo has white fill and the H outline');
   const photoBeforeChange = await photo.boundingBox();
+  assert.ok(Math.abs(photoBeforeChange.width - 36) < 0.6 && Math.abs(photoBeforeChange.height - 36) < 0.6,
+    'Photo is a square 36×36 header button');
   const save = toolbar.getByRole('button', { name: 'Сохранить', exact: true });
   assert.equal(await save.count(), 0, 'Save is absent before any edit');
   await editor.locator('input[name="name"]').fill('Черновик');
