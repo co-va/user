@@ -422,6 +422,7 @@ try {
   assert.deepEqual(await dimensions(recordMenu), await dimensions(eventMenu), 'Both menus use the same H1 geometry');
   const miniSize = (await dimensions(historyList.locator('[data-user-history-record] .mini-card').first())).slice(0, 2);
   assert.deepEqual(await dimensions(sticker), [...miniSize, '0px'], 'Event matches record footprint, with square corners');
+  assert.equal(await sticker.locator('.note-sticker__title').evaluate((node) => getComputedStyle(node).fontSize), '18px');
   const moment = sticker.locator('.event-sticker__meta .note-sticker__date');
   assert.equal(await moment.textContent(), '27.10.26 – 09:30–10:00');
   assert.equal(await moment.evaluate((node) => {

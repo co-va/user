@@ -227,7 +227,9 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  font-size: 22px;
+  font-size: 18px;
+  line-height: 22px;
+  font-weight: 750;
   min-block-size: var(--ui-header-action-size);
   padding-inline-end: calc(var(--ui-header-action-size) + 8px);
 }
