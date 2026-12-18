@@ -445,8 +445,8 @@ try {
   await eventEditor.getByRole('button', { name: 'Отмена', exact: true }).click();
   await eventEditor.waitFor({ state: 'detached' });
   await historyList.getByRole('button', { name: 'Открыть чек записи' }).filter({
-    has: page.locator('.mini-card__line-text').getByText('Тест', { exact: true }),
-  }).click();
+    has: page.locator('.mini-card__record-status[data-status="due"]'),
+  }).getByText('Тест', { exact: true }).click();
   const receipt = page.locator('[data-contact-record-q]');
   await receipt.getByText('Оплачено', { exact: true }).waitFor();
   assert.match(await receipt.textContent(), /1\s*000/, 'Record card opens the existing receipt with the actual paid amount');
