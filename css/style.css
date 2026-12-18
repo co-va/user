@@ -158,6 +158,16 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   border: 1px solid currentColor;
   border-radius: 5px;
 }
+.user-h-overview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  color: inherit;
+  font-size: 19px;
+  font-weight: 600;
+}
+.user-h-overview > svg { color: var(--user-h-icon-ink); }
 .user-h-journal {
   color: #25272a;
   background: #f5f5f3;

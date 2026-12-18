@@ -70,6 +70,7 @@ try {
   await h.waitFor({ state: 'attached', timeout: 12000 });
   assert.equal(await h.locator('[data-v2-z], [data-v2-card-deck]').count(), 0, 'H menu needs neither Z nor cards');
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 0, 'Personal Journal is opt-in');
+  assert.equal(await h.locator('[data-user-h-overview]').count(), 1, 'Overview appears before Journal is enabled');
   assert.equal(recordsRequested, 0, 'H menu must not fetch private records before the user opens a relevant destination');
   for (const width of [320, 390, 1280]) {
     const height = width === 1280 ? 900 : 844;
@@ -141,8 +142,12 @@ try {
   assert.equal(await page.evaluate(() => window.__journalSurface.isConnected), true,
     'History hydration must not rebuild the whole Journal shell');
   assert.equal(recordsRequested, 1, 'History must be fetched only once');
-  await h.getByRole('button', { name: 'Назад в меню' }).click();
+  assert.equal(await h.locator('[data-user-h-overview]').count(), 0, 'Overview is replaced when Journal is enabled');
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 1);
+  await h.getByRole('button', { name: 'Контакты' }).click();
+  await h.getByRole('button', { name: 'Назад в журнал' }).click();
+  await h.getByRole('heading', { name: 'Личный журнал' }).waitFor();
+  assert.equal(await h.locator('[data-user-h-overview]').count(), 0, 'Returning to active Journal must not open Overview');
   assert.equal(await columns(), 3, 'Journal replaces History without adding a column');
   assert.deepEqual(await bottomLabels(), ['Контакты', 'Журнал', 'Настройки']);
   await h.getByRole('button', { name: 'Настройки' }).click();
@@ -150,6 +155,7 @@ try {
   await toggle.click();
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 0);
   assert.deepEqual(await bottomLabels(), ['Контакты', 'История', 'Настройки']);
+  assert.equal(await h.locator('[data-user-h-overview]').count(), 1, 'Turning Journal off restores Overview');
   await h.getByRole('button', { name: 'История' }).click();
   assert.equal(await h.getByRole('heading', { name: 'История' }).count(), 1);
   assert.equal(await h.locator('[data-view="day"], [data-view="month"]').count(), 0, 'History must not look like the appointment calendar');
