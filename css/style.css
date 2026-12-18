@@ -65,8 +65,7 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
 }
 .user-h-navigation {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: start;
   gap: 5px;
   flex: none;
@@ -97,6 +96,10 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
+.user-h-navigation > [data-user-h-tab="history"] { grid-column: 1; }
+.user-h-navigation > [data-user-h-tab="contacts"] { grid-column: 2; }
+.user-h-navigation > [data-user-h-tab="journal"] { grid-column: 4; }
+.user-h-navigation > [data-user-h-menu] { grid-column: 5; }
 .user-h-navigation .user-h-control { width: 100%; flex-direction: column; font-size: 12px; text-align: center; padding-inline: 3px; }
 .user-h-avatar {
   width: 48px;

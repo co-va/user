@@ -183,10 +183,10 @@ function renderHShell(root, state, handlers, { title = '', body = '', footer = '
 function renderAccountMenu(root, state, handlers) {
   renderHShell(root, state, handlers, {
     home: true,
+    tools: accountControl('profile', 'Профиль', 'data-user-h-tab="profile" data-user-h-d'),
     footer: `<nav class="user-h-navigation" aria-label="Меню">
       ${accountControl('history', 'История', 'data-user-h-tab="history"', { caption: true })}
       ${accountControl('contacts', 'Контакты', 'data-user-h-tab="contacts"', { caption: true })}
-      ${accountControl('profile', 'Профиль', 'data-user-h-tab="profile"', { caption: true })}
       ${journalEnabled(state) ? accountControl('calendar', 'Личный журнал', 'data-user-h-tab="journal"', { caption: true }) : ''}
       ${accountMenu('more', 'Настройки', [
         accountOption('integrations', 'Интеграции'),
