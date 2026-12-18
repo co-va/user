@@ -429,6 +429,9 @@ try {
   assert.equal(await edit.locator('svg').count(), 1);
   const eventDelete = menu.getByRole('button', { name: 'Удалить', exact: true });
   assert.equal(await eventDelete.locator('svg').count(), 0);
+  for (const option of [edit, eventDelete]) {
+    assert.equal(await option.evaluate((node) => getComputedStyle(node).justifyContent), 'center');
+  }
   assert.match(await eventDelete.getAttribute('class'), /is-danger/);
   await edit.click();
   const eventEditor = page.locator('.user-event-detail-q');

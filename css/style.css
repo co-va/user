@@ -235,4 +235,5 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-history-event .ui-button.user-history-event__menu { font-size: 24px; }
 .ui-anchored-picker .user-h-option .user-history-menu-icon { font-size: 20px; line-height: 1; }
 
+.ui-anchored-picker .user-h-option[data-history-action] { justify-content: center; text-align: center; }
 .ui-anchored-picker .user-h-option > svg { width: 20px; height: 20px; flex: none; }
