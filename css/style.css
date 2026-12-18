@@ -12,6 +12,10 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   width: 100%;
   height: var(--user-h-screen-height);
 }
+/* Keep the User column compact on desktop without changing touch layouts. */
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .app-shell:has([data-user-h-shell]) { width: min(100%, var(--app-max-width)); }
+}
 /* H navigation follows the visible screen; form keyboards still use the
    shared stable viewport so an editor does not move while typing. */
 html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-height: 100dvh; }
