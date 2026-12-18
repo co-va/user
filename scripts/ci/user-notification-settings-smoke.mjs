@@ -188,7 +188,8 @@ try{
     assert.equal(baseline.bottom,'12px','Q Header bottom must be 12px');
     assert.equal(baseline.gap,'12px','Q Header control rows must have 12px gap');
     assert.ok(Math.abs(baseline.growth-58)<1,'A 46px inserted row must grow Header by 46+12px: '+JSON.stringify(baseline));
-    for(const key of ['field','selector','search','option','textTitle'])
+    assert.equal(baseline.selector,36,'Shared selector uses the compact 36px control');
+    for(const key of ['field','search','option','textTitle'])
       assert.ok(Math.abs(baseline[key]-46)<1,'Shared '+key+' must be 46px: '+JSON.stringify(baseline));
 
     await email.evaluate(el=>el.click());
