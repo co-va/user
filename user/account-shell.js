@@ -681,6 +681,9 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     context: 'account',
     historyOnly: history,
     historyQuery,
+    onOpenHistoryReceipt: history ? (record) => openGlobalContactRecordQ(
+      { tenantId: record.tenantId }, { name: record.workplaceName }, { id: record.id || record.sourceId || record.recordId },
+    ) : null,
     navigationRoot: root.querySelector('[data-user-h-journal-nav]'),
     initialView: history ? 'list' : undefined,
     initialDate: state.accountJournalDate instanceof Date ? state.accountJournalDate : undefined,

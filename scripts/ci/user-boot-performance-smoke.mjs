@@ -48,6 +48,10 @@ const server = createServer(async (req, res) => {
       { tenantId: 'perf-tenant', id: 'perf-debt', date: '2026-11-09', from: '10:00', to: '11:00', payment: { state: 'debt', due: 2000 } },
     ]);
   }
+  if (path === '/account/contacts/perf-tenant/records/perf-record') return send(res, {
+    id: 'perf-record', date: '2026-11-11', from: '11:00', to: '12:00', procedures: [{ name: 'Тест', price: 6000 }],
+    finance: { planTotal: 6000 }, payment: { state: 'due', paid: 1000, due: 5000 },
+  });
   if (path === '/account/contacts') return send(res, accepted
     ? [localProfessional, secondProfessional, { ...directoryProfessional, connected: true }] : [localProfessional, secondProfessional]);
   if (path === '/account/contacts/search') {
@@ -440,6 +444,14 @@ try {
   assert.equal(await eventEditor.getByRole('button', { name: 'Удалить', exact: true }).count(), 1, 'Delete is inside the editor');
   await eventEditor.getByRole('button', { name: 'Отмена', exact: true }).click();
   await eventEditor.waitFor({ state: 'detached' });
+  await historyList.getByRole('button', { name: 'Открыть чек записи' }).filter({
+    has: page.locator('.mini-card__line-text').getByText('Тест', { exact: true }),
+  }).click();
+  const receipt = page.locator('[data-contact-record-q]');
+  await receipt.getByText('Оплачено', { exact: true }).waitFor();
+  assert.match(await receipt.textContent(), /1\s*000/, 'Record card opens the existing receipt with the actual paid amount');
+  await receipt.evaluate((node) => node.closest('.v2-layer')?.v2Close?.());
+  await receipt.waitFor({ state: 'detached' });
   await page.evaluate(() => {
     window.__historyRepeat = null;
     window.addEventListener('cova:user-record-start', (event) => {

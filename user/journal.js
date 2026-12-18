@@ -185,6 +185,9 @@ function userRecordMiniCard(record, { history = false } = {}) {
     // The shared three-column footer already owns the caption «Скидка».
     discount: !deleted && Number.isFinite(shownDiscount) && shownDiscount > 0.009 ? money(shownDiscount) : '',
     total: deleted ? '' : money(amountDue(record)),
+    interactive: history,
+    data: history ? 'data-user-history-record-open' : '',
+    aria: history ? (deleted ? 'Открыть удалённую запись' : 'Открыть чек записи') : '',
     compactAction: canRepeat ? (history ? {
       label: '⋯',
       data: 'data-user-history-menu="record" aria-expanded="false"',
@@ -371,6 +374,23 @@ function renderDay(root, { date, records, navigationRoot, onChange }) {
     ...events.map(eventUsage),
   ]);
   const recordById = new Map(visible.map((record) => [recordId(record), record]).filter(([id]) => Boolean(id)));
+  root.querySelectorAll('[data-user-history-record-open]').forEach((card) => {
+    const open = () => {
+      const row = card.closest('[data-user-history-record]');
+      const record = recordById.get(row?.dataset.userHistoryRecord);
+      if (!record) return;
+      if (record.deleted === true || !record.tenantId || !onOpenHistoryReceipt) openUserRecord(record);
+      else void onOpenHistoryReceipt(record);
+    };
+    card.addEventListener('click', (event) => {
+      if (!event.target.closest('button')) open();
+    });
+    card.addEventListener('keydown', (event) => {
+      if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+      open();
+    });
+  });
   const eventById = new Map(events.map((event) => [String(event?.id || ''), event]).filter(([id]) => Boolean(id)));
   const timeline = root.querySelector('[data-user-journal-timeline]');
   if (!timeline) return dispose;
@@ -654,7 +674,7 @@ function historyItemCard(item) {
   </article>`;
 }
 
-function bindListItems(root, records, events, deletedNotices, rerender) {
+function bindListItems(root, records, events, deletedNotices, rerender, onOpenHistoryReceipt) {
   const allRecords = [
     ...records,
     ...deletedNotices.map((notice) => ({ ...notice, id: notice.recordId, deleted: true })),
@@ -736,7 +756,7 @@ function historyItems(items, query) {
   });
 }
 
-function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery }) {
+function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery, onOpenHistoryReceipt }) {
   let disposed = false;
   // Keep the same deleted rows while switching List modes; never flash them away.
   let deletedNotices = deletedHistory.items;
@@ -767,7 +787,7 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
       root.innerHTML = ordered.length
         ? v2ListEntries(ordered.map(historyItemCard))
         : emptyState('Ничего не найдено', 'Измените запрос или фильтр.');
-      bindListItems(root, recordRows, eventRows, deletedRows, draw);
+      bindListItems(root, recordRows, eventRows, deletedRows, draw, onOpenHistoryReceipt);
       return;
     }
 
@@ -927,7 +947,7 @@ export function renderJournal(root, options = {}) {
         },
       });
     } else {
-      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery });
+      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery, onOpenHistoryReceipt: options.onOpenHistoryReceipt });
       if (secondaryRoot) initViewNavigation(secondaryRoot, {
         views: LIST_MODES,
         activeView: listMode,
