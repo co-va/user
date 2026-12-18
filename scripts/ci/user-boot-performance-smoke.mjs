@@ -110,6 +110,7 @@ try {
   assert.equal(await h.getByRole('button', { name: 'Фото', exact: true }).count(), 0, 'No separate Photo control in the H profile');
   const hBack = h.getByRole('button', { name: 'Назад в обзор' });
   assert.equal(await hBack.locator('svg path').getAttribute('d'), 'm9 10-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4');
+  await h.getByRole('button', { name: 'Действия профиля' }).click();
   await h.locator('[data-account-profile-card]').click();
   const editor = page.locator('.modal--profile-editor');
   await editor.waitFor({ state: 'visible' });
