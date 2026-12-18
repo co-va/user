@@ -3,11 +3,15 @@ import { button } from '../ui/buttons/index.js';
 import { field, textareaField } from '../ui/inputs/index.js';
 import { timePicker, initTimePickers } from '../ui/time/index.js';
 import { colorPicker, initColorPickers } from '../ui/colors/index.js';
-import { modal, mountModal, openNotice } from '../ui/modals/index.js';
+import { modal, mountModal, openNotice, confirmRemoval } from '../ui/modals/index.js';
 import { noteAttachmentStickers } from '../ui/note/index.js';
 import { escapeHtml } from '../ui/utils/escape-html.js';
 import { accountNoteActions, getAccountNotes } from '../core/note/account-owner.js';
 import { openUserNoteView } from './note-view.js';
+
+import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
+
+let nextEventEditor = 0;
 
 function minutes(value = '') {
   const match = String(value || '').match(/^(\d{1,2}):(\d{2})$/);
@@ -40,6 +44,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {} 
   const close = layer.v2Close?.bind(layer);
   if (close) layer.v2Close = () => { if (layer.isConnected) { close(); onClose(); } };
   const host = () => layer.querySelector('[data-user-event-view]');
+  const formId = `user-event-edit-${++nextEventEditor}`;
 
   const renderRead = () => {
     current = eventActions.read(eventId);
@@ -58,8 +63,9 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {} 
       </article>
       ${noteAttachmentStickers(attachedNotes)}
     </section>
-    ${actionBlock(`${button('Изменить', { data: 'data-user-event-edit' })}${button('Удалить', { variant: 'danger', data: 'data-user-event-delete' })}`)}`;
-    root.querySelector('[data-user-event-edit]')?.addEventListener('click', renderEdit);
+    ${actionBlock(button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-user-event-delete' }), { className: 'ui-surface-destructive-actions' })}`;
+    const actions = setSurfaceHeaderActions(layer, button('Изменить', { className: 'ui-button--header-action', data: 'data-user-event-edit' }));
+    actions?.querySelector('[data-user-event-edit]')?.addEventListener('click', renderEdit);
     root.querySelectorAll('[data-note-attachment]').forEach((node) => node.addEventListener('click', () => {
       const noteId = String(node.dataset.noteAttachment || '');
       const note = attachedNotes.find((item) => String(item?.id || '') === noteId);
@@ -70,24 +76,20 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {} 
         onDeleted: renderRead,
       });
     }));
-    root.querySelector('[data-user-event-delete]')?.addEventListener('click', async (event) => {
-      const submit = event.currentTarget;
-      submit.disabled = true;
-      try {
-        await eventActions.remove(eventId);
-        layer.v2Close?.();
-      } catch (error) {
-        openNotice({ title: 'Не удалось удалить событие', message: String(error?.message || 'Сервер не подтвердил удаление.') });
-        if (submit.isConnected) submit.disabled = false;
-      }
-    });
+    root.querySelector('[data-user-event-delete]')?.addEventListener('click', () => confirmRemoval({
+      title: 'Удалить событие?',
+      onConfirm: async () => {
+        if (!await eventActions.remove(eventId)) throw new Error('Не удалось удалить событие.');
+      },
+      onRemoved: () => layer.v2Close?.(),
+    }));
   };
 
   const renderEdit = () => {
     current = eventActions.read(eventId);
     const root = host();
     if (!root || !current) return;
-    root.innerHTML = `<form class="form-grid" data-user-event-edit-form>
+    root.innerHTML = `<form class="form-grid" id="${formId}" data-user-event-edit-form>
       <div class="user-event-color-picker">${colorPicker({ name: 'color', value: current.color || '#777A7D' })}</div>
       <div class="time-range-fields">
         ${timePicker({ label: 'С', name: 'from', value: current.from, minuteStep: 1 })}
@@ -95,11 +97,14 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {} 
       </div>
       ${field({ label: 'Наименование', name: 'title', value: current.title, required: true })}
       ${textareaField({ label: 'Описание', name: 'description', value: current.description, rows: 6 })}
-      ${actionBlock(`${button('Сохранить', { type: 'submit' })}${button('Отмена', { variant: 'secondary', data: 'data-user-event-cancel' })}`)}
     </form>`;
     initTimePickers(root);
     initColorPickers(root);
-    root.querySelector('[data-user-event-cancel]')?.addEventListener('click', renderRead);
+    const actions = setSurfaceHeaderActions(layer, [
+      button('Отмена', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-event-cancel' }),
+      button('Сохранить', { type: 'submit', className: 'ui-button--header-action', data: `form="${formId}" data-user-event-save` }),
+    ].join(''));
+    actions?.querySelector('[data-user-event-cancel]')?.addEventListener('click', renderRead);
     root.querySelector('[data-user-event-edit-form]')?.addEventListener('submit', async (event) => {
       event.preventDefault();
       const form = event.currentTarget;
@@ -110,7 +115,8 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {} 
       if (!title) return openNotice({ title: 'Событие', message: 'Укажите наименование события.' });
       const start = minutes(from), end = minutes(to);
       if (start == null || end == null || end <= start) return openNotice({ title: 'Событие', message: 'Проверьте время события.' });
-      const submit = form.querySelector('[type="submit"]');
+      const submit = actions?.querySelector('[data-user-event-save]');
+      if (submit?.disabled) return;
       if (submit) submit.disabled = true;
       try {
         await eventActions.update(eventId, {

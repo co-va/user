@@ -26,3 +26,13 @@
 [data-v2-q-body] > .workspace-header-context + .entity-details{
   margin-top:0;
 }
+
+.ui-surface-header-actions{
+  display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;
+}
+.ui-surface-header-actions > .user-h-control{
+  box-sizing:border-box;width:var(--ui-header-action-size);min-width:var(--ui-header-action-size);
+  height:var(--ui-header-action-size);min-height:var(--ui-header-action-size);padding:0;
+  background:var(--white);color:var(--surface-dark);border:1px solid var(--surface-dark);
+}
+.ui-surface-header-actions > .user-h-control > svg{width:20px;height:20px}

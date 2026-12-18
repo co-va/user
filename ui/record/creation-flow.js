@@ -2,7 +2,7 @@ import { button } from '../buttons/index.js';
 import { modal, mountModal } from '../modals/index.js';
 import { actionBlock } from '../page/page.js';
 import { timeSlots } from '../time/index.js';
-import { setV2ZHeaderRows } from '../v2/z-layout.js';
+import { setSurfaceHeaderActions, setV2ZHeaderRows } from '../v2/z-layout.js';
 
 const STEP_TITLES = {
   workplace: 'Выбор пространства',
@@ -185,29 +185,26 @@ export function openRecordCreationOwner({
       if (titleWrap) titleWrap.hidden = !resolvedTitle && !String(header || '').trim();
     }
     bodyHost.innerHTML = body;
-    const secondary = (Array.isArray(secondaryActions) ? secondaryActions : [])
-      .filter((item) => item?.label)
-      .map((item) => button(item.label, {
-        data: item.data || '',
-        disabled: Boolean(item.disabled),
-        variant: item.variant || 'secondary',
-      }))
-      .join('');
-    const primary = action?.label
-      ? button(action.label, {
-          data: action.data || 'data-record-creation-primary',
-          disabled: Boolean(action.disabled),
-          variant: action.variant || 'primary',
-        })
-      : '';
-    actionHost.innerHTML = secondary || primary
-      ? actionBlock(`${secondary}${primary}`)
-      : '';
+
+    const items = (Array.isArray(secondaryActions) ? secondaryActions : []).filter((item) => item?.label);
+    if (action?.label) items.push({ ...action, primary: true });
+    const destructive = (item) => ['danger', 'critical'].includes(item.variant);
+    const renderButton = (item) => button(item.label, {
+      data: item.data || (item.primary ? 'data-record-creation-primary' : ''),
+      disabled: Boolean(item.disabled),
+      variant: item.variant || (item.primary ? 'primary' : 'secondary'),
+      className: 'ui-button--header-action',
+    });
+    const headerRow = setSurfaceHeaderActions(inline ? surfaceRoot : layer,
+      items.filter((item) => !destructive(item)).map(renderButton).join(''));
+    const footer = items.filter(destructive).map(renderButton).join('');
+    actionHost.innerHTML = footer ? actionBlock(footer, { className: 'ui-surface-destructive-actions' }) : '';
+    const actionRoot = destructive(action || {}) ? actionHost : headerRow;
     return {
       layer,
       header: stepHeaderHost,
       body: bodyHost,
-      action: action?.label ? actionHost.querySelector(`[${action.data || 'data-record-creation-primary'}]`) : null,
+      action: action?.label ? actionRoot?.querySelector(`[${action.data || 'data-record-creation-primary'}]`) || null : null,
     };
   };
 
@@ -216,7 +213,9 @@ export function openRecordCreationOwner({
     render,
     setShellHeader(content = '') {
       if (inline) {
+        const existing = inlineHeaderHost.querySelector(':scope > [data-v2-header-actions]');
         const rows = setV2ZHeaderRows(surfaceRoot, [String(content || '')]);
+        if (existing) inlineHeaderHost.append(existing);
         return rows[0] || null;
       }
       if (!shellHeaderHost) return null;

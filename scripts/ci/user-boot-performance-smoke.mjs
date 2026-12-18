@@ -149,6 +149,7 @@ try {
   assert.ok(Math.abs(photoBeforeChange.x - photoAfterChange.x) < 0.6 && Math.abs(photoBeforeChange.y - photoAfterChange.y) < 0.6,
     'Photo must not move when Save appears: ' + JSON.stringify({ photoBeforeChange, photoAfterChange }));
   assert.equal(await save.getAttribute('form'), 'account-personal-data-form');
+  assert.equal(await save.evaluate((button) => getComputedStyle(button).backgroundColor), 'rgb(47, 51, 56)', 'Header Save uses H background');
   assert.equal(await editor.locator('[data-v2-q-body] [data-account-personal-save]').count(), 0, 'No footer Save in personal data');
   await photo.click();
   await toolbar.getByRole('button', { name: 'Загрузить фото', exact: true }).waitFor({ state: 'visible', timeout: 5000 }).catch(async (error) => {
@@ -159,6 +160,20 @@ try {
   assert.equal(await editor.locator('input[name="name"]').inputValue(), 'Черновик', 'Photo menu must not replace the form draft');
   await editor.getByRole('button', { name: 'Назад', exact: true }).click();
   await editor.waitFor({ state: 'detached' });
+  await h.getByRole('button', { name: 'Действия профиля' }).click();
+  await h.getByRole('button', { name: 'Удалить профиль', exact: true }).click();
+  const confirmX = page.getByRole('dialog', { name: 'Удалить профиль' });
+  await confirmX.waitFor({ state: 'visible' });
+  await confirmX.evaluate((sheet) => Promise.all(sheet.getAnimations().map((animation) => animation.finished.catch(() => {}))));
+  const remove = await confirmX.getByRole('button', { name: 'Удалить профиль' }).boundingBox();
+  const cancelButton = confirmX.getByRole('button', { name: 'Отмена' });
+  const cancel = await cancelButton.boundingBox();
+  const sheetBox = await confirmX.boundingBox();
+  assert.ok(remove && cancel && sheetBox && Math.abs(remove.height - 36) < 0.6
+    && Math.abs(cancel.height - 36) < 0.6 && Math.abs(remove.y - cancel.y) < 0.6
+    && remove.x + remove.width < cancel.x && cancel.x + cancel.width > sheetBox.x + sheetBox.width - 30,
+    'X confirmation needs compact Delete on the left and Cancel on the right, aligned at the right edge: ' + JSON.stringify({ remove, cancel, sheetBox }));
+  await cancelButton.click();
   await h.getByRole('button', { name: 'Назад в обзор' }).click();
   await h.locator('[data-user-h-tab="contacts"]').click();
   assert.equal(await h.getByRole('heading', { name: 'Контакты' }).count(), 1);

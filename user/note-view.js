@@ -1,6 +1,7 @@
 import { actionBlock } from '../ui/page/page.js';
 import { button } from '../ui/buttons/index.js';
-import { modal, mountModal, openNotice } from '../ui/modals/index.js';
+import { modal, mountModal, openNotice, confirmRemoval } from '../ui/modals/index.js';
+import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
 import { noteDetail } from '../ui/note/index.js';
 import {
   initUserNoteEditor,
@@ -39,18 +40,18 @@ export function openUserNoteView(noteOrId, {
       : '';
   };
 
-  const removeNote = async (control) => {
-    control.disabled = true;
+  const removeNote = () => {
     const snapshot = noteActions.read(noteId);
-    try {
-      const removed = await noteActions.remove(noteId);
-      if (!removed) throw new Error('Не удалось удалить заметку.');
-      onDeleted(snapshot);
-      layer.v2Close?.();
-    } catch (error) {
-      openNotice({ title: 'Не удалось удалить заметку', message: String(error?.message || 'Сервер не подтвердил удаление.') });
-      if (control.isConnected) control.disabled = false;
-    }
+    return confirmRemoval({
+      title: 'Удалить заметку?',
+      onConfirm: async () => {
+        if (!await noteActions.remove(noteId)) throw new Error('Не удалось удалить заметку.');
+      },
+      onRemoved: () => {
+        onDeleted(snapshot);
+        layer.v2Close?.();
+      },
+    });
   };
 
   const renderRead = () => {
@@ -58,9 +59,10 @@ export function openUserNoteView(noteOrId, {
     const root = host();
     if (!root || !current) return;
     setEditorHeader(false);
-    root.innerHTML = `${noteDetail(current)}${actionBlock(`${button('Изменить', { data: 'data-user-note-edit' })}${button('Удалить', { variant: 'danger', data: 'data-user-note-delete' })}`)}`;
-    root.querySelector('[data-user-note-edit]')?.addEventListener('click', renderEdit);
-    root.querySelector('[data-user-note-delete]')?.addEventListener('click', (event) => removeNote(event.currentTarget));
+    root.innerHTML = `${noteDetail(current)}${actionBlock(button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-user-note-delete' }), { className: 'ui-surface-destructive-actions' })}`;
+    const actions = setSurfaceHeaderActions(layer, button('Изменить', { className: 'ui-button--header-action', data: 'data-user-note-edit' }));
+    actions?.querySelector('[data-user-note-edit]')?.addEventListener('click', renderEdit);
+    root.querySelector('[data-user-note-delete]')?.addEventListener('click', removeNote);
   };
 
   const renderEdit = () => {
@@ -72,10 +74,14 @@ export function openUserNoteView(noteOrId, {
       targetSource,
       includeNote: current,
       formData: 'data-user-note-edit-form',
-    })}${actionBlock(`${button('Сохранить', { type: 'submit', data: 'data-user-note-save' })}${button('Отмена', { variant: 'secondary', data: 'data-user-note-cancel' })}`)}`;
+    })}`;
     initUserNoteEditor(root);
-    root.querySelector('[data-user-note-cancel]')?.addEventListener('click', renderRead);
-    root.querySelector('[data-user-note-save]')?.addEventListener('click', async (event) => {
+    const actions = setSurfaceHeaderActions(layer, [
+      button('Отмена', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-note-cancel' }),
+      button('Сохранить', { className: 'ui-button--header-action', data: 'data-user-note-save' }),
+    ].join(''));
+    actions?.querySelector('[data-user-note-cancel]')?.addEventListener('click', renderRead);
+    actions?.querySelector('[data-user-note-save]')?.addEventListener('click', async (event) => {
       const form = root.querySelector('[data-user-note-edit-form]');
       const patch = readUserNoteEditor(form, {
         currentContext: current.context || { scope: 'account' },

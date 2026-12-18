@@ -1,6 +1,7 @@
 import { workspaceHeaderContext } from '../header/index.js';
 import { mountV2ZLayer, v2ZLayer } from '../v2/index.js';
 import { modal, mountModal } from '../modals/index.js';
+import { setSurfaceHeaderActions } from '../v2/z-layout.js';
 import { bindCalendarHeaderHost } from '../calendar/index.js';
 import { entityVisualCard } from '../cards/entity-card-constructor.js';
 import { miniCard } from '../cards/mini-card.js';
@@ -346,15 +347,27 @@ export function setRecordPrimaryAction(layerRoot, {
   const host = recordZHost(layerRoot);
   if (!host) return;
   host.querySelector('[data-record-owner-primary-actions]')?.remove();
-  if (!label || typeof onClick !== 'function') return;
-  host.insertAdjacentHTML('beforeend', actionBlock(button(label, {
+  if (!label || typeof onClick !== 'function') {
+    setSurfaceHeaderActions(layerRoot);
+    return;
+  }
+  const markup = button(label, {
     data: 'data-record-owner-primary',
     aria: label,
     variant,
-  })));
-  const actions = host.querySelector('.modal-actions:last-of-type');
-  if (actions) actions.dataset.recordOwnerPrimaryActions = '';
-  host.querySelector('[data-record-owner-primary]')?.addEventListener('click', onClick);
+    className: 'ui-button--header-action',
+  });
+  const destructive = ['danger', 'critical'].includes(variant);
+  let container;
+  if (destructive) {
+    setSurfaceHeaderActions(layerRoot);
+    host.insertAdjacentHTML('beforeend', actionBlock(markup, { className: 'ui-surface-destructive-actions' }));
+    container = host.querySelector('.modal-actions:last-of-type');
+    if (container) container.dataset.recordOwnerPrimaryActions = '';
+  } else {
+    container = setSurfaceHeaderActions(layerRoot, markup);
+  }
+  container?.querySelector('[data-record-owner-primary]')?.addEventListener('click', onClick);
 }
 
 export function bindRecordSettings(layerRoot, onOpen) {

@@ -20,7 +20,6 @@ import { projectRecordStatuses } from '../core/record/state.js';
 import { disableWebPush, enableWebPush, getWebPushState } from '../core/notifications/web-push.js';
 import { getAccountEmailVerification } from '../core/account/email.js';
 import {
-  actionBlock,
   button,
   details,
   emptyState,
@@ -45,6 +44,7 @@ import {
   openSharedProfileSettingsMenu,
 } from '../ui/user-ui.js';
 import { selectPhotoFile } from '../ui/inputs/index.js';
+import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
 import { v2BackIcon } from '../ui/v2/z-affordance.js';
 import { documentTile, documentTiles, openDocumentViewer } from '../ui/documents/index.js';
 
@@ -537,8 +537,10 @@ async function openGlobalAccountControls(root, state) {
 function confirmDeleteAccount(state, handlers) {
   const content = `<div class="form-grid">
     <div class="muted">Все действующие согласия будут отозваны. Профиль станет недоступен, исторические данные сохранятся.</div>
-    ${button('Удалить профиль', { variant: 'critical', data: 'data-account-delete-confirm' })}
-    ${button('Отмена', { variant: 'outline', data: 'data-account-delete-cancel' })}
+    <div class="modal-actions">
+      ${button('Удалить профиль', { variant: 'critical', data: 'data-account-delete-confirm' })}
+      ${button('Отмена', { variant: 'outline', data: 'data-account-delete-cancel' })}
+    </div>
   </div>`;
   const layer = mountModal(document.body, modal(content, { variant: 'x', title: 'Удалить профиль' }));
   layer?.querySelector('[data-account-delete-cancel]')?.addEventListener('click', () => layer.v2Close?.());
@@ -666,14 +668,20 @@ async function getContactRecordAllowed(tenantId) {
   }
 }
 
-function syncContactRecordAction(layer, tenantId, handlers, allowed) {
-  const host = layer?.querySelector('[data-global-contact-record-action]');
-  if (!host) return;
-  host.innerHTML = allowed
-    ? `<div class="modal-actions">${button('Записаться', { data: 'data-global-contact-record' })}</div>`
+function syncContactRecordAction(layer, tenantId, handlers, allowed, relationship, state) {
+  const book = allowed ? button('Записаться', {
+    className: 'ui-button--header-action',
+    data: 'data-global-contact-record',
+  }) : '';
+  const settings = relationship
+    ? accountControl('more', 'Настройки контакта', 'data-global-contact-settings')
     : '';
-  host.querySelector('[data-global-contact-record]')?.addEventListener('click', () => {
+  const actions = setSurfaceHeaderActions(layer, book + settings);
+  actions?.querySelector('[data-global-contact-record]')?.addEventListener('click', () => {
     handlers.onStartRecord?.(tenantId);
+  });
+  actions?.querySelector('[data-global-contact-settings]')?.addEventListener('click', () => {
+    openGlobalContactSettings(state, handlers, relationship, layer);
   });
 }
 
@@ -685,7 +693,7 @@ async function openContactConsentQ(state, handlers, relationship, detailLayer) {
     getRecordAllowed: () => getContactRecordAllowed(tenantId),
     onRecord: () => handlers.onStartRecord?.(tenantId),
     onChanged: async (_documentId, { recordAllowed } = {}) => {
-      syncContactRecordAction(detailLayer, tenantId, handlers, Boolean(recordAllowed));
+      syncContactRecordAction(detailLayer, tenantId, handlers, Boolean(recordAllowed), relationship, state);
       await refreshRelationships(state).catch(() => []);
     },
   });
@@ -1117,11 +1125,12 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, handlers, ac
       const programRail = scopedPrograms.length
         ? v2Section('Программы', entityCardRail(scopedPrograms.map(contactProgramCard)))
         : '';
-      const recordAction = canRecord
-        ? `<div class="modal-actions">${button('Записаться', { data: 'data-contact-workplace-record' })}</div>`
-        : '';
-      host.innerHTML = `${v2Section('История', history)}${programRail}${recordAction}`;
-      host.querySelector('[data-contact-workplace-record]')?.addEventListener('click', () => {
+      const actions = setSurfaceHeaderActions(layer, canRecord ? button('Записаться', {
+        className: 'ui-button--header-action',
+        data: 'data-contact-workplace-record',
+      }) : '');
+      host.innerHTML = `${v2Section('История', history)}${programRail}`;
+      actions?.querySelector('[data-contact-workplace-record]')?.addEventListener('click', () => {
         layer.v2Close?.();
         handlers?.onStartRecord?.(tenantId, { workplaceKey });
       });
@@ -1374,10 +1383,9 @@ async function openGlobalContactDetail(root, state, handlers) {
     || emptyState('Пока пусто', 'Данные взаимодействия появятся здесь.');
   const host = layer.querySelector('[data-contact-detail-content]');
   if (!host) return layer;
-  host.innerHTML = `<div class="user-h-contact-actions">${accountControl('more', 'Настройки контакта', 'data-global-contact-settings')}</div><div data-global-contact-record-action></div>${relationshipBody}`;
+  host.innerHTML = relationshipBody;
   layer.setAttribute('aria-label', relationshipTitle(relationship));
-  const contactV = host.querySelector('[data-global-contact-settings]');
-  contactV?.addEventListener('click', () => openGlobalContactSettings(state, handlers, relationship, layer));
+  syncContactRecordAction(layer, tenantId, handlers, false, relationship, state);
 
   layer.querySelectorAll('[data-global-contact-workplace]').forEach((node) => node.addEventListener('click', () => {
     const workplace = workplaces.find((item) => String(item?.key || '') === String(node.dataset.globalContactWorkplace || ''));
@@ -1395,7 +1403,7 @@ async function openGlobalContactDetail(root, state, handlers) {
   const recordAllowed = await getContactRecordAllowed(tenantId);
   if (!layer.isConnected) return layer;
   if (recordAllowed === true) {
-    syncContactRecordAction(layer, tenantId, handlers, true);
+    syncContactRecordAction(layer, tenantId, handlers, true, relationship, state);
   } else if (recordAllowed === false) {
     // Lack of booking access is not proof that a previously accepted consent
     // is missing. Do not ask for the same documents again if PDN is active.

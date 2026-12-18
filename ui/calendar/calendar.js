@@ -287,11 +287,13 @@ function openDatePicker(host) {
     : new Date(initialYear, now.getMonth(), 1);
   let selectedValue = current ? dateKey(current) : '';
 
-  const content = `<div class="form-grid">${showYear ? '<div data-date-picker-year></div>' : ''}<div data-date-picker-calendar></div>${allowClear && selectedValue ? button('Очистить дату', { variant: 'secondary', data: 'data-date-picker-clear' }) : ''}</div>`;
+  const clear = allowClear && selectedValue ? button('Очистить дату', { variant: 'secondary', className: 'ui-button--header-action', data: 'data-date-picker-clear' }) : '';
+  const content = `<div class="form-grid">${showYear ? '<div data-date-picker-year></div>' : ''}<div data-date-picker-calendar></div>${modalVariant === 'q' ? '' : clear}</div>`;
   const modalRoot = mountModal(document.body, modal(content, {
     variant: modalVariant,
     className: modalClassName,
     surface: modalSurface,
+    headerActions: modalVariant === 'q' && clear ? `<div class="ui-surface-header-actions">${clear}</div>` : '',
     title: host.querySelector(':scope > span')?.textContent?.replace(/\s*\*$/, '') || 'Дата',
   }));
   if (!modalRoot) return;

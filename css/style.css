@@ -171,7 +171,6 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   padding: 10px;
 }
 .user-h-journal-note { margin: 0 0 10px; }
-.user-h-contact-actions { display: flex; justify-content: flex-end; color: #25272a; }
 /* Installed iPhone apps can keep the system overlay from their original
    install. Leave a plain H strip above content even on that installation. */
 @supports (-webkit-touch-callout: none) {

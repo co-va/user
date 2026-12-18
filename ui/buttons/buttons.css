@@ -38,3 +38,8 @@
 
 /* A conditional text action in a fixed Q/Z header, not a full-size footer button. */
 .ui-button.ui-button--header-action{display:inline-flex;align-items:center;justify-content:center;inline-size:max-content;max-inline-size:100%;height:var(--ui-header-action-size);min-height:var(--ui-header-action-size);border-radius:10px;padding:0 12px;white-space:nowrap;line-height:1}
+
+.ui-button--header-action:not(:is(.ui-button--secondary,.ui-button--outline,.ui-button--danger,.ui-button--critical,:disabled)){
+  background:var(--surface-dark);
+  border-color:var(--surface-dark);
+}

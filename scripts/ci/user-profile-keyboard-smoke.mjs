@@ -521,9 +521,10 @@ try {
           : mode === 'q' ? layer.querySelector('.v2-layer--standard') : z;
         const scroller = mode === 'x' ? surface : mode === 'q'
           ? layer.querySelector('[data-v2-q-body]') : zBody;
-        const action = layer.querySelector(actionSelector);
+        const action = mode === 'z' ? z.querySelector(actionSelector) : layer.querySelector(actionSelector);
         const nested = nestedSelector ? layer.querySelector(nestedSelector) : null;
         if (!surface || !scroller || !action) throw new Error(name + ': missing surface, work area or action');
+        if (mode !== 'x' && !action.closest('[data-v2-q-header], [data-v2-z-header]')) throw new Error(name + ': action must be in the fixed header');
         const modalPortal = mode === 'z' || layer.v2Portal?.parentElement === app;
         const nestedOverflow = nested ? getComputedStyle(nested).overflowY : 'none';
         // Measure the settled X frame, not the one-time entrance animation.
@@ -582,9 +583,11 @@ try {
             shortWidth: shortRect.width, longWidth: longRect.width,
             textScroll: longText.scrollHeight, textClient: longText.clientHeight }));
       }
-      const actionsTop = eventLayer.querySelector('[data-user-event-edit]')?.getBoundingClientRect().top;
-      if (!Number.isFinite(actionsTop) || longRect.bottom > actionsTop - 12) {
-        throw new Error('Event paper preview must stop above the permanent actions');
+      const deleteTop = eventLayer.querySelector('[data-user-event-delete]')?.getBoundingClientRect().top;
+      const editBottom = eventLayer.querySelector('[data-user-event-edit]')?.getBoundingClientRect().bottom;
+      if (!Number.isFinite(deleteTop) || longRect.bottom > deleteTop - 10 ||
+          !Number.isFinite(editBottom) || editBottom > longRect.top) {
+        throw new Error('Event paper must sit between header Edit and bottom Delete');
       }
       longText.scrollTop = longText.scrollHeight;
       if (longText.scrollTop <= 0) throw new Error('Long event text must scroll inside paper');

@@ -15,6 +15,8 @@ import {
   openNotice,
 } from '../ui/user-ui.js';
 
+import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
+
 function openConsentDocument(item = {}) {
   return openDocumentViewer({
     title: String(item.title || item.documentId || 'Согласие'),
@@ -40,8 +42,10 @@ function confirmRevoke(consent, onConfirm) {
   const title = String(consent?.title || consent?.documentId || 'Согласие');
   const content = `<div class="form-grid">
     <div class="muted">После отзыва функции, которым необходимо это согласие, будут недоступны до повторного согласия.</div>
-    ${button('Отозвать согласие', { variant: 'critical', data: 'data-confirm-consent-revoke' })}
-    ${button('Отмена', { variant: 'outline', data: 'data-cancel-consent-revoke' })}
+    <div class="modal-actions">
+      ${button('Отозвать согласие', { variant: 'critical', data: 'data-confirm-consent-revoke' })}
+      ${button('Отмена', { variant: 'outline', data: 'data-cancel-consent-revoke' })}
+    </div>
   </div>`;
   const layer = mountModal(document.body, modal(content, { variant: 'x', title }));
   layer?.querySelector('[data-cancel-consent-revoke]')?.addEventListener('click', () => layer.v2Close?.());
@@ -144,14 +148,18 @@ export async function openAccountConsentSettings(state, {
       }
     }));
 
-    host.querySelector('[data-account-consent-record]')?.addEventListener('click', () => {
+    layer.querySelector('[data-account-consent-record]')?.addEventListener('click', () => {
       layer.v2Close?.();
       onRecord?.();
     });
   };
 
   function render() {
-    host.innerHTML = `${consentCards(consents)}${recordAllowed ? `<div class="modal-actions">${button('Записаться', { data: 'data-account-consent-record' })}</div>` : ''}`;
+    host.innerHTML = consentCards(consents);
+    setSurfaceHeaderActions(layer, recordAllowed ? button('Записаться', {
+      className: 'ui-button--header-action',
+      data: 'data-account-consent-record',
+    }) : '');
     bind();
   }
 
