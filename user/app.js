@@ -155,6 +155,7 @@ function shellCallbacks(root, state) {
       state.relationshipsLoaded = false;
       state.relationshipsPromise = null;
       state.accountRecords = [];
+      state.overviewVenues?.clear();
       state.accountRecordsLoaded = false;
       state.accountTab = 'home';
       delete state.personalJournalEnabled;
@@ -174,8 +175,9 @@ function loadAccountContacts(root, state) {
   if (state.relationshipsLoaded || state.relationshipsPromise) return;
   state.relationshipsError = false;
   const refresh = () => {
-    if (!root.isConnected || root.userRelationshipState !== state || !state.account || state.accountTab !== 'contacts') return;
-    root.querySelector('[data-account-contact-list]')?.userContactSearchRefresh?.();
+    if (!root.isConnected || root.userRelationshipState !== state || !state.account) return;
+    if (state.accountTab === 'contacts') root.querySelector('[data-account-contact-list]')?.userContactSearchRefresh?.();
+    if (state.accountTab === 'home') root.querySelector('[data-user-overview-bookings]')?.userOverviewRefresh?.();
   };
   void loadRelationships(state).then(refresh).catch(() => {
     state.relationshipsError = true;

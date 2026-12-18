@@ -156,7 +156,7 @@ function userHistoryRecordStatus(record) {
   return recordPaymentLabel(record, paymentFor(record));
 }
 
-export function userRecordMiniCard(record, { history = false, showActions = true } = {}) {
+export function userRecordMiniCard(record, { history = false, showActions = true, overview = null } = {}) {
   const deleted = record?.deleted === true;
   const cancelled = String(record?.status || '').toLowerCase() === 'cancelled';
   const canRepeat = Boolean(recordId(record) && String(record?.tenantId || ''));
@@ -173,12 +173,12 @@ export function userRecordMiniCard(record, { history = false, showActions = true
   return recordMiniCard({
     confirmation: true,
     viewer: true,
-    workplace: workplace || 'Запись',
-    status: historyStatus?.label ?? status,
+    workplace: overview?.place || workplace || 'Запись',
+    status: overview?.provider || (historyStatus?.label ?? status),
     statusTone: historyStatus?.key,
     date: shortDate(record?.date, ''),
     from: String(record?.from || ''),
-    to: String(record?.to || ''),
+    to: overview ? '' : String(record?.to || ''),
     identity: [person.uei, person.name, person.surname].map((part) => String(part || '').trim()).filter(Boolean).join(' '),
     phone: String(person.phone || ''),
     procedures,
@@ -186,10 +186,10 @@ export function userRecordMiniCard(record, { history = false, showActions = true
     // The shared three-column footer already owns the caption «Скидка».
     discount: !deleted && Number.isFinite(shownDiscount) && shownDiscount > 0.009 ? money(shownDiscount) : '',
     total: deleted ? '' : money(amountDue(record)),
-    interactive: history,
+    interactive: history || Boolean(overview),
     selectionAction: history && deleted && canRepeat ? { value: 'r' + recordKey(record), label: 'Выбрать удалённую запись' } : null,
-    data: history ? 'data-user-history-record-open' : '',
-    aria: history ? (deleted ? 'Открыть удалённую запись' : 'Открыть чек записи') : '',
+    data: overview?.data || (history ? 'data-user-history-record-open' : ''),
+    aria: overview ? 'Открыть чек записи' : history ? (deleted ? 'Открыть удалённую запись' : 'Открыть чек записи') : '',
     compactAction: showActions && canRepeat ? (history ? {
       label: '⋯',
       data: 'data-user-history-menu="record" aria-expanded="false"',

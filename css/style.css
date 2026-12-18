@@ -158,7 +158,8 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   height: var(--ui-header-action-size); min-height: var(--ui-header-action-size); max-height: var(--ui-header-action-size);
   padding: 0; border-radius: 10px; background: var(--active); color: var(--surface-dark);
 }
-.user-overview-actions .user-h-control > svg { flex: none; width: 24px; height: 24px; fill: currentColor; }
+.user-overview-actions .user-h-control > svg { flex: none; width: 26px; height: 26px; fill: currentColor; stroke-width: 3px; }
+[data-user-overview-bookings] .mini-card__record-stat--duration { visibility: hidden; }
 .user-h-navigation .user-h-dropdown {
   inset-inline: auto 0;
   inset-block: auto calc(100% + 6px);

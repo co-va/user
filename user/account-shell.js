@@ -15,7 +15,7 @@ import {
   deleteGlobalAccountRelationship,
 } from '../core/account/index.js';
 import { formatPhone } from '../core/phone/index.js';
-import { getRecordContacts } from '../core/record/platform-api.js';
+import { getContactRecordContext, getRecordContacts } from '../core/record/platform-api.js';
 import { projectRecordStatuses } from '../core/record/state.js';
 import { disableWebPush, enableWebPush, getWebPushState } from '../core/notifications/web-push.js';
 import { getAccountEmailVerification } from '../core/account/email.js';
@@ -277,17 +277,61 @@ function renderAccountMenu(root, state, handlers) {
     },
   });
   const host = root.querySelector('[data-user-overview-bookings]');
+  const venues = state.overviewVenues ||= new Map();
+  const requestedVenues = new Set();
+  let requests = Promise.resolve();
+  let contactsRequested = false;
+  let shown = [];
   let expiry = null;
+  const venueKey = (record) => JSON.stringify([String(record.tenantId || ''), String(record.workplaceId || record.workplaceKey || '')]);
+  const openReceipt = (event) => {
+    const card = event.target.closest('[data-user-overview-receipt]');
+    if (!card || !host.contains(card)) return;
+    if (event.type === 'keydown') {
+      if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+    }
+    const record = shown[Number(card.dataset.userOverviewReceipt)]?.record;
+    if (record) void openHistoryReceiptS(record, state, { overview: true, venue: venues.get(venueKey(record)) });
+  };
+  host.addEventListener('click', openReceipt);
+  host.addEventListener('keydown', openReceipt);
   const renderBookings = () => {
     clearTimeout(expiry);
     if (!host.isConnected) return;
     const now = Date.now();
-    const bookings = overviewBookings(records(), now);
-    host.innerHTML = bookings.length ? miniCardStack(bookings.map(({ record }) =>
-      userRecordMiniCard(record, { showActions: false })
-    )) : '';
-    if (bookings.length) {
-      const nextEnd = Math.min(...bookings.map(({ ends }) => ends));
+    shown = overviewBookings(records(), now);
+    host.innerHTML = shown.length ? miniCardStack(shown.map(({ record }, index) => {
+      const venue = visitPlace(record, venues.get(venueKey(record)));
+      const relationship = (state.relationships || []).find((link) => String(link.tenantId || '') === String(record.tenantId || ''));
+      const profile = relationship ? relationshipProfile(relationship) : {};
+      const provider = String(record.professionalName || record.providerName || '').trim()
+        || [profile.name, profile.surname].filter(Boolean).join(' ');
+      return userRecordMiniCard(record, {
+        showActions: false,
+        overview: { place: venue.name || venue.address, provider, data: `data-user-overview-receipt="${index}"` },
+      });
+    })) : '';
+    if (shown.length && !contactsRequested && !state.relationshipsLoaded) {
+      contactsRequested = true;
+      handlers.onContacts?.();
+    }
+    for (const { record } of shown) {
+      const key = venueKey(record);
+      if (visitPlace(record, venues.get(key)).name || requestedVenues.has(key)) continue;
+      if (!record.tenantId || !(record.workplaceId || record.workplaceKey)) continue;
+      requestedVenues.add(key);
+      requests = requests.then(async () => {
+        if (!host.isConnected || venues.has(key)) return;
+        const place = await loadVisitPlace(record).catch(() => null);
+        if (place) {
+          venues.set(key, place);
+          renderBookings();
+        }
+      });
+    }
+    if (shown.length) {
+      const nextEnd = Math.min(...shown.map(({ ends }) => ends));
       expiry = setTimeout(renderBookings, Math.min(2147483647, nextEnd - now + 1));
     }
   };
@@ -1382,7 +1426,22 @@ function receiptProfessionalName(actor, state, tenantId) {
   return sameProfile || sameAccount ? [profile.name, profile.surname].filter(Boolean).join(' ') : '';
 }
 
-function historyReceiptContent(record, state) {
+function visitPlace(record, projection = null) {
+  const workplace = record.workplace && typeof record.workplace === 'object' ? record.workplace : {};
+  const name = String(record.workplaceName || record.workplaceTitle || workplace.name || projection?.name || '').trim();
+  const city = String(record.workplaceCity || workplace.city || projection?.city || '').trim();
+  const address = String(record.workplaceAddress || workplace.address || projection?.address || '').trim();
+  return { name, address: [city === address ? '' : city, address].filter(Boolean).join(', ') };
+}
+
+async function loadVisitPlace(record) {
+  const key = String(record.workplaceId || record.workplaceKey || '').trim();
+  if (!record.tenantId || !key) return null;
+  const context = await getContactRecordContext(record.tenantId, key);
+  return context.workplaces.find((item) => item.key === key) || null;
+}
+
+function historyReceiptContent(record, state, { overview = false, venue = null } = {}) {
   const events = Array.isArray(record.history) ? record.history : [];
   const created = events.filter((event) => event?.type === 'created' && Number.isFinite(Date.parse(event?.at)))
     .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))[0];
@@ -1410,8 +1469,9 @@ function historyReceiptContent(record, state) {
   const total = receiptAmount(record.finance?.planTotal);
   const paymentState = String(payment.state || '').toLowerCase();
   const debt = due > 0.009 && (paymentState === 'debt' || statuses.payment === 'debt' || record.attendance === 'arrived');
-  const length = [record.from, record.to].filter(Boolean).join('–');
-  const visit = [formatDate(record.date), length].filter(Boolean).join(' – ');
+  const arrival = overview ? String(record.from || '') : [record.from, record.to].filter(Boolean).join('–');
+  const visit = [formatDate(record.date), arrival].filter(Boolean).join(' – ');
+  const place = visitPlace(record, venue);
   const row = (label, value, extra = []) => `<div class="record-confirmation-notice__row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}${extra.filter(Boolean).map((part) => `<br><span>${escapeHtml(part)}</span>`).join('')}</strong></div>`;
   const serviceRows = [...requestProcedures(record), ...(Array.isArray(record.products) ? record.products : [])]
     .map((item) => {
@@ -1434,6 +1494,7 @@ function historyReceiptContent(record, state) {
     <h2 class="record-confirmation-notice__headline">Чек записи</h2>
     ${row('Запись создана', creator || createdLabel || '—', creator ? [createdLabel] : [])}
     ${row('Время визита', visit || '—')}
+    ${overview ? row('Место визита', place.name || place.address || '—', place.name ? [place.address] : []) : ''}
     ${recordStatus ? row('Статус записи', recordStatus, record.deleted ? [removedBy, removedAt || '—'] : []) : ''}
     ${serviceRows ? `<div class="record-confirmation-notice__procedures">${serviceRows}</div>` : ''}
     ${total == null ? '' : row('Итого', money(total))}
@@ -1443,14 +1504,21 @@ function historyReceiptContent(record, state) {
   </section>`;
 }
 
-async function openHistoryReceiptS(record, state) {
+async function openHistoryReceiptS(record, state, { overview = false, venue = null } = {}) {
   const layer = mountModal(document.body, modal(
-    `<div data-history-receipt>${historyReceiptContent(record, state)}</div>`,
+    `<div data-history-receipt>${historyReceiptContent(record, state, { overview, venue })}</div>`,
     { variant: 's', surface: 'app', title: 'Чек записи' },
   ));
   const host = layer?.querySelector('[data-history-receipt]');
   const id = record.id || record.sourceId || record.recordId;
   if (!host || record.deleted || !record.tenantId || !id) return layer;
+  if (overview) {
+    if (!visitPlace(record, venue).address) {
+      const place = await loadVisitPlace(record).catch(() => null);
+      if (host.isConnected && place) host.innerHTML = historyReceiptContent(record, state, { overview, venue: place });
+    }
+    return layer;
+  }
   try {
     const detail = await getGlobalContactRecord(record.tenantId, id);
     if (host.isConnected && detail && typeof detail === 'object' && !Array.isArray(detail)) {
