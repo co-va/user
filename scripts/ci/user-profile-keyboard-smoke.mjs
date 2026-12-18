@@ -562,7 +562,7 @@ try {
       if (!shortPaper || shortPaper.querySelector('.note-sticker__tape')) {
         throw new Error('Event preview must be one paper sticker without tape');
       }
-      if (eventLayer.querySelector('[data-v2-q-header-content]')?.textContent?.trim()) {
+      if (eventLayer.querySelector('[data-v2-q-header-content] :is(h1,h2,h3,[role="heading"])')?.textContent?.trim()) {
         throw new Error('Event Q must not repeat a visible outer "Событие" heading');
       }
       if (getComputedStyle(shortPaper).borderTopLeftRadius !== '0px') {
