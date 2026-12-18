@@ -1492,10 +1492,10 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
         ${priceLabel ? `<strong class="history-receipt__service-price">${escapeHtml(priceLabel)}</strong>` : ''}
       </div>`;
     }).join('');
-  const paymentStatus = paymentState === 'paid' ? 'Оплачено'
-    : (paymentState === 'partial' || (paid > 0.009 && due > 0.009)) ? 'Частично оплачено'
-    : paymentState === 'unpaid' || (paid === 0 && due > 0.009) ? 'Не оплачено'
-    : paid > 0.009 ? 'Оплата проведена' : '—';
+  const paymentStatus = paymentState === 'paid' || (paid > 0.009 && due === 0) ? 'Оплачен'
+    : paymentState === 'debt' || debt ? 'Задолженность'
+    : ['unpaid', 'partial', 'due'].includes(paymentState) || due > 0.009 ? 'Не оплачен'
+    : '—';
   return `<section class="record-confirmation-notice">
     <h2 class="record-confirmation-notice__headline">Чек записи</h2>
     ${row('Запись создана', creator || createdLabel || '—', creator ? [createdLabel] : [])}
