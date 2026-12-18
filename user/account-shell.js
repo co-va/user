@@ -76,6 +76,7 @@ const ACCOUNT_ICONS = {
   contacts: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m5 9v-2a6 6 0 0 0-4-5"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h4"/>',
   history: '<path d="M3 11a9 9 0 1 1 2.6 7.4M3 5v6h6m3-4v5l4 2"/>',
+  settings: '<path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z M9.5 3.1l.6 2.2a7.2 7.2 0 0 1 3.8 0l.6-2.2 2.7 1.6-.6 2.2a7 7 0 0 1 1.9 3.2h2.3v3.2h-2.3a7 7 0 0 1-1.9 3.3l.6 2.2-2.7 1.6-.6-2.2a7.2 7.2 0 0 1-3.8 0l-.6 2.2-2.7-1.6.6-2.2a7 7 0 0 1-1.9-3.3H3.2v-3.2h2.3a7 7 0 0 1 1.9-3.2l-.6-2.2 2.7-1.6Z"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/>',
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8Zm-8 12a2 2 0 0 0 4 0"/>',
@@ -96,7 +97,7 @@ function accountControl(icon, label, data, { caption = false, menu = false } = {
 }
 
 function accountMenu(icon, label, items) {
-  return `<div class="user-h-menu" data-user-h-menu>${accountControl(icon, label, 'data-user-h-menu-toggle', { caption: icon === 'more', menu: true })}<div class="user-h-dropdown" data-user-h-dropdown hidden>${items}</div></div>`;
+  return `<div class="user-h-menu" data-user-h-menu>${accountControl(icon, label, 'data-user-h-menu-toggle', { caption: icon === 'settings', menu: true })}<div class="user-h-dropdown" data-user-h-dropdown hidden>${items}</div></div>`;
 }
 
 function accountOption(id, label, { icon = '', danger = false, checked = null } = {}) {
@@ -188,7 +189,7 @@ function renderAccountMenu(root, state, handlers) {
       ${accountControl('history', 'История', 'data-user-h-tab="history"', { caption: true })}
       ${accountControl('contacts', 'Контакты', 'data-user-h-tab="contacts"', { caption: true })}
       ${journalEnabled(state) ? accountControl('calendar', 'Личный журнал', 'data-user-h-tab="journal"', { caption: true }) : ''}
-      ${accountMenu('more', 'Настройки', [
+      ${accountMenu('settings', 'Настройки', [
         accountOption('integrations', 'Интеграции'),
         accountOption('journal', 'Личный журнал', { checked: journalEnabled(state) }),
       ].join(''))}
