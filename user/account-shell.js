@@ -1519,7 +1519,7 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
 async function openHistoryReceiptS(record, state, { overview = false, venue = null } = {}) {
   const layer = mountModal(document.body, modal(
     `<div data-history-receipt>${historyReceiptContent(record, state, { overview, venue })}</div>`,
-    { variant: 's', surface: 'app', title: 'Чек записи' },
+    { variant: 's', surface: 'app', title: 'Чек записи', className: 'user-booking-receipt-s' },
   ));
   const host = layer?.querySelector('[data-history-receipt]');
   const id = record.id || record.sourceId || record.recordId;
