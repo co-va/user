@@ -635,6 +635,8 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
 }
 
 
+const CONTACT_CARDS_LIMIT = 15;
+
 function displayContactMatches(relationship, raw) {
   const query = String(raw || '').trim().toLocaleLowerCase('ru-RU');
   if (!query) return true;
@@ -813,11 +815,24 @@ async function renderGlobalContacts(root, state, handlers) {
     status.hidden = !message;
   }
 
-  function showCards(relationships, directory = false) {
-    host.innerHTML = entityCardStack(relationships.map((relationship) => {
+  function showContacts(relationships, directory = false) {
+    const total = directory ? relationships.length : state.relationships?.length || 0;
+    const compact = total > CONTACT_CARDS_LIMIT;
+    const rows = relationships.map((relationship) => {
       const key = escapeHtml(String(relationship.tenantId || ''));
-      return relationshipCard(relationship, directory ? { data: `data-found-professional="${key}"` } : {});
-    }));
+      const data = `${directory ? 'data-found-professional' : 'data-global-relationship'}="${key}"`;
+      if (!compact) return relationshipCard(relationship, { data });
+      const profile = relationshipProfile(relationship);
+      const title = relationshipTitle(relationship);
+      return v2ListEntry({
+        data,
+        title,
+        subtitle: [profile.profession, formatPhone(profile.phone)].filter(Boolean).join(' · '),
+        initial: '',
+        aria: `Открыть ${title}`,
+      });
+    });
+    host.innerHTML = compact ? v2ListEntries(rows) : entityCardStack(rows);
   }
 
   async function findDirectory(phone, version) {
@@ -839,7 +854,7 @@ async function renderGlobalContacts(root, state, handlers) {
       });
       if (remote.length) {
         announce('Найдено в приложении');
-        showCards(remote, true);
+        showContacts(remote, true);
       } else {
         announce('По этому номеру специалист не найден.');
       }
@@ -863,7 +878,7 @@ async function renderGlobalContacts(root, state, handlers) {
     }
     const local = relationships.filter((item) => displayContactMatches(item, value));
     if (local.length) {
-      showCards(local);
+      showContacts(local);
       return;
     }
     if (!value) {

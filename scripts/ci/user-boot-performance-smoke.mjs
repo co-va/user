@@ -17,6 +17,7 @@ const directoryQueries = [];
 const localProfessional = { tenantId: 'own-pro', profile: { name: 'Свой специалист', phone: '+79951112233' }, connected: true };
 const directoryProfessional = { tenantId: 'directory-pro', profile: { name: 'Новый специалист', phone: '+79101112233' }, connected: false };
 let consentWrites = 0;
+let contactCount = 1;
 let accepted = false;
 function consentState() {
   return { pdnActive: accepted, consents: [{ documentId: 'pdn-consent', title: 'Согласие на обработку данных', documentVersion: 1, accepted }] };
@@ -42,8 +43,14 @@ const server = createServer(async (req, res) => {
     return send(res, [{ tenantId: 'perf-tenant', id: 'perf-record', date: '2026-11-11', from: '11:00', to: '12:00',
       procedures: [{ name: 'Тест' }], payment: { state: 'due' } }]);
   }
-  if (path === '/account/contacts') return send(res, accepted
-    ? [localProfessional, { ...directoryProfessional, connected: true }] : [localProfessional]);
+  if (path === '/account/contacts') {
+    const rows = [localProfessional, ...Array.from({ length: contactCount - 1 }, (_, index) => ({
+      tenantId: 'own-list-' + index,
+      connected: true,
+      profile: { name: 'Специалист ' + (index + 2), profession: 'Мастер' },
+    }))];
+    return send(res, accepted ? [...rows, { ...directoryProfessional, connected: true }] : rows);
+  }
   if (path === '/account/contacts/search') {
     const phone = new URL(req.url, 'http://127.0.0.1').searchParams.get('phone');
     directoryQueries.push(phone);
@@ -279,6 +286,21 @@ try {
   assert.equal(await h.locator('[data-view="day"], [data-view="month"]').count(), 0, 'History must not look like the appointment calendar');
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
+  accepted = false;
+  for (const count of [15, 16]) {
+    contactCount = count;
+    await page.reload({ waitUntil: 'load' });
+    await page.evaluate(() => import('/user/app.js').then(({ renderUser }) =>
+      renderUser(document.querySelector('#user-content'), { tab: 'contacts' })));
+    const contacts = page.locator('[data-account-contact-list]');
+    const entries = contacts.locator(count === 15 ? '.entity-visual-card' : '.list-entry');
+    assert.equal(await entries.count(), count, 'Contacts presentation follows the 15/16 threshold');
+    const first = await entries.nth(0).boundingBox(), second = await entries.nth(1).boundingBox();
+    assert.ok(first && second && second.y >= first.y + first.height && Math.abs(first.x - second.x) < 1,
+      'Contacts are stacked vertically, not on a horizontal rail');
+    await page.getByRole('searchbox').fill('Свой специалист');
+    assert.equal(await entries.count(), 1, 'Filtering retains the parent list presentation');
+  }
   await page.close();
 } finally {
   releaseHistory();
