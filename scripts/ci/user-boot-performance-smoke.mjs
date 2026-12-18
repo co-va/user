@@ -93,6 +93,9 @@ try {
   await profileD.click();
   await h.getByRole('heading', { name: 'Профиль' }).waitFor();
   await h.getByRole('button', { name: 'Назад в меню' }).click();
+  const columns = () => h.getByRole('navigation', { name: 'Меню' }).evaluate((nav) =>
+    getComputedStyle(nav).gridTemplateColumns.split(/\s+/).length);
+  assert.equal(await columns(), 3, 'Only three columns for three visible buttons');
   await h.locator('.user-h-avatar').click();
   assert.equal(await h.getByRole('heading', { name: 'Профиль' }).count(), 1);
   await h.getByRole('button', { name: 'Действия профиля' }).click();
@@ -137,6 +140,7 @@ try {
   assert.equal(recordsRequested, 1, 'History must be fetched only once');
   await h.getByRole('button', { name: 'Назад в меню' }).click();
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 1);
+  assert.equal(await columns(), 4, 'Enabling Journal adds one visible column without a gap');
   await h.getByRole('button', { name: 'Настройки' }).click();
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
   await toggle.click();
