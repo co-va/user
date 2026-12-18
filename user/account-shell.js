@@ -634,19 +634,35 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
   }) || null;
 }
 
-function relationshipSearchText(relationship = {}) {
-  return relationshipTitle(relationship).toLocaleLowerCase('ru-RU');
+
+function displayContactMatches(relationship, raw) {
+  const query = String(raw || '').trim().toLocaleLowerCase('ru-RU');
+  if (!query) return true;
+  const profile = relationshipProfile(relationship);
+  const fields = Array.isArray(profile.card?.fields) ? profile.card.fields : [];
+  const visibleValues = fields
+    .filter((entry) => ['phone', 'email'].includes(String(entry?.value || entry?.key || '')))
+    .map((entry) => String(entry?.text || ''));
+  const searchable = [relationshipTitle(relationship), profile.profession, profile.email, profile.phone, ...visibleValues]
+    .map((part) => String(part || '').toLocaleLowerCase('ru-RU'));
+  if (searchable.some((part) => part.includes(query))) return true;
+  if (!/^[+\d\s().-]+$/.test(query) || !/\d/.test(query)) return false;
+  const digits = (value) => String(value || '').replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7');
+  return [profile.phone, ...visibleValues.filter((value) => /^[+\d\s().-]+$/.test(value))]
+    .some((value) => digits(value).includes(digits(query)));
 }
 
-function contactsBody(relationships = [], query = '') {
-  const needle = String(query || '').trim().toLocaleLowerCase('ru-RU');
-  const filtered = needle
-    ? relationships.filter((relationship) => relationshipSearchText(relationship).includes(needle))
-    : relationships;
-  if (!filtered.length) {
-    return emptyState(needle ? 'Ничего не найдено' : 'Контактов пока нет', needle ? 'Измени имя в поиске.' : 'Новые контакты появятся здесь.');
+function exactDirectoryPhone(value) {
+  const query = String(value || '').trim();
+  if (!/^\+?[\d\s().-]+$/.test(query)) return '';
+  const digits = query.replace(/\D/g, '');
+  if (query.startsWith('+')) {
+    if (!/^[1-9]\d{9,14}$/.test(digits) || (digits.startsWith('7') && digits.length !== 11)) return '';
+    return '+' + digits;
   }
-  return entityCardStack(filtered.map(relationshipCard));
+  if (/^[78]\d{10}$/.test(digits)) return '+7' + digits.slice(1);
+  if (/^\d{10}$/.test(digits)) return '+7' + digits;
+  return '';
 }
 
 async function refreshRelationships(state) {
@@ -699,134 +715,195 @@ async function openContactConsentQ(state, handlers, relationship, detailLayer) {
   });
 }
 
-function systemSearchResults(results = []) {
-  if (!results.length) return emptyState('Ничего не найдено', 'Проверь номер телефона.');
-  return results.map((relationship, index) => {
-    const status = relationship?.connected ? '<div class="muted">Уже в контактах</div>' : '';
-    return `<div class="form-grid" data-account-system-result="${index}">${relationshipCard(relationship, { interactive: false })}${status}</div>`;
-  }).join('');
-}
 
-function openGlobalSystemSearch(state, handlers) {
-  const content = `<form class="form-grid" data-account-system-search-form>
-    ${field({ label: 'Телефон', name: 'accountSystemPhone', type: 'tel', autocomplete: 'tel', placeholder: '+7 000 000-00-00' })}
-    <div class="form-error" data-account-system-search-error></div>
-    <div data-account-system-search-results></div>
-    ${button('Найти', { data: 'data-account-system-search-action' })}
-  </form>`;
-  const layer = mountModal(document.body, modal(content, { variant: 'x', title: 'Поиск в системе' }));
+function openFoundProfessional(root, state, handlers, relationship) {
+  const tenantId = String(relationship?.tenantId || '').trim();
+  if (!tenantId) return null;
+  const title = relationshipTitle(relationship);
+  const layer = mountModal(document.body, modal(
+    `${entityCardStack([relationshipCard(relationship, { interactive: false })])}<div class="form-error" data-found-professional-error role="status"></div>`,
+    { variant: 'q', title, className: 'account-contact-detail-q' },
+  ));
   if (!layer) return null;
-
-  const form = layer.querySelector('[data-account-system-search-form]');
-  const resultsHost = layer.querySelector('[data-account-system-search-results]');
-  const errorHost = layer.querySelector('[data-account-system-search-error]');
-  const action = layer.querySelector('[data-account-system-search-action]');
-  const phoneInput = form?.querySelector('[name="accountSystemPhone"]');
-  let results = [];
-  let addTarget = null;
-  let actionMode = 'search';
-
-  const setActionMode = (mode = 'search') => {
-    actionMode = mode === 'add' ? 'add' : 'search';
-    if (!action) return;
-    action.textContent = actionMode === 'add' ? 'Добавить' : 'Найти';
-    action.hidden = false;
-    action.disabled = false;
+  const errorHost = layer.querySelector('[data-found-professional-error]');
+  const actions = setSurfaceHeaderActions(layer, [
+    button('Добавить', { variant: 'outline', className: 'ui-button--header-action', data: 'data-found-professional-add' }),
+    button('Записаться', { className: 'ui-button--header-action', data: 'data-found-professional-book' }),
+  ].join(''));
+  const start = () => {
+    layer.v2Close?.();
+    handlers.onStartRecord?.(tenantId);
   };
-
-  const renderResults = () => {
-    if (!resultsHost) return;
-    resultsHost.innerHTML = systemSearchResults(results);
-    addTarget = results.find((relationship) => !relationship?.connected) || null;
-    if (addTarget) setActionMode('add');
-    else if (results.length) {
-      setActionMode('search');
-      if (action) action.hidden = true;
-    } else setActionMode('search');
-  };
-
-  const search = async () => {
-    const phone = String(new FormData(form).get('accountSystemPhone') || '').trim();
+  actions?.querySelector('[data-found-professional-add]')?.addEventListener('click', async (event) => {
+    const control = event.currentTarget;
+    if (control.disabled) return;
     if (errorHost) errorHost.textContent = '';
-    if (resultsHost) resultsHost.innerHTML = '<div class="muted">Поиск…</div>';
-    if (action) action.disabled = true;
+    control.disabled = true;
     try {
-      const payload = await searchGlobalAccountContacts(phone);
-      results = Array.isArray(payload) ? payload : [];
-      renderResults();
-    } catch (error) {
-      results = [];
-      addTarget = null;
-      if (resultsHost) resultsHost.innerHTML = '';
-      if (errorHost) errorHost.textContent = accountErrorMessage(error, 'Не удалось выполнить поиск в системе');
-      setActionMode('search');
-    } finally {
-      if (action && !action.hidden) action.disabled = false;
-    }
-  };
-
-  const add = async () => {
-    const relationship = addTarget;
-    const tenantId = String(relationship?.tenantId || '');
-    if (!tenantId || !action) return;
-    action.disabled = true;
-    if (errorHost) errorHost.textContent = '';
-    try {
+      // This is the existing explicit Add action, not an automatic consent.
       await submitAccountConsents(tenantId, []);
-      await refreshRelationships(state);
-      relationship.connected = true;
-      addTarget = null;
-      renderResults();
-      if (state.accountTab === 'contacts') await handlers.render?.();
+      const current = Array.isArray(state.relationships) ? state.relationships : [];
+      state.relationships = current.some((item) => item?.tenantId === tenantId)
+        ? current : [...current, { ...relationship, connected: true }];
+      root.querySelector('[data-account-contact-list]')?.userContactSearchRefresh?.();
+      control.textContent = 'Добавлено';
+      await refreshRelationships(state).catch(() => []);
+      root.querySelector('[data-account-contact-list]')?.userContactSearchRefresh?.();
     } catch (error) {
-      action.disabled = false;
+      control.disabled = false;
       if (errorHost) errorHost.textContent = accountErrorMessage(error, 'Не удалось добавить контакт');
     }
-  };
-
-  phoneInput?.addEventListener('input', () => {
-    if (!results.length && actionMode === 'search') return;
-    results = [];
-    addTarget = null;
-    if (resultsHost) resultsHost.innerHTML = '';
+  });
+  actions?.querySelector('[data-found-professional-book]')?.addEventListener('click', async (event) => {
+    const control = event.currentTarget;
+    if (control.disabled) return;
+    control.disabled = true;
     if (errorHost) errorHost.textContent = '';
-    setActionMode('search');
-  });
-
-  form?.addEventListener('submit', (event) => {
-    event.preventDefault();
-    if (actionMode === 'add') void add();
-    else void search();
-  });
-  action?.addEventListener('click', (event) => {
-    event.preventDefault();
-    if (actionMode === 'add') void add();
-    else void search();
+    try {
+      const allowed = await getContactRecordAllowed(tenantId);
+      if (!layer.isConnected) return;
+      if (allowed === true) { start(); return; }
+      if (allowed === null) throw new Error('Не удалось проверить доступ к записи. Попробуйте ещё раз.');
+      const consent = await getAccountConsentState(tenantId);
+      if (!layer.isConnected) return;
+      if (consent?.pdnActive === true || !Array.isArray(consent?.consents) || !consent.consents.length) {
+        if (errorHost) errorHost.textContent = 'Онлайн-запись к этому специалисту сейчас недоступна.';
+        return;
+      }
+      await openAccountConsentSettings(state, {
+        tenantId,
+        getRecordAllowed: () => getContactRecordAllowed(tenantId),
+        onRecord: start,
+        onChanged: async () => {
+          await refreshRelationships(state).catch(() => []);
+          root.querySelector('[data-account-contact-list]')?.userContactSearchRefresh?.();
+        },
+      });
+    } catch (error) {
+      if (errorHost) errorHost.textContent = accountErrorMessage(error, 'Не удалось открыть запись');
+    } finally {
+      if (control.isConnected) control.disabled = false;
+    }
   });
   return layer;
 }
 
-function openGlobalContactsSettings(state, handlers) {
-  return openGlobalSystemSearch(state, handlers);
-}
-
 async function renderGlobalContacts(root, state, handlers) {
-  const relationships = Array.isArray(state.relationships) ? state.relationships : [];
-  const searchable = relationships.length > 15;
   renderHShell(root, state, handlers, {
     title: 'Контакты',
-    tools: accountControl('search', 'Найти специалиста', 'data-global-contacts-settings'),
-    body: `${searchable ? field({ name: 'accountContactSearch', type: 'search', placeholder: 'Поиск по имени', autocomplete: 'off', data: 'data-account-contact-search' }) : ''}<div data-account-contact-list>${state.relationshipsLoaded ? contactsBody(relationships) : '<p role="status">Загрузка…</p>'}</div>`,
+    body: `<form class="user-contact-search" data-user-contact-search role="search">
+      ${field({ name: 'accountContactSearch', type: 'search', placeholder: 'Имя, телефон или email', aria: 'Поиск по имени, телефону или email', autocomplete: 'off', data: 'data-account-contact-search' })}
+      <div class="user-contact-search__status" data-user-contact-search-status role="status" aria-live="polite" hidden></div>
+    </form><div data-account-contact-list></div>`,
   });
+  const form = root.querySelector('[data-user-contact-search]');
+  const search = form.querySelector('[name="accountContactSearch"]');
+  const status = root.querySelector('[data-user-contact-search-status]');
+  const host = root.querySelector('[data-account-contact-list]');
+  let timer = null;
+  let revision = 0;
+  let remote = [];
+  // Coalesce duplicate lookups while staying on this view. No searches are
+  // persisted, and an older reply cannot overwrite a more recent query.
+  let pending = null;
+  let pendingPhone = '';
+
+  function announce(message) {
+    status.textContent = message;
+    status.hidden = !message;
+  }
+
+  function showCards(relationships, directory = false) {
+    host.innerHTML = entityCardStack(relationships.map((relationship) => {
+      const key = escapeHtml(String(relationship.tenantId || ''));
+      return relationshipCard(relationship, directory ? { data: `data-found-professional="${key}"` } : {});
+    }));
+  }
+
+  async function findDirectory(phone, version) {
+    if (pendingPhone !== phone || !pending) {
+      pendingPhone = phone;
+      const request = searchGlobalAccountContacts(phone);
+      pending = request;
+      void request.catch(() => null).finally(() => { if (pending === request) pending = null; });
+    }
+    try {
+      const result = await pending;
+      if (version !== revision || !host.isConnected || state.accountTab !== 'contacts') return;
+      const seen = new Set();
+      remote = (Array.isArray(result) ? result : []).filter((item) => {
+        const id = String(item?.tenantId || '');
+        if (!id || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+      if (remote.length) {
+        announce('Найдено в приложении');
+        showCards(remote, true);
+      } else {
+        announce('По этому номеру специалист не найден.');
+      }
+    } catch (error) {
+      if (version !== revision || !host.isConnected || state.accountTab !== 'contacts') return;
+      announce(accountErrorMessage(error, 'Не удалось выполнить поиск. Попробуйте ещё раз.'));
+    }
+  }
+
+  function update({ immediate = false } = {}) {
+    clearTimeout(timer);
+    const version = ++revision;
+    const value = search.value.trim();
+    const relationships = Array.isArray(state.relationships) ? state.relationships : [];
+    remote = [];
+    announce('');
+    if (!state.relationshipsLoaded) {
+      host.replaceChildren();
+      announce(state.relationshipsError ? 'Не удалось загрузить контакты. Откройте раздел ещё раз.' : 'Загружаем контакты…');
+      return;
+    }
+    const local = relationships.filter((item) => displayContactMatches(item, value));
+    if (local.length) {
+      showCards(local);
+      return;
+    }
+    if (!value) {
+      host.innerHTML = emptyState('Контактов пока нет', 'Введите полный номер телефона специалиста.');
+      return;
+    }
+    host.replaceChildren();
+    const phone = exactDirectoryPhone(value);
+    if (!phone) {
+      announce(value.includes('@')
+        ? 'Среди ваших контактов такого email нет. Для поиска по всему приложению введите телефон.'
+        : 'Совпадений в контактах нет. Для поиска по всему приложению введите полный номер телефона.');
+      return;
+    }
+    announce('Ищем специалиста…');
+    if (immediate) void findDirectory(phone, version);
+    else timer = setTimeout(() => {
+      if (version === revision && host.isConnected && state.accountTab === 'contacts') void findDirectory(phone, version);
+    }, 500);
+  }
+
   bindGlobalRelationships(root, state, handlers);
-  root.querySelector('[data-global-contacts-settings]')?.addEventListener('click', () => openGlobalContactsSettings(state, handlers));
-  const search = root.querySelector('[data-account-contact-search]');
-  search?.addEventListener('input', () => {
-    const host = root.querySelector('[data-account-contact-list]');
-    if (!host) return;
-    host.innerHTML = contactsBody(relationships, search.value);
-    bindGlobalRelationships(root, state, handlers);
+  host.addEventListener('click', (event) => {
+    const node = event.target.closest('[data-found-professional]');
+    if (!node || !host.contains(node)) return;
+    const tenantId = node.dataset.foundProfessional;
+    const result = remote.find((item) => String(item.tenantId) === tenantId);
+    if (!result) return;
+    const local = state.relationships?.find((item) => String(item.tenantId) === tenantId);
+    if (local || result.connected) {
+      state.accountSelectedContactTenantId = tenantId;
+      void openGlobalContactDetail(root, state, handlers, local || result);
+      return;
+    }
+    openFoundProfessional(root, state, handlers, result);
   });
+  host.userContactSearchRefresh = update;
+  search.addEventListener('input', () => update());
+  form.addEventListener('submit', (event) => { event.preventDefault(); update({ immediate: true }); });
+  update();
 }
 
 function selectedGlobalRelationship(state) {
@@ -1338,8 +1415,8 @@ function openGlobalContactSettings(state, handlers, relationship, detailLayer) {
   });
 }
 
-async function openGlobalContactDetail(root, state, handlers) {
-  let relationship = selectedGlobalRelationship(state);
+async function openGlobalContactDetail(root, state, handlers, found = null) {
+  let relationship = found || selectedGlobalRelationship(state);
   if (!relationship) return null;
 
   const title = relationshipTitle(relationship);

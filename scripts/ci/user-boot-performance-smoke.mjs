@@ -13,6 +13,14 @@ assert.ok(!index.includes('apple-mobile-web-app-status-bar-style'), 'User must n
 const styles = [...index.matchAll(/<link\s+rel="stylesheet"\s+href="[^"]+"[^>]*>/g)].map(([link]) => link).join('');
 let releaseHistory;
 let recordsRequested = 0;
+const directoryQueries = [];
+const localProfessional = { tenantId: 'own-pro', profile: { name: 'Свой специалист', phone: '+79951112233' }, connected: true };
+const directoryProfessional = { tenantId: 'directory-pro', profile: { name: 'Новый специалист', phone: '+79101112233' }, connected: false };
+let consentWrites = 0;
+let accepted = false;
+function consentState() {
+  return { pdnActive: accepted, consents: [{ documentId: 'pdn-consent', title: 'Согласие на обработку данных', documentVersion: 1, accepted }] };
+}
 const pendingHistory = new Promise((resolve) => { releaseHistory = resolve; });
 const send = (res, data) => {
   res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -34,7 +42,18 @@ const server = createServer(async (req, res) => {
     return send(res, [{ tenantId: 'perf-tenant', id: 'perf-record', date: '2026-11-11', from: '11:00', to: '12:00',
       procedures: [{ name: 'Тест' }], payment: { state: 'due' } }]);
   }
-  if (path === '/account/contacts') return send(res, []);
+  if (path === '/account/contacts') return send(res, accepted
+    ? [localProfessional, { ...directoryProfessional, connected: true }] : [localProfessional]);
+  if (path === '/account/contacts/search') {
+    const phone = new URL(req.url, 'http://127.0.0.1').searchParams.get('phone');
+    directoryQueries.push(phone);
+    return send(res, phone === '+79101112233' ? [directoryProfessional] : []);
+  }
+  if (path === '/account/record-targets') return send(res, accepted ? [{ tenantId: 'directory-pro' }] : []);
+  if (path === '/account/contacts/directory-pro/consents') {
+    if (req.method === 'POST') { consentWrites++; accepted = true; }
+    return send(res, consentState());
+  }
   if (path === '/account/journal-hidden-records') return send(res, { items: [] });
   if (path === '/account/deleted-record-history') return send(res, { items: [] });
   if (path === '/account/service-unseen') return send(res, { items: [] });
@@ -177,6 +196,40 @@ try {
   await h.getByRole('button', { name: 'Назад в обзор' }).click();
   await h.locator('[data-user-h-tab="contacts"]').click();
   assert.equal(await h.getByRole('heading', { name: 'Контакты' }).count(), 1);
+  const search = h.getByRole('searchbox');
+  await search.waitFor();
+  await h.getByRole('button', { name: 'Открыть Свой специалист' }).waitFor();
+  await search.fill('8 (995) 111-22-33');
+  await search.press('Enter');
+  await h.getByRole('button', { name: 'Открыть Свой специалист' }).waitFor();
+  assert.deepEqual(directoryQueries, [], 'Own Contacts always win; exact local number never calls directory');
+  await search.fill('Новый специалист');
+  await search.press('Enter');
+  assert.deepEqual(directoryQueries, [], 'No directory scan by partial name');
+  await search.fill('new@example.com');
+  await search.press('Enter');
+  assert.deepEqual(directoryQueries, [], 'No unsupported backend email query');
+  await search.fill('+7 910 111-22-33');
+  await search.press('Enter');
+  await h.getByRole('button', { name: 'Открыть Новый специалист' }).waitFor();
+  assert.deepEqual(directoryQueries, ['+79101112233'], 'The directory receives the exact normalized full number');
+  await h.getByRole('button', { name: 'Открыть Новый специалист' }).click();
+  const foundCard = page.getByRole('dialog', { name: 'Новый специалист' });
+  assert.equal(consentWrites, 0, 'Reading a found card does not add a relationship or grant consent');
+  assert.equal(await foundCard.locator('[data-v2-q-header] [data-found-professional-book]').count(), 1);
+  await page.evaluate(() => {
+    window.__foundBooking = null;
+    window.addEventListener('cova:user-record-start', (event) => { window.__foundBooking = event.detail.contactId; }, { once: true });
+  });
+  await foundCard.getByRole('button', { name: 'Записаться' }).click();
+  const requiredConsent = page.getByRole('dialog', { name: 'Согласия' });
+  await requiredConsent.waitFor();
+  assert.equal(consentWrites, 0, 'Booking does not skip existing consent flow');
+  await requiredConsent.locator('[data-account-consent-toggle]').click();
+  await requiredConsent.getByRole('button', { name: 'Записаться' }).click();
+  assert.equal(consentWrites, 1, 'Only the explicit user consent is stored');
+  assert.equal(await page.evaluate(() => window.__foundBooking), 'directory-pro');
+  await foundCard.waitFor({ state: 'detached' });
   await h.getByRole('button', { name: 'Назад в обзор' }).click();
   await h.getByRole('button', { name: 'Настройки' }).click();
   const toggle = h.getByRole('checkbox', { name: 'Личный журнал' });

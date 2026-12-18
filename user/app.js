@@ -169,12 +169,15 @@ function shellCallbacks(root, state) {
 
 function loadAccountContacts(root, state) {
   if (state.relationshipsLoaded || state.relationshipsPromise) return;
-  void loadRelationships(state).then(() => {
-    if (!root.isConnected || root.userRelationshipState !== state || !state.account) return;
-    if (state.accountTab === 'contacts' && !state.accountSelectedContactTenantId) {
-      return renderShell(root, state, shellCallbacks(root, state));
-    }
-  }).catch(() => {});
+  state.relationshipsError = false;
+  const refresh = () => {
+    if (!root.isConnected || root.userRelationshipState !== state || !state.account || state.accountTab !== 'contacts') return;
+    root.querySelector('[data-account-contact-list]')?.userContactSearchRefresh?.();
+  };
+  void loadRelationships(state).then(refresh).catch(() => {
+    state.relationshipsError = true;
+    refresh();
+  });
 }
 
 function loadAccountRecords(root, state) {
@@ -205,7 +208,7 @@ async function renderHome(root, state) {
   state.account = account;
   root.userRelationshipState = state;
   if (state.accountTab === 'contacts' || state.accountTab === 'contact-detail') {
-    await loadRelationships(state).catch(() => []);
+    await loadRelationships(state).catch(() => { state.relationshipsError = true; });
   }
   await renderShell(root, state, shellCallbacks(root, state));
 

@@ -182,3 +182,6 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   .user-h-navigation { gap: 3px; }
   .user-h-navigation .user-h-control { padding-inline: 4px; }
 }
+
+.user-contact-search{margin:0 0 12px}.user-contact-search .field input[type="search"]{color:var(--text);background:var(--white)}
+.user-contact-search__status{margin-top:8px;color:#e0d6d6;font-size:14px}.user-contact-search__status[hidden]{display:none}
