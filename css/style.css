@@ -8,11 +8,15 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
 
 /* User root H screen: compact actions are separate from forms and records. */
 .app-shell:has([data-user-h-shell]) { width: 100%; }
+/* H navigation follows the visible screen; form keyboards still use the
+   shared stable viewport so an editor does not move while typing. */
+html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { height: 100dvh; }
 .user-h-shell.v2-app {
   width: 100%;
   max-width: none;
   min-height: 0;
-  height: var(--app-stable-vh, 100dvh);
+  height: 100%;
+  max-height: 100%;
   padding-top: 0;
   display: flex;
   flex-direction: column;
@@ -69,7 +73,7 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   min-height: 0;
   overflow-y: auto;
   background: transparent;
-  padding-bottom: max(18px, env(safe-area-inset-bottom));
+  padding-bottom: 12px;
 }
 .user-h-navigation {
   display: grid;
@@ -79,7 +83,7 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   gap: 5px;
   flex: none;
   padding-top: 6px;
-  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(4px, calc(env(safe-area-inset-bottom, 0px) - 6px));
 }
 .user-h-control, .user-h-avatar {
   appearance: none;
@@ -108,6 +112,7 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
+.user-h-navigation .user-h-control[aria-current="page"] { background: rgba(255,255,255,.09); }
 .user-h-navigation .user-h-control { width: 100%; flex-direction: column; font-size: 12px; text-align: center; padding-inline: 3px; }
 .user-h-avatar {
   width: 48px;

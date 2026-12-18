@@ -100,14 +100,19 @@ try {
     await page.setViewportSize({ width, height });
     const nav = h.getByRole('navigation', { name: 'Меню' });
     const menuButton = nav.getByRole('button', { name: 'Настройки' });
+    if (width === 390) await page.evaluate(() => {
+      // Reproduce an earlier cached iOS viewport without changing the visible viewport.
+      document.documentElement.style.setProperty('--app-stable-vh', '785px');
+    });
     const navbar = await nav.boundingBox();
-    assert.ok(navbar.y > height * 0.8 && navbar.y + navbar.height <= height + 1,
+    assert.ok(navbar.y > height * 0.8 && Math.abs(navbar.y + navbar.height - height) < 1,
       'User navigation should stay at the bottom of the visible screen: ' + JSON.stringify({ width, navbar }));
     await menuButton.click();
     const dropdown = await nav.locator('[data-user-h-dropdown]').boundingBox();
     assert.ok(dropdown && dropdown.y + dropdown.height < navbar.y + 7 && dropdown.x >= 0
       && dropdown.x + dropdown.width <= width + 1, 'Bottom settings menu opens fully upward: ' + JSON.stringify(dropdown));
     await menuButton.click();
+    if (width === 390) await page.evaluate(() => document.documentElement.style.removeProperty('--app-stable-vh'));
   }
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await h.getByRole('navigation', { name: 'Меню' }).getByRole('button', { name: 'Профиль' }).count(), 0, 'Profile is not a bottom menu item');
@@ -128,6 +133,11 @@ try {
   await h.getByRole('button', { name: 'Действия профиля' }).click();
   for (const text of ['Изменить пароль', 'Выйти', 'Удалить профиль']) assert.equal(await h.getByRole('button', { name: text, exact: true }).count(), 1);
   assert.equal(await h.getByRole('button', { name: 'Фото', exact: true }).count(), 0, 'No separate Photo control in the H profile');
+  const bottomMenu = h.getByRole('navigation', { name: 'Меню' });
+  assert.equal(await bottomMenu.isVisible(), true, 'Bottom navigation stays visible on Profile');
+  const profileNavBox = await bottomMenu.boundingBox();
+  assert.ok(Math.abs(profileNavBox.y + profileNavBox.height - 844) < 1);
+  assert.equal(await bottomMenu.locator('[aria-current="page"]').count(), 0, 'Profile is still opened from D, not a bottom tab');
   const hBack = h.getByRole('button', { name: 'Назад в обзор' });
   assert.equal(await hBack.locator('svg path').getAttribute('d'), 'm9 10-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4');
   await h.getByRole('button', { name: 'Действия профиля' }).click();
@@ -225,9 +235,10 @@ try {
     && remove.x + remove.width < cancel.x && cancel.x + cancel.width > sheetBox.x + sheetBox.width - 30,
     'X confirmation needs compact Delete on the left and Cancel on the right, aligned at the right edge: ' + JSON.stringify({ remove, cancel, sheetBox }));
   await cancelButton.click();
-  await h.getByRole('button', { name: 'Назад в обзор' }).click();
-  await h.locator('[data-user-h-tab="contacts"]').click();
+  await bottomMenu.getByRole('button', { name: 'Контакты' }).click();
   assert.equal(await h.getByRole('heading', { name: 'Контакты' }).count(), 1);
+  assert.equal(await bottomMenu.getByRole('button', { name: 'Контакты' }).getAttribute('aria-current'), 'page');
+  assert.deepEqual(await bottomMenu.boundingBox(), profileNavBox, 'Profile and Contacts keep the bar in exactly the same place');
   const search = h.getByRole('searchbox');
   await search.waitFor();
   await h.getByRole('button', { name: 'Открыть Свой специалист' }).waitFor();
@@ -280,8 +291,7 @@ try {
   assert.equal(consentWrites, 1, 'Only the explicit user consent is stored');
   assert.equal(await page.evaluate(() => window.__foundBooking), 'directory-pro');
   await foundCard.waitFor({ state: 'detached' });
-  await h.getByRole('button', { name: 'Назад в обзор' }).click();
-  await h.getByRole('button', { name: 'Настройки' }).click();
+  await bottomMenu.getByRole('button', { name: 'Настройки' }).click();
   const toggle = h.getByRole('checkbox', { name: 'Личный журнал' });
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
   await toggle.click();
@@ -311,7 +321,7 @@ try {
   assert.equal(await overview.count(), 0, 'Overview is replaced when Journal is enabled');
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 1);
   await h.getByRole('button', { name: 'Контакты' }).click();
-  await h.getByRole('button', { name: 'Назад в журнал' }).click();
+  await bottomMenu.getByRole('button', { name: 'Журнал' }).click();
   await h.getByRole('heading', { name: 'Личный журнал' }).waitFor();
   assert.equal(await overview.count(), 0, 'Returning to active Journal must not open Overview');
   assert.equal(await columns(), 3, 'Journal replaces both Overview and History');
@@ -326,6 +336,11 @@ try {
   assert.equal(await overview.getAttribute('aria-current'), 'page');
   await h.getByRole('button', { name: 'История' }).click();
   assert.equal(await h.getByRole('heading', { name: 'История' }).count(), 1);
+  assert.equal(await bottomMenu.getByRole('button', { name: 'История' }).getAttribute('aria-current'), 'page');
+  assert.deepEqual(await bottomMenu.boundingBox(), profileNavBox, 'History keeps the same bar position');
+  await bottomMenu.getByRole('button', { name: 'Настройки' }).click();
+  assert.equal(await toggle.isVisible(), true, 'Settings opens directly from History');
+  await bottomMenu.getByRole('button', { name: 'Настройки' }).click();
   assert.equal(await h.locator('[data-view="day"], [data-view="month"]').count(), 0, 'History must not look like the appointment calendar');
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');

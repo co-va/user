@@ -163,7 +163,7 @@ function bindAccountMenus(root, actions) {
   });
 }
 
-function renderHShell(root, state, handlers, { title = '', body = '', footer = '', tools = '', home = false } = {}) {
+function renderHShell(root, state, handlers, { title = '', body = '', tools = '', home = false, menuActions = {} } = {}) {
   const photo = accountPhoto(state);
   const avatar = `<button type="button" class="user-h-avatar" data-user-h-tab="profile" aria-label="Профиль">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : accountIcon('profile')}</button>`;
   root.innerHTML = `<section class="v2-app user-h-shell" data-v2-app data-user-h-shell>
@@ -177,33 +177,17 @@ function renderHShell(root, state, handlers, { title = '', body = '', footer = '
     <div class="v2-y-host" data-v2-y-host hidden></div>
     <div class="v2-app__stage user-h-stage">
       <main class="user-h-body">${body}</main>
-      ${footer}
+      ${accountNavigation(state)}
     </div>
   </section>`;
   root.querySelectorAll('[data-user-h-tab]').forEach((control) => control.addEventListener('click', () => {
-    state.accountTab = control.dataset.userHTab;
-    if (state.accountTab === 'contacts') void handlers.onContacts?.();
+    const next = control.dataset.userHTab;
+    if (state.accountTab === next) return;
+    state.accountTab = next;
+    if (next === 'contacts') void handlers.onContacts?.();
     void handlers.render();
   }));
-}
-
-
-function accountNavigation(state) {
-  return `<nav class="user-h-navigation" aria-label="Меню">
-    ${accountControl('contacts', 'Контакты', 'data-user-h-tab="contacts"', { caption: true })}
-    ${journalEnabled(state)
-      ? accountControl('calendar', 'Журнал', 'data-user-h-tab="journal"', { caption: true })
-      : accountControl('overview', 'Обзор', 'data-user-h-tab="home" aria-current="page"', { caption: true })
-        + accountControl('history', 'История', 'data-user-h-tab="history"', { caption: true })}
-    ${accountMenu('settings', 'Настройки', [
-      accountOption('integrations', 'Интеграции'),
-      accountOption('journal', 'Личный журнал', { checked: journalEnabled(state) }),
-    ].join(''))}
-  </nav>`;
-}
-
-function bindAccountNavigation(root, state, handlers) {
-  bindAccountMenus(root, {
+  bindAccountMenus(root, Object.assign(menuActions, {
     integrations: () => openGlobalIntegrations(),
     journal: () => {
       const enabled = !journalEnabled(state);
@@ -211,8 +195,25 @@ function bindAccountNavigation(root, state, handlers) {
       state.accountTab = enabled ? 'journal' : 'home';
       return handlers.render();
     },
-  });
+  }));
 }
+
+
+function accountNavigation(state) {
+  const tab = (id, icon, label) => accountControl(icon, label,
+    `data-user-h-tab="${id}"${state.accountTab === id ? ' aria-current="page"' : ''}`, { caption: true });
+  return `<nav class="user-h-navigation" aria-label="Меню">
+    ${tab('contacts', 'contacts', 'Контакты')}
+    ${journalEnabled(state)
+      ? tab('journal', 'calendar', 'Журнал')
+      : tab('home', 'overview', 'Обзор') + tab('history', 'history', 'История')}
+    ${accountMenu('settings', 'Настройки', [
+      accountOption('integrations', 'Интеграции'),
+      accountOption('journal', 'Личный журнал', { checked: journalEnabled(state) }),
+    ].join(''))}
+  </nav>`;
+}
+
 
 function accountProfileControl() {
   return accountControl('profile', 'Профиль', 'data-user-h-tab="profile" data-user-h-d');
@@ -222,9 +223,7 @@ function renderAccountMenu(root, state, handlers) {
   renderHShell(root, state, handlers, {
     home: true,
     tools: accountProfileControl(),
-    footer: accountNavigation(state),
   });
-  bindAccountNavigation(root, state, handlers);
 }
 
 function relationshipProfile(relationship = {}) {
@@ -578,11 +577,11 @@ function renderGlobalProfile(root, state, handlers, { settings = false } = {}) {
       ].join('')),
     ].join(''),
     body: entityCardStack([profileSummary(state)]),
-  });
-  bindAccountMenus(root, {
-    password: () => openAccountPasswordSettings(state),
-    logout: () => handlers.onLogout?.(),
-    delete: () => confirmDeleteAccount(state, handlers),
+    menuActions: {
+      password: () => openAccountPasswordSettings(state),
+      logout: () => handlers.onLogout?.(),
+      delete: () => confirmDeleteAccount(state, handlers),
+    },
   });
   root.querySelector('[data-user-h-notifications]')?.addEventListener('click', () => void openGlobalAccountControls(document.body, state));
   root.querySelector('[data-account-profile-card]')?.addEventListener('click', () => openProfileCardEditor(root, state, handlers));
@@ -610,11 +609,9 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     title: history ? 'История' : 'Личный журнал',
     home: !history,
     tools: history ? '' : accountProfileControl(),
-    footer: history ? '' : accountNavigation(state),
     body: `${history ? '' : '<p class="user-h-journal-note">Это твой календарь, не расписание специалиста.</p>'}
       <section class="user-h-journal"><div data-user-h-journal-nav></div><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>`,
   });
-  if (!history) bindAccountNavigation(root, state, handlers);
   const journalRoot = root.querySelector('[data-account-journal-root]');
   const workplaceNames = new Map((Array.isArray(state.relationships) ? state.relationships : [])
     .flatMap((relationship) => (Array.isArray(relationship.workplaces) ? relationship.workplaces : [])
@@ -793,8 +790,10 @@ function openFoundProfessional(root, state, handlers, relationship) {
 }
 
 async function renderGlobalContacts(root, state, handlers) {
+  const menuActions = Object.create(null);
   renderHShell(root, state, handlers, {
     title: 'Контакты',
+    menuActions,
     body: `<form class="user-contact-search" data-user-contact-search role="search">
       <div class="ui-header-query">
         <div class="ui-search-field">${field({ name: 'accountContactSearch', type: 'search', placeholder: 'Имя, телефон или email', aria: 'Поиск по имени, телефону или email', autocomplete: 'off', data: 'data-account-contact-search' })}</div>
@@ -816,7 +815,6 @@ async function renderGlobalContacts(root, state, handlers) {
   let pending = null;
 
   let pendingPhone = '';
-  const menuActions = Object.create(null);
   const filterPanel = form.querySelector('[data-user-contact-filter] [data-user-h-dropdown]');
   const sortPanel = form.querySelector('[data-user-contact-sort] [data-user-h-dropdown]');
   const collator = new Intl.Collator('ru', { sensitivity: 'base' });
@@ -962,7 +960,6 @@ async function renderGlobalContacts(root, state, handlers) {
     }
     openFoundProfessional(root, state, handlers, result);
   });
-  bindAccountMenus(root, menuActions);
   host.userContactSearchRefresh = update;
   search.addEventListener('input', () => {
     directoryResultPhone = '';
