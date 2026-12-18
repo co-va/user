@@ -17,7 +17,7 @@ import {
   v2ListEntry,
   viewNavigation,
 } from '../ui/user-ui.js';
-import { getServiceUnseenState, loadDeletedRecordHistory, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
+import { getServiceUnseenState, hideJournalRecord, loadDeletedRecordHistory, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { setViewNotification } from '../ui/view-navigation/view-navigation.js';
 import { clearV2Y, setV2Y } from '../ui/v2/index.js';
 import { clearV2ZHeaderRows, setV2ZHeaderRows } from '../ui/v2/z-layout.js';
@@ -44,7 +44,9 @@ import {
 } from '../core/note/account-owner.js';
 import { syncAccountCalendars } from '../core/calendar-sync/account.js';
 import { createUserEventFlow } from './event-create.js';
-import { openUserEventView, userEventSticker } from './event-view.js';
+import { confirmUserEventRemoval, openUserEventView, userEventSticker } from './event-view.js';
+import { confirmRemoval } from '../ui/modals/index.js';
+import { openAnchoredPicker } from '../ui/selectors/anchored.js';
 import { createUserNoteFlow } from './note-create.js';
 import { openUserNoteView } from './note-view.js';
 import { noteTargetLabel } from './note-target.js';
@@ -183,12 +185,12 @@ function userRecordMiniCard(record, { history = false } = {}) {
     // The shared three-column footer already owns the caption «Скидка».
     discount: !deleted && Number.isFinite(shownDiscount) && shownDiscount > 0.009 ? money(shownDiscount) : '',
     total: deleted ? '' : money(amountDue(record)),
-    compactAction: canRepeat ? {
-      label: '↻',
-      data: 'data-user-record-repeat',
-      aria: 'Повторить запись',
-      ...(history ? { headerAction: true } : {}),
-    } : null,
+    compactAction: canRepeat ? (history ? {
+      label: '⋯',
+      data: 'data-user-history-menu="record" aria-expanded="false"',
+      aria: 'Действия записи',
+      headerAction: true,
+    } : { label: '↻', data: 'data-user-record-repeat', aria: 'Повторить запись' }) : null,
   });
 }
 
@@ -634,13 +636,15 @@ function listItemEntry(item) {
     : listEntry(item?.value);
 }
 
+const HISTORY_PENCIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h8M4 20l4-.8L20 7.3 16.7 4 4.8 15.9 4 20ZM14.8 5.9l3.3 3.3"/></svg>';
+
 function historyItemCard(item) {
   if (item.type === 'event') {
-    const id = eventId(item.value);
-    const pencil = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h8M4 20l4-.8L20 7.3 16.7 4 4.8 15.9 4 20ZM14.8 5.9l3.3 3.3"/></svg>';
-    const action = id ? button(pencil, { className: 'ui-button--header-action user-history-event__edit',
-      data: `data-user-history-event-edit="${escapeHtml(id)}"`, aria: 'Редактировать событие' }) : '';
-    return `<div class="user-history-event mini-card-footprint" data-user-history-event>${userEventSticker(item.value, { action })}</div>`;
+    const action = eventId(item.value) ? button('<span aria-hidden="true">⋯</span>', {
+      className: 'ui-button--header-action user-history-event__menu',
+      data: 'data-user-history-menu="event" aria-expanded="false"', aria: 'Действия события',
+    }) : '';
+    return `<div class="user-history-event mini-card-footprint" data-user-history-event="${escapeHtml(eventId(item.value))}">${userEventSticker(item.value, { action })}</div>`;
   }
   const record = item.type === 'deleted-notice'
     ? { ...item.value, id: item.value.recordId, deleted: true }
@@ -661,22 +665,46 @@ function bindListItems(root, records, events, deletedNotices, rerender) {
     if (record) openUserRecord(record);
   }));
 
-  root.querySelectorAll('[data-user-history-record] [data-user-record-repeat]').forEach((control) => {
-    control.addEventListener('click', () => {
-      const row = control.closest('[data-user-history-record]');
-      const record = recordById.get(String(row.dataset.userHistoryRecord || ''));
-      if (record) repeatUserRecord(record);
-    });
-  });
   const eventById = new Map(events.map((event) => [eventId(event), event]).filter(([id]) => Boolean(id)));
   root.querySelectorAll('[data-user-journal-event]').forEach((node) => node.addEventListener('click', () => {
     const event = eventById.get(String(node.dataset.userJournalEvent || ''));
     if (event) openUserEventView(event, { eventActions: accountEventActions, onClose: rerender });
   }));
-  root.querySelectorAll('[data-user-history-event-edit]').forEach((control) => {
+  root.querySelectorAll('[data-user-history-menu]').forEach((control) => {
     control.addEventListener('click', () => {
-      const event = eventById.get(String(control.dataset.userHistoryEventEdit || ''));
-      if (event) openUserEventView(event, { eventActions: accountEventActions, onClose: rerender, editImmediately: true });
+      const isEvent = control.dataset.userHistoryMenu === 'event';
+      const row = control.closest(isEvent ? '[data-user-history-event]' : '[data-user-history-record]');
+      const item = isEvent ? eventById.get(row?.dataset.userHistoryEvent) : recordById.get(row?.dataset.userHistoryRecord);
+      if (!item) return;
+      const option = (id, label, icon = '', danger = false) =>
+        `<button type="button" class="user-h-option${danger ? ' is-danger' : ''}" data-history-action="${id}">${icon}<span>${label}</span></button>`;
+      const primary = isEvent
+        ? option('edit', 'Редактировать', HISTORY_PENCIL)
+        : option('repeat', 'Повторить запись', '<span class="user-history-menu-icon" aria-hidden="true">↻</span>');
+      const canRemove = isEvent || item.deleted === true;
+      const panel = openAnchoredPicker(control, primary + (canRemove ? option('delete', 'Удалить', '', true) : ''), {
+        minWidth: 188, list: true, clipRoot: control.closest('.user-h-history'),
+      });
+      if (!panel) return;
+      panel.querySelector('button').focus({ preventScroll: true });
+      panel.addEventListener('click', (click) => {
+        const action = click.target.closest('[data-history-action]')?.dataset.historyAction;
+        if (!action) return;
+        panel.closePicker();
+        if (action === 'repeat') return repeatUserRecord(item);
+        if (action === 'edit') return openUserEventView(item, { eventActions: accountEventActions, onClose: rerender, editImmediately: true });
+        if (action === 'delete' && canRemove) {
+          if (isEvent) return confirmUserEventRemoval(item.id, accountEventActions, rerender);
+          const tenantId = String(item.tenantId || '');
+          const id = recordId(item);
+          return confirmRemoval({
+            title: 'Убрать запись из истории?',
+            message: 'Запись больше не будет показываться в твоей истории. У специалиста ничего не изменится.',
+            onConfirm: () => hideJournalRecord(tenantId, id),
+            onRemoved: () => window.dispatchEvent(new CustomEvent('cova:user-record-hidden', { detail: { tenantId, recordId: id } })),
+          });
+        }
+      });
     });
   });
 }

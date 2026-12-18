@@ -19,6 +19,8 @@ const secondProfessional = { tenantId: 'second-pro', profile: { name: 'Друг�
 const directoryProfessional = { tenantId: 'directory-pro', profile: { name: 'Новый специалист', phone: '+79101112233' }, connected: false };
 let consentWrites = 0;
 let accepted = false;
+const hiddenRecords = [];
+let eventDeleted = false;
 function consentState() {
   return { pdnActive: accepted, consents: [{ documentId: 'pdn-consent', title: 'Согласие на обработку данных', documentVersion: 1, accepted }] };
 }
@@ -58,7 +60,19 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST') { consentWrites++; accepted = true; }
     return send(res, consentState());
   }
-  if (path === '/account/journal-hidden-records') return send(res, { items: [] });
+  if (path === '/account/journal-hidden-records') {
+    if (req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      hiddenRecords.push(JSON.parse(body));
+      return send(res, { hidden: true });
+    }
+    return send(res, { items: hiddenRecords });
+  }
+  if (path === '/account/events/perf-event' && req.method === 'DELETE') {
+    eventDeleted = true;
+    return send(res, {});
+  }
   if (path === '/account/events') return send(res, [
     { id: 'perf-event', date: '2026-10-27', from: '09:30', to: '10:00', title: 'Консультация', color: '#FFFF00' },
   ]);
@@ -358,7 +372,7 @@ try {
   const cards = historyList.locator('[data-user-history-event], [data-user-history-record]');
   await cards.nth(1).waitFor();
   assert.equal(await cards.first().locator('.record-summary-mini-card--confirmation').count(), 1, 'Newest entry first, using the existing record mini-card directly');
-  assert.equal(await cards.first().locator('[data-user-record-repeat]').count(), 1, 'The inline mini-card keeps Repeat');
+  assert.equal(await cards.first().getByRole('button', { name: 'Действия записи' }).count(), 1, 'The inline mini-card has an actions menu');
   assert.equal(await historyList.locator('.journal-list-record').count(), 0, 'No intermediate V2 record row');
   const historySearch = h.getByRole('searchbox', { name: 'Поиск в истории' });
   assert.equal(await historySearch.evaluate((node) => node.offsetHeight), 36, 'History uses the standard search');
@@ -393,15 +407,22 @@ try {
   const sticker = historyList.locator('[data-user-history-event] .note-sticker--event');
   assert.equal(await sticker.count(), 1);
   assert.equal(await historyList.locator('.journal-list-event').count(), 0, 'No intermediate V2 event row');
-  const pencil = sticker.getByRole('button', { name: 'Редактировать событие' });
+  const eventMenu = sticker.getByRole('button', { name: 'Действия события' });
   const dimensions = (locator) => locator.evaluate((node) => [node.offsetWidth, node.offsetHeight, getComputedStyle(node).borderRadius]);
-  const repeat = historyList.locator('[data-user-history-record]').filter({ has: status('due') }).getByRole('button', { name: 'Повторить запись' });
-  assert.deepEqual(await dimensions(pencil), [36, 36, '10px']);
-  assert.deepEqual(await dimensions(repeat), await dimensions(pencil), 'Repeat and pencil use the same H1 geometry');
+  const recordMenu = historyList.locator('[data-user-history-record]').filter({ has: status('due') }).getByRole('button', { name: 'Действия записи' });
+  assert.deepEqual(await dimensions(eventMenu), [36, 36, '10px']);
+  assert.deepEqual(await dimensions(recordMenu), await dimensions(eventMenu), 'Both menus use the same H1 geometry');
   const miniSize = (await dimensions(historyList.locator('[data-user-history-record] .mini-card').first())).slice(0, 2);
   assert.deepEqual(await dimensions(sticker), [...miniSize, '0px'], 'Event matches record footprint, with square corners');
   assert.equal(await historyList.getByRole('button', { name: 'Удалить', exact: true }).count(), 0, 'No Delete action in the History list');
-  await pencil.click();
+  const menu = page.locator('.ui-anchored-picker');
+  await eventMenu.click();
+  const edit = menu.getByRole('button', { name: 'Редактировать', exact: true });
+  assert.equal(await edit.locator('svg').count(), 1);
+  const eventDelete = menu.getByRole('button', { name: 'Удалить', exact: true });
+  assert.equal(await eventDelete.locator('svg').count(), 0);
+  assert.match(await eventDelete.getAttribute('class'), /is-danger/);
+  await edit.click();
   const eventEditor = page.locator('.user-event-detail-q');
   await eventEditor.locator('[data-user-event-edit-form]').waitFor();
   assert.equal(await eventEditor.locator('.note-sticker').count(), 0, 'Pencil opens the editor directly');
@@ -414,9 +435,31 @@ try {
       window.__historyRepeat = event.detail;
     }, { once: true });
   });
-  await repeat.click();
+  await recordMenu.click();
+  assert.equal(await menu.getByRole('button', { name: 'Удалить', exact: true }).count(), 0, 'Cannot hide an active booking');
+  await menu.getByRole('button', { name: 'Повторить запись' }).click();
   assert.equal(await page.evaluate(() => window.__historyRepeat?.repeatRequest?.id), 'perf-record', 'Repeat works without opening a preview');
   assert.equal(await page.locator('[data-user-journal-record-preview]').count(), 0);
+  const deletedMenu = historyList.locator('[data-user-history-record]').filter({ has: status('deleted') }).getByRole('button', { name: 'Действия записи' });
+  await deletedMenu.click();
+  await menu.getByRole('button', { name: 'Удалить', exact: true }).click();
+  await page.getByText('Убрать запись из истории?', { exact: true }).first().waitFor();
+  await page.locator('[data-user-confirm-removal]').click();
+  await status('deleted').waitFor({ state: 'detached' });
+  assert.deepEqual(hiddenRecords, [{ tenantId: 'perf-tenant', recordId: 'perf-deleted' }], 'Only writes Account visibility; leaves professional booking unchanged');
+  await bottomMenu.getByRole('button', { name: 'Обзор' }).click();
+  await bottomMenu.getByRole('button', { name: 'История' }).click();
+  await status('due').waitFor();
+  assert.equal(await status('deleted').count(), 0);
+  await eventMenu.click();
+  await eventDelete.click();
+  await page.locator('[data-user-cancel-removal]').click();
+  assert.equal(eventDeleted, false, 'Cancel does not delete the event');
+  await eventMenu.click();
+  await eventDelete.click();
+  await page.locator('[data-user-confirm-removal]').click();
+  await sticker.waitFor({ state: 'detached' });
+  assert.equal(eventDeleted, true, 'Deleting an event uses the actual Event endpoint');
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
   await page.close();

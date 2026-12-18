@@ -231,5 +231,8 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   min-block-size: var(--ui-header-action-size);
   padding-inline-end: calc(var(--ui-header-action-size) + 8px);
 }
-.user-history-event .ui-button.user-history-event__edit { position: absolute; z-index: 1; inset-block-start: 10px; inset-inline-end: 14px; inline-size: var(--ui-header-action-size); min-inline-size: var(--ui-header-action-size); padding: 0; background: var(--surface-dark); color: #fff; }
-.user-history-event__edit svg { display: block; width: 20px; height: 20px; margin: auto; }
+.user-history-event .ui-button.user-history-event__menu { position: absolute; z-index: 1; inset-block-start: 10px; inset-inline-end: 14px; inline-size: var(--ui-header-action-size); min-inline-size: var(--ui-header-action-size); padding: 0; background: var(--surface-dark); color: #fff; }
+.user-history-event .ui-button.user-history-event__menu { font-size: 24px; }
+.ui-anchored-picker .user-h-option .user-history-menu-icon { font-size: 20px; line-height: 1; }
+
+.ui-anchored-picker .user-h-option > svg { width: 20px; height: 20px; flex: none; }

@@ -41,6 +41,16 @@ export function userEventSticker(event, { action = '' } = {}) {
   </article>`;
 }
 
+export function confirmUserEventRemoval(eventId, eventActions, onRemoved) {
+  return confirmRemoval({
+    title: 'Удалить событие?',
+    onConfirm: async () => {
+      if (!await eventActions.remove(eventId)) throw new Error('Не удалось удалить событие.');
+    },
+    onRemoved,
+  });
+}
+
 export function openUserEventView(eventOrId, { eventActions, onClose = () => {}, editImmediately = false } = {}) {
   if (!eventActions?.read || !eventActions?.update || !eventActions?.remove) return null;
   const eventId = String(typeof eventOrId === 'object' ? eventOrId?.id : eventOrId || '');
@@ -61,13 +71,8 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
 
   const removalAction = () => actionBlock(button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-user-event-delete' }), { className: 'ui-surface-destructive-actions' });
   const bindRemoval = (root) => {
-    root.querySelector('[data-user-event-delete]')?.addEventListener('click', () => confirmRemoval({
-      title: 'Удалить событие?',
-      onConfirm: async () => {
-        if (!await eventActions.remove(eventId)) throw new Error('Не удалось удалить событие.');
-      },
-      onRemoved: () => layer.v2Close?.(),
-    }));
+    root.querySelector('[data-user-event-delete]')?.addEventListener('click', () =>
+      confirmUserEventRemoval(eventId, eventActions, () => layer.v2Close?.()));
   };
 
   const bindAttachedNotes = (root, attachedNotes, refresh) => {

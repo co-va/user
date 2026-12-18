@@ -1,7 +1,7 @@
 let active = [];
 let nextId = 0;
 
-export function openAnchoredPicker(trigger, content, { kind = 'options', minWidth = 0, maxWidth = Infinity, label, list = false } = {}) {
+export function openAnchoredPicker(trigger, content, { kind = 'options', minWidth = 0, maxWidth = Infinity, label, list = false, clipRoot } = {}) {
   if (!trigger?.isConnected) return null;
   const parent = trigger.closest('[data-anchored-picker]');
   const owner = parent || trigger.closest('.v2-layer') || document.body;
@@ -62,7 +62,7 @@ export function openAnchoredPicker(trigger, content, { kind = 'options', minWidt
     const top = (vv?.offsetTop || 0) + margin;
     const right = left + (vv?.width || document.documentElement.clientWidth) - margin * 2;
     const bottom = top + (vv?.height || window.innerHeight) - margin * 2;
-    const clip = trigger.closest('[data-v2-q-body]')?.getBoundingClientRect();
+    const clip = (clipRoot || trigger.closest('[data-v2-q-body]'))?.getBoundingClientRect();
     if (!anchor.width || anchor.bottom <= Math.max(top, clip?.top ?? top)
         || anchor.top >= Math.min(bottom, clip?.bottom ?? bottom)) return close(false);
     const width = Math.min(right - left, maxWidth, Math.max(minWidth, anchor.width));

@@ -4,7 +4,7 @@ import { miniCard } from '../../ui/cards/mini-card.js';
 import { recordMiniCard } from '../../ui/record/runtime.js';
 
 const css = readFileSync(new URL('../../ui/cards/mini-card.css', import.meta.url), 'utf8');
-assert.ok(css.includes('.mini-card{--mini-card-width:290px;--mini-card-height:200px;'),
+assert.ok(css.includes('.mini-card,.mini-card-footprint{--mini-card-width:290px;--mini-card-height:200px}'),
   'MiniCard must have exactly one common 290×200 surface');
 assert.doesNotMatch(css, /238px|144px|176px/, 'Legacy mini-card dimensions must not return');
 
