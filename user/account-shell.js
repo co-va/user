@@ -1281,19 +1281,19 @@ function historyReceiptContent(record) {
   const events = Array.isArray(record.history) ? record.history : [];
   const created = events.filter((event) => event?.type === 'created' && Number.isFinite(Date.parse(event?.at)))
     .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))[0];
-  const createdAt = created?.at || record.createdAt;
+  const createdAt = new Date(created?.at || record.createdAt || '');
+  const createdLabel = Number.isFinite(createdAt.getTime())
+    ? new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).format(createdAt)
+    : 'Не указано';
+  const statuses = requestStatuses(record);
   const cancelled = ['cancelled', 'canceled'].includes(String(record.status || '').toLowerCase());
-  const ended = record.completed === true || events.some((event) => event?.type === 'completed');
-  const workStatus = record.deleted ? 'Запись удалена' : cancelled ? 'Запись отменена'
-    : record.attendance === 'no-show' ? 'Неявка'
-    : ended ? 'Работа закрыта'
-    : record.completed === false ? 'Работа не закрыта' : 'Статус не указан';
+  const recordStatus = record.deleted ? 'Удалена' : cancelled ? ACTION_STATUS_LABELS.cancelled : ACTION_STATUS_LABELS[statuses.action];
   const payment = record.payment || {};
   const paid = receiptAmount(payment.paid);
   const due = receiptAmount(payment.due);
   const total = receiptAmount(record.finance?.planTotal);
   const state = String(payment.state || '').toLowerCase();
-  const debt = due > 0.009 && (state === 'debt' || ended || record.attendance === 'arrived');
+  const debt = due > 0.009 && (state === 'debt' || statuses.payment === 'debt' || record.attendance === 'arrived');
   const length = [record.from, record.to].filter(Boolean).join('–');
   const visit = [formatDate(record.date), length].filter(Boolean).join(' – ');
   const row = (label, value) => `<div class="record-confirmation-notice__row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
@@ -1311,9 +1311,9 @@ function historyReceiptContent(record) {
     : paid > 0.009 ? 'Оплата проведена' : 'Нет данных об оплате';
   return `<section class="record-confirmation-notice">
     <h2 class="record-confirmation-notice__headline">Чек записи</h2>
-    ${row('Запись создана', shortDateTime(createdAt, 'Не указано'))}
+    ${row('Запись создана', createdLabel)}
     ${row('Время визита', visit || 'Не указано')}
-    ${row('Работа', workStatus)}
+    ${recordStatus ? row('Статус записи', recordStatus) : ''}
     ${serviceRows ? `<div class="record-confirmation-notice__procedures">${serviceRows}</div>` : ''}
     ${total == null ? '' : row('Итого', money(total))}
     ${row('Оплата', paymentStatus)}

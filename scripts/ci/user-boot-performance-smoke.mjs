@@ -452,7 +452,8 @@ try {
   await receipt.getByText('Частично оплачено', { exact: true }).waitFor();
   assert.match(await receipt.textContent(), /1\s*000/, 'Receipt shows the actual paid amount');
   assert.match(await receipt.textContent(), /5\s*000/, 'Receipt shows the actual balance');
-  assert.equal(await receipt.getByText('Работа закрыта', { exact: true }).count(), 1);
+  assert.equal(await receipt.getByText('Записался', { exact: true }).count(), 1);
+  assert.doesNotMatch(await receipt.textContent(), /Работа (не )?закрыта/, 'Do not invent a separate work status');
   assert.equal(await receipt.getByText('Запись создана', { exact: true }).count(), 1);
   assert.match(await receipt.textContent(), /03\.11\.26.*11\.11\.26/s, 'Creation stays separate from the visit');
   assert.equal(await receipt.getByText('Задолженность', { exact: true }).count(), 1);
