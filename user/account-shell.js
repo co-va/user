@@ -267,7 +267,7 @@ function renderAccountMenu(root, state, handlers) {
       accountOption('overview-book', 'Записаться'),
       accountOption('overview-event', 'Создать событие'),
       accountOption('overview-note', 'Создать заметку'),
-    ].join(''), { compact: true, appearance: 'dark' })}</div>
+    ].join(''), { compact: true })}</div>
     <p data-user-h-record-status role="status" hidden></p>
     <div data-user-overview-bookings></div>`,
     menuActions: {

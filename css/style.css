@@ -153,6 +153,11 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 }
 .user-h-dropdown[hidden] { display: none; }
 .user-overview-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.user-overview-actions .ui-compact-control {
+  width: var(--ui-header-action-size); min-width: var(--ui-header-action-size); max-width: var(--ui-header-action-size);
+  height: var(--ui-header-action-size); min-height: var(--ui-header-action-size); max-height: var(--ui-header-action-size);
+  border-radius: 10px; background: var(--active); color: var(--surface-dark);
+}
 .user-h-navigation .user-h-dropdown {
   inset-inline: auto 0;
   inset-block: auto calc(100% + 6px);
