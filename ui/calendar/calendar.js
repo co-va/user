@@ -1,6 +1,7 @@
 import { modal, mountModal } from '../modals/index.js';
 import { button, compactControl } from '../buttons/index.js';
 import { select } from '../selectors/index.js';
+import { openAnchoredPicker } from '../selectors/anchored.js';
 import { escapeHtml } from '../utils/escape-html.js';
 
 const MONTH_FORMATTER = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' });
@@ -80,10 +81,6 @@ function dateLabel(date) {
 function monthDayLabel(value) {
   const date = value instanceof Date ? value : parseMonthDay(value);
   return date ? MONTH_DAY_FORMATTER.format(date) : '';
-}
-
-function normalizeModalVariant() {
-  return 'q';
 }
 
 function calendarHeader({ label, prevAriaLabel, nextAriaLabel, prevAttribute, nextAttribute }) {
@@ -232,7 +229,7 @@ export function datePicker({
     `data-date-picker-placeholder="${escapeHtml(placeholder)}"`,
     `data-date-picker-allow-clear="${allowClear ? 'true' : 'false'}"`,
   ].join(' ');
-  return `<label class="field" ${attrs}><span>${escapeHtml(label)}${required ? ' *' : ''}</span><button type="button" class="ui-select__control" data-date-picker-open><span class="ui-select__value">${escapeHtml(text)}</span><span class="ui-select__chevron" aria-hidden="true">⌄</span></button><input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(normalized)}" data-date-picker-value${required ? ' required' : ''}></label>`;
+  return `<label class="field" ${attrs}><span>${escapeHtml(label)}${required ? ' *' : ''}</span><button type="button" class="ui-select__control" data-date-picker-open aria-expanded="false" aria-haspopup="dialog"><span class="ui-select__value">${escapeHtml(text)}</span><span class="ui-select__chevron" aria-hidden="true">⌄</span></button><input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(normalized)}" data-date-picker-value${required ? ' required' : ''}></label>`;
 }
 
 export function initDatePickers(root) {
@@ -278,7 +275,7 @@ function openDatePicker(host) {
     : Math.max(minYear, Math.min(maxYear, now.getFullYear()));
   const placeholder = host.dataset.datePickerPlaceholder || 'Выберите дату';
   const showYear = host.dataset.datePickerShowYear !== 'false';
-  const modalVariant = normalizeModalVariant(host.dataset.datePickerModalVariant || 'standard');
+  const modalVariant = host.dataset.datePickerModalVariant === 'q' ? 'q' : 'anchored';
   const modalClassName = host.dataset.datePickerModalClass || '';
   const modalSurface = host.dataset.datePickerModalSurface || '';
   const allowClear = host.dataset.datePickerAllowClear !== 'false';
@@ -288,13 +285,16 @@ function openDatePicker(host) {
   let selectedValue = current ? dateKey(current) : '';
 
   const clear = allowClear && selectedValue ? button('Очистить дату', { variant: 'secondary', className: 'ui-button--header-action', data: 'data-date-picker-clear' }) : '';
-  const content = `<div class="form-grid">${showYear ? '<div data-date-picker-year></div>' : ''}<div data-date-picker-calendar></div>${modalVariant === 'q' ? '' : clear}</div>`;
-  const modalRoot = mountModal(document.body, modal(content, {
+  const content = `<div class="form-grid">${showYear ? '<div data-date-picker-year></div>' : ''}<div data-date-picker-calendar></div>${modalVariant === 'q' || !clear ? '' : `<div class="ui-anchored-picker__actions">${clear}</div>`}</div>`;
+  const title = host.querySelector(':scope > span')?.textContent?.replace(/\s*\*$/, '') || 'Дата';
+  const modalRoot = modalVariant === 'anchored'
+    ? openAnchoredPicker(host.querySelector('[data-date-picker-open]'), content, { kind: 'calendar', label: title, minWidth: 290, maxWidth: 320 })
+    : mountModal(document.body, modal(content, {
     variant: modalVariant,
     className: modalClassName,
     surface: modalSurface,
     headerActions: modalVariant === 'q' && clear ? `<div class="ui-surface-header-actions">${clear}</div>` : '',
-    title: host.querySelector(':scope > span')?.textContent?.replace(/\s*\*$/, '') || 'Дата',
+    title,
   }));
   if (!modalRoot) return;
   const yearHost = modalRoot.querySelector('[data-date-picker-year]');
@@ -325,7 +325,7 @@ function openDatePicker(host) {
     hidden.value = value;
     setVisible(value);
     emit();
-    modalRoot.v2Close?.();
+    (modalRoot.closePicker || modalRoot.v2Close)?.();
   };
 
   const mountCalendar = () => {
@@ -368,7 +368,7 @@ function openDatePicker(host) {
     selectedValue = '';
     setVisible('');
     emit();
-    modalRoot.v2Close?.();
+    (modalRoot.closePicker || modalRoot.v2Close)?.();
   });
 }
 
@@ -376,7 +376,7 @@ export function monthDayPicker({ name = '', label = '', value = '' } = {}) {
   const parsed = parseMonthDay(value);
   const normalized = parsed ? monthDayKey(parsed) : '';
   const text = normalized ? monthDayLabel(normalized) : 'Выберите дату';
-  return `<label class="field" data-month-day-picker><span>${escapeHtml(label)}</span><button type="button" class="ui-select__control" data-month-day-open><span class="ui-select__value">${escapeHtml(text)}</span><span class="ui-select__chevron" aria-hidden="true">⌄</span></button><input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(normalized)}" data-month-day-value></label>`;
+  return `<label class="field" data-month-day-picker><span>${escapeHtml(label)}</span><button type="button" class="ui-select__control" data-month-day-open aria-expanded="false" aria-haspopup="dialog"><span class="ui-select__value">${escapeHtml(text)}</span><span class="ui-select__chevron" aria-hidden="true">⌄</span></button><input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(normalized)}" data-month-day-value></label>`;
 }
 
 export function initMonthDayPickers(root) {
@@ -393,7 +393,7 @@ function openMonthDayPicker(host) {
   if (!hidden) return;
   const current = parseMonthDay(hidden.value);
   const content = `<div class="modal-title"><h2>${escapeHtml(host.querySelector(':scope > span')?.textContent || 'Дата')}</h2></div><div data-month-day-calendar></div>${hidden.value ? `<div class="modal-actions">${button('Очистить', { data: 'data-month-day-clear', variant: 'secondary' })}</div>` : ''}`;
-  const modalRoot = mountModal(document.body, modal(content, { variant: 'q', title: host.querySelector(':scope > span')?.textContent || 'Дата' }));
+  const modalRoot = openAnchoredPicker(host.querySelector('[data-month-day-open]'), content, { kind: 'calendar', label: host.querySelector(':scope > span')?.textContent || 'Дата', minWidth: 290, maxWidth: 320 });
   if (!modalRoot) return;
   const calendarRoot = modalRoot.querySelector('[data-month-day-calendar]');
   if (!calendarRoot) return;
@@ -408,7 +408,7 @@ function openMonthDayPicker(host) {
       if (visible) visible.textContent = monthDayLabel(value);
       hidden.dispatchEvent(new Event('input', { bubbles: true }));
       hidden.dispatchEvent(new Event('change', { bubbles: true }));
-      modalRoot.v2Close?.();
+      (modalRoot.closePicker || modalRoot.v2Close)?.();
     },
   });
 
@@ -418,7 +418,7 @@ function openMonthDayPicker(host) {
     if (visible) visible.textContent = 'Выберите дату';
     hidden.dispatchEvent(new Event('input', { bubbles: true }));
     hidden.dispatchEvent(new Event('change', { bubbles: true }));
-    modalRoot.v2Close?.();
+    (modalRoot.closePicker || modalRoot.v2Close)?.();
   });
 }
 

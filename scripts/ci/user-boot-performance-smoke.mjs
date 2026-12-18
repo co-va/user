@@ -161,6 +161,37 @@ try {
     'Photo is a square 36×36 header button');
   const save = toolbar.getByRole('button', { name: 'Сохранить', exact: true });
   assert.equal(await save.count(), 0, 'Save is absent before any edit');
+  const assertPicker = async (trigger, kind) => {
+    await trigger.click();
+    const popup = page.locator('[data-anchored-picker="' + kind + '"]').last();
+    const [anchorBox, popupBox] = await Promise.all([trigger.boundingBox(), popup.boundingBox()]);
+    assert.ok(anchorBox && popupBox && (Math.abs(popupBox.y - anchorBox.y - anchorBox.height - 4) < 2 ||
+      Math.abs(anchorBox.y - popupBox.y - popupBox.height - 4) < 2), 'Picker opens directly next to its trigger');
+    assert.equal(await page.locator('[data-v2-x-role="picker"]').count(), 0, 'Opening a selector must not open XModal');
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+    return popup;
+  };
+  const gender = editor.locator('.ui-select:has(input[name="gender"]) [data-ui-select-trigger]');
+  assert.deepEqual(await gender.evaluate((node) => [node.offsetHeight, parseFloat(getComputedStyle(node).borderRadius)]), [36, 10]);
+  await assertPicker(gender, 'options');
+  await page.keyboard.press('Escape');
+  assert.equal(await gender.getAttribute('aria-expanded'), 'false');
+  assert.equal(await editor.count(), 1, 'Closing a selector must not close the editor');
+  const date = editor.locator('[data-date-picker-open]');
+  const calendarPopup = await assertPicker(date, 'calendar');
+  const year = calendarPopup.locator('[data-ui-select-trigger]');
+  const yearPopup = await assertPicker(year, 'options');
+  await yearPopup.locator('[data-ui-select-option]').first().click();
+  assert.equal(await calendarPopup.count(), 1, 'Changing year leaves the calendar open');
+  await page.keyboard.press('Escape');
+  const phone = editor.locator('.phone-input__country [data-ui-select-trigger]').first();
+  assert.deepEqual(await phone.evaluate((node) => [node.offsetHeight,
+    node.closest('.phone-input').querySelector('.phone-input__national').offsetHeight,
+    parseFloat(getComputedStyle(node).borderRadius)]), [46, 46, 10]);
+  await assertPicker(phone, 'options');
+  await page.keyboard.press('Escape');
+  assert.equal(await editor.count(), 1);
+  assert.equal(await save.count(), 0, 'Opening and leaving pickers does not edit the profile');
   await editor.locator('input[name="name"]').fill('Черновик');
   const saveBox = await save.boundingBox();
   const photoAfterChange = await photo.boundingBox();

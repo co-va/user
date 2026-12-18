@@ -1,5 +1,5 @@
 import { escapeHtml } from '../utils/escape-html.js';
-import { modal, mountModal } from '../modals/index.js';
+import { openAnchoredPicker } from './anchored.js';
 
 let selectorEventsReady = false;
 let selectorId = 0;
@@ -17,9 +17,7 @@ function normalizeOptions(options = []) {
 }
 
 function closeSelector(surface) {
-  const modalRoot = surface?.closest?.('[data-modal]');
-  if (modalRoot?.v2Close) modalRoot.v2Close();
-  else surface?.remove?.();
+  surface?.closest('[data-anchored-picker]')?.closePicker();
 }
 
 function commitSelectorValue(surface, value, label, meta = '', indicatorColor = '') {
@@ -101,14 +99,17 @@ function ensureSelectorEvents() {
       else if (surface.dataset.allowCustom === 'true') commitSelectorValue(surface, query, query);
       return;
     }
-    if (event.key !== 'Escape') return;
-    document.querySelectorAll('[data-ui-selector]').forEach(closeSelector);
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    const surface = event.target.closest?.('[data-ui-selector]');
+    const choices = [...(surface?.querySelectorAll('[data-ui-select-option]:not([hidden])') || [])];
+    if (!choices.length) return;
+    event.preventDefault();
+    const index = choices.indexOf(event.target);
+    choices[index < 0 ? (event.key === 'ArrowDown' ? 0 : choices.length - 1) : (index + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length].focus();
   });
 }
 
 function openSelector(trigger) {
-  document.querySelectorAll('[data-ui-selector]').forEach(closeSelector);
-
   const inputId = trigger.dataset.inputId;
   const input = inputId ? document.getElementById(inputId) : null;
   if (!input) return;
@@ -117,7 +118,7 @@ function openSelector(trigger) {
   const currentValue = String(input.value ?? '');
   const selectedIndex = options.findIndex((option) => String(option.value ?? '') === currentValue);
   const optionMarkup = options.map((option, index) => `
-    <button type="button" class="ui-selector__option${index === selectedIndex ? ' is-current' : ''}" data-ui-select-option data-value="${escapeHtml(option.value)}" data-meta="${escapeHtml(option.meta || '')}" data-indicator-color="${escapeHtml(option.indicatorColor || '')}">
+    <button type="button" class="ui-selector__option${index === selectedIndex ? ' is-current' : ''}" data-ui-select-option role="option" aria-selected="${index === selectedIndex}" data-value="${escapeHtml(option.value)}" data-meta="${escapeHtml(option.meta || '')}" data-indicator-color="${escapeHtml(option.indicatorColor || '')}">
       <span class="ui-selector__option-indicator"${option.indicatorColor ? ` style="--ui-select-indicator:${escapeHtml(option.indicatorColor)}"` : ' hidden'} aria-hidden="true"></span>
       <span class="ui-selector__option-main"><span class="ui-selector__option-label">${escapeHtml(option.label)}</span>${option.meta ? `<small>${escapeHtml(option.meta)}</small>` : ''}</span>
     </button>`).join('');
@@ -127,14 +128,14 @@ function openSelector(trigger) {
 
   const centered = trigger.closest('.ui-select')?.classList.contains('ui-select--center');
   const content = `<div class="ui-selector${centered ? ' ui-selector--center' : ''}" data-ui-selector data-input-id="${escapeHtml(input.id)}">
-    <div class="ui-selector__wheel${searchable ? ' is-searchable' : ''}" role="listbox" aria-label="Выбор значения">
+    <div class="ui-selector__wheel${searchable ? ' is-searchable' : ''}">
       ${searchable ? `<div class="ui-selector__search-wrap"><input class="ui-selector__search" type="search" data-ui-selector-search placeholder="${escapeHtml(placeholder)}" autocomplete="off"></div>` : ''}
-      <div class="ui-selector__viewport">${optionMarkup}</div>
+      <div class="ui-selector__viewport" role="listbox" aria-label="Варианты">${optionMarkup}</div>
     </div>
   </div>`;
 
-  const modalRoot = mountModal(trigger, modal(content, { variant: 'x', title: 'Выбор', xRole: 'picker' }));
-  const surface = modalRoot?.querySelector('[data-ui-selector]');
+  const popup = openAnchoredPicker(trigger, content, { minWidth: input.name === 'sharedDatePickerYear' ? 0 : (trigger.closest('.phone-input__country') ? 240 : 140), list: true });
+  const surface = popup?.querySelector('[data-ui-selector]');
   if (!surface) return;
   surface.uiSourceInput = input;
   surface.uiSourceTrigger = trigger;
@@ -143,7 +144,7 @@ function openSelector(trigger) {
 
   if (searchable) {
     const search = surface.querySelector('[data-ui-selector-search]');
-    search?.focus();
+    search?.focus({ preventScroll: true });
     if (currentValue && !options.some((option) => option.value === currentValue)) search.value = currentValue;
     if (search?.value) filterSelector(surface, search.value);
   } else {
@@ -153,6 +154,7 @@ function openSelector(trigger) {
       const targetTop = current.offsetTop - (viewport.clientHeight - current.offsetHeight) / 2;
       viewport.scrollTop = Math.max(0, targetTop);
     }
+    (current || viewport?.querySelector('button') || popup)?.focus({ preventScroll: true });
   }
 }
 
@@ -170,7 +172,7 @@ export function select({ name = '', label = '', value = '', options = [], aria =
   return `<label class="field ui-select ${escapeHtml(className)}">
     ${label ? `<span>${escapeHtml(label)}</span>` : ''}
     <input id="${inputId}" type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(stringValue)}"${dataAttrs}>
-    <button type="button" class="ui-select__control" data-ui-select-trigger data-input-id="${inputId}" data-options="${optionData}" data-searchable="${searchable ? 'true' : 'false'}" data-allow-custom="${allowCustom ? 'true' : 'false'}" data-placeholder="${escapeHtml(placeholder)}"${aria ? ` aria-label="${escapeHtml(aria)}"` : ''}${dataAttrs}>
+    <button type="button" class="ui-select__control" data-ui-select-trigger aria-expanded="false" aria-haspopup="listbox" data-input-id="${inputId}" data-options="${optionData}" data-searchable="${searchable ? 'true' : 'false'}" data-allow-custom="${allowCustom ? 'true' : 'false'}" data-placeholder="${escapeHtml(placeholder)}"${aria ? ` aria-label="${escapeHtml(aria)}"` : ''}${dataAttrs}>
       <span class="ui-select__selection">
         <span class="ui-select__indicator"${current.indicatorColor ? ` style="--ui-select-indicator:${escapeHtml(current.indicatorColor)}"` : ' hidden'} aria-hidden="true"></span>
         <span class="ui-select__text"><span class="ui-select__value">${escapeHtml(current.label)}</span><small class="ui-select__meta"${current.meta ? '' : ' hidden'}>${escapeHtml(current.meta || '')}</small></span>

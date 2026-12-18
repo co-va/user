@@ -1,5 +1,6 @@
 import { modal, mountModal } from '../modals/index.js';
 import { button } from '../buttons/index.js';
+import { openAnchoredPicker } from '../selectors/anchored.js';
 import { escapeHtml } from '../utils/escape-html.js';
 
 export const COLOR_PALETTE = Object.freeze([
@@ -26,7 +27,7 @@ export function colorPicker({ name = 'color', value = COLOR_PALETTE[0], colors =
   const selected = requested || (required ? '' : palette[0]);
   const swatchStyle = selected ? ` style="background:${escapeHtml(selected)}"` : '';
   const emptyClass = selected ? '' : ' is-empty';
-  return `<div class="color-picker" data-color-picker data-color-name="${escapeHtml(name)}" data-color-required="${required ? 'true' : 'false'}"><input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(selected)}" data-color-value><button type="button" class="color-picker__trigger" data-color-open><span class="color-picker__swatch${emptyClass}" data-color-swatch${swatchStyle}></span><span>Выбор цвета</span></button></div>`;
+  return `<div class="color-picker" data-color-picker data-color-name="${escapeHtml(name)}" data-color-required="${required ? 'true' : 'false'}"><input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(selected)}" data-color-value><button type="button" class="color-picker__trigger" data-color-open aria-haspopup="dialog" aria-expanded="false"><span class="color-picker__swatch${emptyClass}" data-color-swatch${swatchStyle}></span><span>Выбор цвета</span></button></div>`;
 }
 
 export function initColorPickers(root, colors = COLOR_PALETTE) {
@@ -38,19 +39,20 @@ export function initColorPickers(root, colors = COLOR_PALETTE) {
     if (!value || !swatch || !open) return;
     open.onclick = () => {
       const palette = paletteColors.map((color) => `<button type="button" class="color-picker__option ${color === value.value ? 'is-selected' : ''}" data-color-option="${escapeHtml(color)}" aria-label="Цвет ${escapeHtml(color)}"><span style="background:${escapeHtml(color)}"></span></button>`).join('');
-      const m = mountModal(root, modal(`<div class="compact-form"><div class="color-picker__palette" data-color-palette>${palette}</div></div>`, { variant: 'x', title: 'Выбор цвета', className: 'modal--color-sheet' }));
+      const m = openAnchoredPicker(open, `<div class="color-picker__palette" data-color-palette>${palette}</div>`, { kind: 'color', label: 'Выбор цвета', minWidth: 185, maxWidth: 300 });
       m?.querySelectorAll('[data-color-option]').forEach((option) => option.addEventListener('click', () => {
         value.value = option.dataset.colorOption || paletteColors[0];
         swatch.style.background = value.value;
         swatch.classList.remove('is-empty');
         value.dispatchEvent(new Event('change', { bubbles: true }));
-        m.v2Close?.();
+        m.closePicker();
       }));
     };
   });
 }
 
 export function openColorPickerAction({
+  anchor = null,
   value = '',
   title = 'Выбор цвета',
   confirm = false,
@@ -60,7 +62,7 @@ export function openColorPickerAction({
   let next = selected || COLOR_PALETTE[0];
   const palette = COLOR_PALETTE.map((color) => `<button type="button" class="color-picker__option ${color === selected ? 'is-selected' : ''}" data-shared-color-option="${escapeHtml(color)}" aria-label="Цвет ${escapeHtml(color)}"><span style="background:${escapeHtml(color)}"></span></button>`).join('');
   const content = `<div class="color-picker__palette" data-color-palette>${palette}</div>${confirm ? button('Сохранить', { data: 'data-shared-color-save' }) : ''}`;
-  const layer = mountModal(document.body, modal(content, {
+  const layer = anchor ? openAnchoredPicker(anchor, content, { kind: 'color', label: title, minWidth: 185, maxWidth: 300 }) : mountModal(document.body, modal(content, {
     variant: 'x',
     title,
     className: 'modal--color-sheet',
@@ -76,12 +78,12 @@ export function openColorPickerAction({
   layer?.querySelectorAll('[data-shared-color-option]').forEach((option) => option.addEventListener('click', () => {
     selectOption(option);
     if (confirm) return;
-    layer.v2Close?.();
+    (layer.closePicker || layer.v2Close)?.();
     onSelect(next);
   }));
 
   layer?.querySelector('[data-shared-color-save]')?.addEventListener('click', () => {
-    layer.v2Close?.();
+    (layer.closePicker || layer.v2Close)?.();
     onSelect(next);
   });
   return layer;

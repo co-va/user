@@ -81,8 +81,14 @@ assert(read('ui/time/time.css').includes('.time-timeline{position:relative;displ
 assert(shellStyles.includes('--ui-field-height:46px;') && shellStyles.includes('--ui-control-height:48px;'), '46px fields must be independent of unchanged buttons');
 assert(inputsStyles.includes('height:var(--ui-field-height);min-height:var(--ui-field-height);max-height:var(--ui-field-height)'), 'Form fields must stay exactly 46px');
 assert(profileStyles.includes('height:var(--ui-field-height);min-height:var(--ui-field-height);max-height:var(--ui-field-height)') && !profileStyles.includes('[data-v2-q-body]{padding-top:6px}'), 'Profile inputs must stay exactly 46px without Q gap');
-assert(selectorStyles.includes('--ui-selector-control-height:var(--ui-field-height)') && ['.ui-select__control{','.ui-selector__option{','.ui-selector__search{'].every(selector=>{const value=selectorStyles.split(selector)[1]?.split('}')[0]||'';return value.includes('height:var(--ui-selector-control-height);min-height:var(--ui-selector-control-height);max-height:var(--ui-selector-control-height)')}), 'Selector trigger, options and search must stay exactly 46px');
-assert(selectorStyles.includes('-webkit-line-clamp:2'), 'Selectors must fit two-line labels in 46px');
+assert(selectorStyles.includes('--ui-selector-control-height:var(--ui-header-action-size)') &&
+  selectorStyles.includes('border-radius:var(--ui-selector-radius)') &&
+  inputsStyles.includes('.phone-input__country .ui-select__control{--ui-selector-control-height:var(--ui-field-height);'),
+  'Compact selectors use the action size and rounded corners; phone codes match the field height');
+assert(read('ui/selectors/index.js').includes('openAnchoredPicker(trigger, content') &&
+  !read('ui/selectors/index.js').includes('mountModal('),
+  'Shared option lists must be anchored rather than mounted as modals');
+assert(selectorStyles.includes('-webkit-line-clamp:2'), 'Selectors must still fit two-line labels');
 assert(!authStyles.includes('min-height:52px'), 'Account form must use shared 46px fields');
 assert(read('ui/buttons/buttons.css').includes('--ui-button-height:var(--ui-control-height)'), 'Buttons must remain independent of fields');
 
@@ -237,11 +243,11 @@ assert(modalStyles.includes('[data-v2-z-body]{--ui-action-shift:') &&
   modalStyles.includes('var(--ui-action-inset)'),
   'Shared footer must keep centered token-based Z/Q alignment');
 assert(selectorCss.includes('min-height:var(--ui-selector-control-height)') &&
-  read('ui/time/time.css').includes('.time-picker__button{width:100%;height:var(--ui-field-height);min-height:var(--ui-field-height)') &&
-  read('ui/duration/duration.css').includes('.duration-picker__button{width:100%;height:var(--ui-field-height);min-height:var(--ui-field-height)') &&
+  read('ui/time/time.css').includes('.time-picker__button{width:100%;height:var(--ui-selector-control-height);min-height:var(--ui-selector-control-height)') &&
+  read('ui/duration/duration.css').includes('.duration-picker__button{width:100%;height:var(--ui-selector-control-height);min-height:var(--ui-selector-control-height)') &&
   read('ui/inputs/inputs.css').includes('min-height:var(--ui-field-height)') &&
-  read('ui/colors/colors.css').includes('height:var(--ui-field-height);min-height:var(--ui-field-height)'),
-  'Shared form, selector, time, duration and color pickers must all be exactly 46px');
+  read('ui/colors/colors.css').includes('height:var(--ui-selector-control-height);min-height:var(--ui-selector-control-height)'),
+  'Form inputs retain their size while shared selectors, time, duration and color are compact');
 
 // All small glyph controls are literally one 28×28 button; only the icon,
  // accessible label and event hook vary. No button-size subclasses are allowed.
