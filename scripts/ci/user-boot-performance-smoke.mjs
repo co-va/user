@@ -82,7 +82,9 @@ const server = createServer(async (req, res) => {
     { id: 'perf-event', date: '2026-10-27', from: '09:30', to: '10:00', title: 'Консультация', color: '#FFFF00' },
   ]);
   if (path === '/account/deleted-record-history') return send(res, { items: [
-    { tenantId: 'perf-tenant', recordId: 'perf-deleted', date: '2026-11-08', from: '10:00', to: '11:00', deletedAt: '2026-11-09T12:00:00Z' },
+    { tenantId: 'perf-tenant', recordId: 'perf-deleted', date: '2026-11-08', from: '10:00', to: '11:00',
+      createdAt: '2026-11-01T10:00:00Z', createdBy: { type: 'self' },
+      deletedAt: '2026-11-09T12:00:00Z', deletedBy: { type: 'professional' }, removedAt: '2026-11-10T12:00:00Z' },
   ] });
   if (path === '/account/service-unseen') return send(res, { items: [] });
   if (path.startsWith('/account/')) return send(res, []);
@@ -491,6 +493,15 @@ try {
   await menu.getByRole('button', { name: 'Повторить запись' }).click();
   assert.equal(await page.evaluate(() => window.__historyRepeat?.repeatRequest?.id), 'perf-record', 'Repeat works without opening a preview');
   assert.equal(await page.locator('[data-user-journal-record-preview]').count(), 0);
+  await historyList.getByRole('button', { name: 'Открыть удалённую запись' }).getByText('Запись', { exact: true }).click();
+  await receipt.getByText('Когда удалили', { exact: true }).waitFor();
+  assert.equal(await receipt.getByText('Кто удалил', { exact: true }).count(), 1);
+  assert.equal(await receipt.getByText('Специалист', { exact: true }).count(), 1);
+  assert.equal(await receipt.getByText('Ты', { exact: true }).count(), 1);
+  assert.match(await receipt.textContent(), /01\.11\.26.*08\.11\.26.*09\.11\.26/s, 'Creation, visit and deletion retain their separate dates');
+  assert.doesNotMatch(await receipt.textContent(), /10\.11\.26/, 'Never show the notification time as deletion');
+  await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  await receipt.waitFor({ state: 'detached' });
   const deletedMenu = historyList.locator('[data-user-history-record]').filter({ has: page.locator('.mini-card__record-status[data-status="deleted"]') }).getByRole('button', { name: 'Действия записи' });
   await deletedMenu.click();
   await menu.getByRole('button', { name: 'Удалить', exact: true }).click();

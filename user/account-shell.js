@@ -1287,16 +1287,34 @@ function receiptAmount(value) {
   return Number.isFinite(amount) && amount >= 0 ? amount : null;
 }
 
+const historyReceiptMoment = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit',
+});
+
+function receiptMoment(value) {
+  const date = new Date(value || '');
+  return Number.isFinite(date.getTime()) ? historyReceiptMoment.format(date) : 'Недоступно';
+}
+
+function receiptActorLabel(role) {
+  const labels = {
+    self: 'Ты', account: 'Другой аккаунт', administrator: 'Администратор',
+    professional: 'Специалист', staff: 'Сотрудник', system: 'Система', online: 'Через онлайн-запись',
+  };
+  return Object.hasOwn(labels, role) ? labels[role] : 'Недоступно';
+}
+
 function historyReceiptCreator(record, created, accountId) {
   const stored = record.createdBy || {};
   const recorded = created?.actor || {};
   const role = String(stored.role || stored.kind || stored.type || recorded.role || recorded.kind || recorded.type || '').toLowerCase();
   const author = String(stored.accountId || recorded.accountId || '');
   const source = String(record.source || created?.source || '').toLowerCase();
-  if (role === 'admin' || role === 'administrator') return 'Администратор';
-  if (role === 'professional' || role === 'profile') return 'Специалист';
+  if (role === 'admin' || role === 'administrator') return receiptActorLabel('administrator');
+  if (role === 'professional' || role === 'profile') return receiptActorLabel('professional');
+  if (['self', 'staff', 'system', 'online'].includes(role)) return receiptActorLabel(role);
   if (accountId && author === String(accountId)) return 'Ты';
-  if (role === 'account' && author && accountId) return 'Другой аккаунт';
+  if (role === 'account' && ((author && accountId) || record.deleted === true)) return receiptActorLabel('account');
   const historicalName = String(record.historicalCreatorName || '').trim();
   if (historicalName && !/^(?:самозапись|онлайн[- ]запись|[-–—])$/iu.test(historicalName)) return historicalName;
   if (source === 'journal' && !role) return 'Специалист';
@@ -1308,13 +1326,11 @@ function historyReceiptContent(record, accountId) {
   const events = Array.isArray(record.history) ? record.history : [];
   const created = events.filter((event) => event?.type === 'created' && Number.isFinite(Date.parse(event?.at)))
     .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))[0];
-  const createdAt = new Date(created?.at || record.createdAt || '');
+  const createdAt = created?.at || record.createdAt;
   const historicalCreation = record.historicalCreatedDate
     ? [formatDate(record.historicalCreatedDate), record.historicalCreatedTime].filter(Boolean).join(' ')
     : '';
-  const createdLabel = historicalCreation || (Number.isFinite(createdAt.getTime())
-    ? new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).format(createdAt)
-    : 'Недоступно');
+  const createdLabel = historicalCreation || receiptMoment(createdAt);
   const statuses = requestStatuses(record);
   const cancelled = ['cancelled', 'canceled'].includes(String(record.status || '').toLowerCase());
   const recordStatus = record.deleted ? 'Удалена' : cancelled ? ACTION_STATUS_LABELS.cancelled : ACTION_STATUS_LABELS[statuses.action];
@@ -1345,6 +1361,7 @@ function historyReceiptContent(record, accountId) {
     ${row('Запись создана', createdLabel)}
     ${row('Время визита', visit || 'Не указано')}
     ${recordStatus ? row('Статус записи', recordStatus) : ''}
+    ${record.deleted ? row('Кто удалил', receiptActorLabel(record.deletedBy?.type)) + row('Когда удалили', receiptMoment(record.deletedAt)) : ''}
     ${serviceRows ? `<div class="record-confirmation-notice__procedures">${serviceRows}</div>` : ''}
     ${total == null ? '' : row('Итого', money(total))}
     ${row('Оплата', paymentStatus)}
