@@ -350,7 +350,7 @@ try {
   assert.equal(await h.locator('.user-h-journal').count(), 0, 'History does not sit inside the white Journal panel');
   const historyList = h.locator('.user-h-history');
   assert.equal(await historyList.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');
-  const cards = historyList.locator('.journal-list-event, [data-user-history-record]');
+  const cards = historyList.locator('[data-user-history-event], [data-user-history-record]');
   await cards.nth(1).waitFor();
   assert.equal(await cards.first().locator('.record-summary-mini-card--confirmation').count(), 1, 'Newest entry first, using the existing record mini-card directly');
   assert.equal(await cards.first().locator('[data-user-record-repeat]').count(), 1, 'The inline mini-card keeps Repeat');
@@ -359,20 +359,33 @@ try {
   assert.equal(await historySearch.evaluate((node) => node.offsetHeight), 36, 'History uses the standard search');
   await historySearch.fill('консультация 27.10.26');
   assert.equal(await cards.count(), 1);
-  assert.equal(await cards.first().locator('.journal-record-label').textContent(), 'Событие');
+  assert.equal(await cards.first().locator('.note-sticker--event .note-sticker__title').textContent(), 'Консультация');
   await historySearch.fill('несуществующее');
   await h.getByText('Ничего не найдено').waitFor();
   await historySearch.fill('');
   await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
   await h.getByRole('checkbox', { name: 'События', exact: true }).click();
   assert.equal(await historyList.locator('[data-user-history-record]').count(), 0, 'Event filter hides records');
-  assert.equal(await historyList.locator('.journal-list-event').count(), 1);
+  assert.equal(await historyList.locator('[data-user-history-event]').count(), 1);
   await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
   await h.getByRole('checkbox', { name: 'Всё', exact: true }).click();
   await h.getByRole('button', { name: 'Сортировка', exact: true }).click();
   await h.getByRole('checkbox', { name: 'Сначала старые', exact: true }).click();
-  assert.equal(await cards.first().locator('.journal-record-label').textContent(), 'Событие', 'Oldest entry first when selected');
+  assert.equal(await cards.first().locator('.note-sticker--event .note-sticker__title').textContent(), 'Консультация', 'Oldest entry first when selected');
   assert.equal(await h.getByRole('button', { name: 'Настройки' }).count(), 1, 'Bottom navigation stays available');
+  const sticker = historyList.locator('[data-user-history-event] .note-sticker--event');
+  assert.equal(await sticker.count(), 1);
+  assert.equal(await historyList.locator('.journal-list-event').count(), 0, 'No intermediate V2 event row');
+  const pencil = sticker.getByRole('button', { name: 'Редактировать событие' });
+  assert.deepEqual(await pencil.evaluate((node) => [node.offsetWidth, node.offsetHeight]), [36, 36]);
+  assert.equal(await historyList.getByRole('button', { name: 'Удалить', exact: true }).count(), 0, 'No Delete action in the History list');
+  await pencil.click();
+  const eventEditor = page.locator('.user-event-detail-q');
+  await eventEditor.locator('[data-user-event-edit-form]').waitFor();
+  assert.equal(await eventEditor.locator('.note-sticker').count(), 0, 'Pencil opens the editor directly');
+  assert.equal(await eventEditor.getByRole('button', { name: 'Удалить', exact: true }).count(), 1, 'Delete is inside the editor');
+  await eventEditor.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await eventEditor.waitFor({ state: 'detached' });
   await page.evaluate(() => {
     window.__historyRepeat = null;
     window.addEventListener('cova:user-record-start', (event) => {

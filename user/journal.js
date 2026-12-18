@@ -44,7 +44,7 @@ import {
 } from '../core/note/account-owner.js';
 import { syncAccountCalendars } from '../core/calendar-sync/account.js';
 import { createUserEventFlow } from './event-create.js';
-import { openUserEventView } from './event-view.js';
+import { openUserEventView, userEventSticker } from './event-view.js';
 import { createUserNoteFlow } from './note-create.js';
 import { openUserNoteView } from './note-view.js';
 import { noteTargetLabel } from './note-target.js';
@@ -625,7 +625,13 @@ function listItemEntry(item) {
 }
 
 function historyItemCard(item) {
-  if (item.type === 'event') return eventListEntry(item.value);
+  if (item.type === 'event') {
+    const id = eventId(item.value);
+    const pencil = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h8M4 20l4-.8L20 7.3 16.7 4 4.8 15.9 4 20ZM14.8 5.9l3.3 3.3"/></svg>';
+    const action = id ? button(pencil, { className: 'ui-button--header-action user-history-event__edit',
+      data: `data-user-history-event-edit="${escapeHtml(id)}"`, aria: 'Редактировать событие' }) : '';
+    return `<div class="user-history-event" data-user-history-event>${userEventSticker(item.value, { action })}</div>`;
+  }
   const record = item.type === 'deleted-notice'
     ? { ...item.value, id: item.value.recordId, deleted: true }
     : item.value;
@@ -657,6 +663,12 @@ function bindListItems(root, records, events, deletedNotices, rerender) {
     const event = eventById.get(String(node.dataset.userJournalEvent || ''));
     if (event) openUserEventView(event, { eventActions: accountEventActions, onClose: rerender });
   }));
+  root.querySelectorAll('[data-user-history-event-edit]').forEach((control) => {
+    control.addEventListener('click', () => {
+      const event = eventById.get(String(control.dataset.userHistoryEventEdit || ''));
+      if (event) openUserEventView(event, { eventActions: accountEventActions, onClose: rerender, editImmediately: true });
+    });
+  });
 }
 
 function searchHistoryText(value) {
@@ -675,7 +687,7 @@ function historyItems(items, query) {
     if (!words.length) return true;
     const name = event ? value.title : (Array.isArray(value.procedures) ? value.procedures.map((item) => item?.name || '').join(' ') : '');
     const label = event ? 'Событие' : deleted ? 'Запись Удалена' : 'Запись';
-    const text = searchHistoryText([label, name, value.date, shortDate(value.date, ''), value.from].join(' '));
+    const text = searchHistoryText([label, name, event ? value.description : '', value.date, shortDate(value.date, ''), value.from].join(' '));
     return words.every((word) => text.includes(word));
   }).sort((a, b) => {
     const left = listItemAppointmentTime(a, 'from');

@@ -207,3 +207,9 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-account-query .ui-header-query .ui-compact-control{color:var(--user-h-icon-ink)}
 .user-account-query .ui-header-query .ui-compact-control.is-active{background:var(--user-h-icon-ink);color:var(--surface-dark);border-radius:8px}
 .user-contact-search__status{margin-top:8px;color:#e0d6d6;font-size:14px}.user-contact-search__status[hidden]{display:none}
+
+.user-history-event { display: grid; justify-items: center; min-width: 0; }
+.user-history-event .note-sticker--event { position: relative; }
+.user-history-event .note-sticker__title { padding-inline-end: calc(var(--ui-header-action-size) + 10px); }
+.user-history-event .ui-button.user-history-event__edit { position: absolute; z-index: 1; inset-block-start: 10px; inset-inline-end: 10px; inline-size: var(--ui-header-action-size); min-inline-size: var(--ui-header-action-size); padding: 0; background: var(--surface-dark); color: #fff; }
+.user-history-event__edit svg { display: block; width: 20px; height: 20px; margin: auto; }

@@ -131,7 +131,10 @@ assert(userHistory.includes('function contactRecordMiniCard(') &&
        !userHistory.includes('.slice(0, 4)'),
   'Contact History and its Q details must reuse one complete Record MiniCard and preserve repeat separately');
 assert(userRecordRuntime.includes('return miniCard({') &&
-       userJournal.includes('const card = recordMiniCard({') &&
+       userJournal.includes('function userRecordMiniCard(record)') &&
+       userJournal.includes('return recordMiniCard({') &&
+       userJournal.includes('${userRecordMiniCard(record)}') &&
+       userJournal.includes('ordered.map(historyItemCard)') &&
        userConfirmation.includes('recordMiniCard({') &&
        userIntegrations.includes('return miniCard({'),
   'Journal, confirmation, History, and Calendar integrations must all use the one shared MiniCard renderer');
