@@ -690,7 +690,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     context: 'account',
     historyOnly: history,
     historyQuery,
-    onOpenHistoryReceipt: history ? (record) => openHistoryReceiptS(record, state.account?.id) : null,
+    onOpenHistoryReceipt: history ? (record) => openHistoryReceiptS(record, state) : null,
     historySelectionToolbar: history ? root.querySelector('[data-history-selection-toolbar]') : null,
     navigationRoot: root.querySelector('[data-user-h-journal-nav]'),
     initialView: history ? 'list' : undefined,
@@ -1293,36 +1293,26 @@ const historyReceiptMoment = new Intl.DateTimeFormat('ru-RU', {
 
 function receiptMoment(value) {
   const date = new Date(value || '');
-  return Number.isFinite(date.getTime()) ? historyReceiptMoment.format(date) : 'Недоступно';
+  return Number.isFinite(date.getTime()) ? historyReceiptMoment.format(date) : '';
 }
 
-function receiptActorLabel(role) {
-  const labels = {
-    self: 'Ты', account: 'Другой аккаунт', administrator: 'Администратор',
-    professional: 'Специалист', staff: 'Сотрудник', system: 'Система', online: 'Через онлайн-запись',
-  };
-  return Object.hasOwn(labels, role) ? labels[role] : 'Недоступно';
+function receiptProfessionalName(actor, state, tenantId) {
+  const role = String(actor?.role || actor?.kind || actor?.type || '').toLowerCase();
+  if (['self', 'account', 'user', 'client', 'customer', 'online', 'system', 'booking'].includes(role)) return '';
+  const knownName = String(actor?.displayName || actor?.name || '').trim();
+  if (knownName && !/^(?:admin|owner|администратор|специалист|сотрудник|самозапись|онлайн[- ]запись|[-–—])$/iu.test(knownName)) {
+    return knownName;
+  }
+  const link = (state.relationships || []).find((relation) => String(relation.tenantId || '') === String(tenantId || ''));
+  if (!link || !tenantId) return '';
+  const profile = relationshipProfile(link);
+  const sameProfile = actor?.profileId && String(actor.profileId) === String(profile.id || '');
+  const sameAccount = (actor?.platformAccountId || actor?.accountId)
+    && String(actor.platformAccountId || actor.accountId) === String(profile.platformAccountId || '');
+  return sameProfile || sameAccount ? [profile.name, profile.surname].filter(Boolean).join(' ') : '';
 }
 
-function historyReceiptCreator(record, created, accountId) {
-  const stored = record.createdBy || {};
-  const recorded = created?.actor || {};
-  const role = String(stored.role || stored.kind || stored.type || recorded.role || recorded.kind || recorded.type || '').toLowerCase();
-  const author = String(stored.accountId || recorded.accountId || '');
-  const source = String(record.source || created?.source || '').toLowerCase();
-  if (role === 'admin' || role === 'administrator') return receiptActorLabel('administrator');
-  if (role === 'professional' || role === 'profile') return receiptActorLabel('professional');
-  if (['self', 'staff', 'system', 'online'].includes(role)) return receiptActorLabel(role);
-  if (accountId && author === String(accountId)) return 'Ты';
-  if (role === 'account' && ((author && accountId) || record.deleted === true)) return receiptActorLabel('account');
-  const historicalName = String(record.historicalCreatorName || '').trim();
-  if (historicalName && !/^(?:самозапись|онлайн[- ]запись|[-–—])$/iu.test(historicalName)) return historicalName;
-  if (source === 'journal' && !role) return 'Специалист';
-  if (source === 'online-booking') return 'Через онлайн-запись';
-  return 'Недоступно';
-}
-
-function historyReceiptContent(record, accountId) {
+function historyReceiptContent(record, state) {
   const events = Array.isArray(record.history) ? record.history : [];
   const created = events.filter((event) => event?.type === 'created' && Number.isFinite(Date.parse(event?.at)))
     .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))[0];
@@ -1331,6 +1321,16 @@ function historyReceiptContent(record, accountId) {
     ? [formatDate(record.historicalCreatedDate), record.historicalCreatedTime].filter(Boolean).join(' ')
     : '';
   const createdLabel = historicalCreation || receiptMoment(createdAt);
+  const actor = record.createdBy || {};
+  const recordedActor = created?.actor || {};
+  const creatorId = String(actor.accountId || recordedActor.accountId || '');
+  const self = actor.type === 'self' || Boolean(creatorId && creatorId === String(state.account?.id || ''));
+  const historicalName = String(record.historicalCreatorName || '').trim();
+  const creator = self ? '' : receiptProfessionalName(actor, state, record.tenantId)
+    || receiptProfessionalName(recordedActor, state, record.tenantId)
+    || receiptProfessionalName({ displayName: historicalName, type: actor.type || recordedActor.type }, state, record.tenantId);
+  const removedBy = record.deleted ? receiptProfessionalName(record.deletedBy, state, record.tenantId) : '';
+  const removedAt = record.deleted ? receiptMoment(record.deletedAt) : '';
   const statuses = requestStatuses(record);
   const cancelled = ['cancelled', 'canceled'].includes(String(record.status || '').toLowerCase());
   const recordStatus = record.deleted ? 'Удалена' : cancelled ? ACTION_STATUS_LABELS.cancelled : ACTION_STATUS_LABELS[statuses.action];
@@ -1342,7 +1342,7 @@ function historyReceiptContent(record, accountId) {
   const debt = due > 0.009 && (state === 'debt' || statuses.payment === 'debt' || record.attendance === 'arrived');
   const length = [record.from, record.to].filter(Boolean).join('–');
   const visit = [formatDate(record.date), length].filter(Boolean).join(' – ');
-  const row = (label, value) => `<div class="record-confirmation-notice__row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
+  const row = (label, value, extra = []) => `<div class="record-confirmation-notice__row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}${extra.filter(Boolean).map((part) => `<br><span>${escapeHtml(part)}</span>`).join('')}</strong></div>`;
   const serviceRows = [...requestProcedures(record), ...(Array.isArray(record.products) ? record.products : [])]
     .map((item) => {
       const title = String(item?.name || item?.title || '').trim();
@@ -1354,27 +1354,23 @@ function historyReceiptContent(record, accountId) {
   const paymentStatus = state === 'paid' ? 'Оплачено'
     : (state === 'partial' || (paid > 0.009 && due > 0.009)) ? 'Частично оплачено'
     : state === 'unpaid' || (paid === 0 && due > 0.009) ? 'Не оплачено'
-    : paid > 0.009 ? 'Оплата проведена' : 'Нет данных об оплате';
+    : paid > 0.009 ? 'Оплата проведена' : '—';
   return `<section class="record-confirmation-notice">
     <h2 class="record-confirmation-notice__headline">Чек записи</h2>
-    ${row('Кто записал', historyReceiptCreator(record, created, accountId))}
-    ${row('Запись создана', createdLabel)}
-    ${row('Время визита', visit || 'Не указано')}
-    ${recordStatus ? row('Статус записи', recordStatus) : ''}
-    ${record.deleted ? row('Кто удалил', receiptActorLabel(record.deletedBy?.type)) + row('Когда удалили', receiptMoment(record.deletedAt)) : ''}
+    ${row('Запись создана', creator || createdLabel || '—', creator ? [createdLabel] : [])}
+    ${row('Время визита', visit || '—')}
+    ${recordStatus ? row('Статус записи', recordStatus, record.deleted ? [removedBy, removedAt || '—'] : []) : ''}
     ${serviceRows ? `<div class="record-confirmation-notice__procedures">${serviceRows}</div>` : ''}
     ${total == null ? '' : row('Итого', money(total))}
     ${row('Оплата', paymentStatus)}
     ${paid == null ? '' : row('Внесено', money(paid))}
     ${due == null ? '' : row(debt ? 'Задолженность' : 'Остаток к оплате', money(due))}
-    ${debt ? '<p class="muted">Часть суммы по визиту ещё не оплачена.</p>' : ''}
-    ${paid > 0.009 ? '<p class="muted">Разбивка по способам оплаты недоступна.</p>' : ''}
   </section>`;
 }
 
-async function openHistoryReceiptS(record, accountId) {
+async function openHistoryReceiptS(record, state) {
   const layer = mountModal(document.body, modal(
-    `<div data-history-receipt>${historyReceiptContent(record, accountId)}</div>`,
+    `<div data-history-receipt>${historyReceiptContent(record, state)}</div>`,
     { variant: 's', surface: 'app', title: 'Чек записи' },
   ));
   const host = layer?.querySelector('[data-history-receipt]');
@@ -1383,7 +1379,7 @@ async function openHistoryReceiptS(record, accountId) {
   try {
     const detail = await getGlobalContactRecord(record.tenantId, id);
     if (host.isConnected && detail && typeof detail === 'object' && !Array.isArray(detail)) {
-      host.innerHTML = historyReceiptContent({ ...record, ...detail }, accountId);
+      host.innerHTML = historyReceiptContent({ ...record, ...detail }, state);
     }
   } catch {
     // The contact receipt endpoint exposes only completed bookings. The authorized

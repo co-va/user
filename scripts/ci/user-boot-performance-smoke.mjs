@@ -44,7 +44,7 @@ const server = createServer(async (req, res) => {
     await pendingHistory;
     return send(res, [{ tenantId: 'perf-tenant', id: 'perf-record', date: '2026-11-11', from: '11:00', to: '12:00',
       procedures: [{ name: 'Тест' }], payment: { state: 'due' } },
-      { tenantId: 'perf-tenant', id: 'perf-paid', date: '2026-11-10', from: '10:00', to: '11:00', createdBy: { role: 'professional' }, payment: { state: 'paid' } },
+      { tenantId: 'perf-tenant', id: 'perf-paid', date: '2026-11-10', from: '10:00', to: '11:00', createdBy: { role: 'professional', displayName: 'Анна Орлова' }, payment: { state: 'paid' } },
       { tenantId: 'perf-tenant', id: 'perf-debt', date: '2026-11-09', from: '10:00', to: '11:00', payment: { state: 'debt', due: 2000 } },
     ]);
   }
@@ -84,7 +84,7 @@ const server = createServer(async (req, res) => {
   if (path === '/account/deleted-record-history') return send(res, { items: [
     { tenantId: 'perf-tenant', recordId: 'perf-deleted', date: '2026-11-08', from: '10:00', to: '11:00',
       createdAt: '2026-11-01T10:00:00Z', createdBy: { type: 'self' },
-      deletedAt: '2026-11-09T12:00:00Z', deletedBy: { type: 'professional' }, removedAt: '2026-11-10T12:00:00Z' },
+      deletedAt: '2026-11-09T12:00:00Z', deletedBy: { type: 'professional', displayName: 'Анна Орлова' }, removedAt: '2026-11-10T12:00:00Z' },
   ] });
   if (path === '/account/service-unseen') return send(res, { items: [] });
   if (path.startsWith('/account/')) return send(res, []);
@@ -469,8 +469,8 @@ try {
   assert.match(await receipt.textContent(), /1\s*000/, 'Receipt shows the actual paid amount');
   assert.match(await receipt.textContent(), /5\s*000/, 'Receipt shows the actual balance');
   assert.equal(await receipt.getByText('Записался', { exact: true }).count(), 1);
-  assert.equal(await receipt.getByText('Кто записал', { exact: true }).count(), 1);
-  assert.equal(await receipt.getByText('Ты', { exact: true }).count(), 1, 'Only the actual creator account resolves to the current user');
+  assert.equal(await receipt.getByText('Кто записал', { exact: true }).count(), 0);
+  assert.equal(await receipt.getByText('Ты', { exact: true }).count(), 0, 'Own booking displays the date without the client name');
   assert.doesNotMatch(await receipt.textContent(), /Работа (не )?закрыта/, 'Do not invent a separate work status');
   assert.equal(await receipt.getByText('Запись создана', { exact: true }).count(), 1);
   assert.match(await receipt.textContent(), /03\.11\.26.*11\.11\.26/s, 'Creation stays separate from the visit');
@@ -485,7 +485,7 @@ try {
   await historyList.locator('[data-user-history-record]').filter({
     has: page.locator('.mini-card__record-status[data-status="paid"]'),
   }).locator('.mini-card__record-identity').click();
-  await receipt.getByText('Специалист', { exact: true }).waitFor();
+  await receipt.getByText('Анна Орлова', { exact: true }).waitFor();
   await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
   await receipt.waitFor({ state: 'detached' });
   await page.evaluate(() => {
@@ -500,10 +500,11 @@ try {
   assert.equal(await page.evaluate(() => window.__historyRepeat?.repeatRequest?.id), 'perf-record', 'Repeat works without opening a preview');
   assert.equal(await page.locator('[data-user-journal-record-preview]').count(), 0);
   await historyList.getByRole('button', { name: 'Открыть удалённую запись' }).getByText('Запись', { exact: true }).click();
-  await receipt.getByText('Когда удалили', { exact: true }).waitFor();
-  assert.equal(await receipt.getByText('Кто удалил', { exact: true }).count(), 1);
-  assert.equal(await receipt.getByText('Специалист', { exact: true }).count(), 1);
-  assert.equal(await receipt.getByText('Ты', { exact: true }).count(), 1);
+  await receipt.getByText('Анна Орлова', { exact: true }).waitFor();
+  const deletedReceipt = await receipt.textContent();
+  assert.doesNotMatch(deletedReceipt, /Кто записал|Кто удалил|Когда удалили|Ты|Нет данных об оплате/);
+  assert.match(deletedReceipt, /Статус записи.*Удалена.*Анна Орлова.*09\.11\.26/s);
+  assert.match(deletedReceipt, /Оплата\s*—/);
   assert.match(await receipt.textContent(), /01\.11\.26.*08\.11\.26.*09\.11\.26/s, 'Creation, visit and deletion retain their separate dates');
   assert.doesNotMatch(await receipt.textContent(), /10\.11\.26/, 'Never show the notification time as deletion');
   await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
