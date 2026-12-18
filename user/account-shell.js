@@ -163,13 +163,13 @@ function bindAccountMenus(root, actions) {
   });
 }
 
-function renderHShell(root, state, handlers, { title = '', body = '', tools = '', home = false, menuActions = {} } = {}) {
+function renderHShell(root, state, handlers, { title = '', body = '', tools = '', home = false, showBack = true, menuActions = {} } = {}) {
   const photo = accountPhoto(state);
   const avatar = `<button type="button" class="user-h-avatar" data-user-h-tab="profile" aria-label="Профиль">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : accountIcon('profile')}</button>`;
   root.innerHTML = `<section class="v2-app user-h-shell" data-v2-app data-user-h-shell>
     <header class="user-h-header" data-v2-header>
       <div class="user-h-identity">
-        ${home ? avatar : accountControl('back', journalEnabled(state) ? 'Назад в журнал' : 'Назад в обзор', 'data-user-h-tab="home"')}
+        ${home ? avatar : showBack ? accountControl('back', journalEnabled(state) ? 'Назад в журнал' : 'Назад в обзор', 'data-user-h-tab="home"') : ''}
         <h1>${escapeHtml(title || accountName(state))}</h1>
       </div>
       ${tools ? `<div class="user-h-tools">${tools}</div>` : ''}
@@ -659,6 +659,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     title: history ? 'История' : 'Личный журнал',
     menuActions,
     home: !history,
+    showBack: !history,
     tools: history ? '' : accountProfileControl(),
     body: history
       ? `<div class="user-history-screen">

@@ -358,6 +358,7 @@ try {
   assert.equal(await overview.getAttribute('aria-current'), 'page');
   await h.getByRole('button', { name: 'История' }).click();
   assert.equal(await h.getByRole('heading', { name: 'История' }).count(), 1);
+  assert.equal(await h.locator('.user-h-header').getByRole('button', { name: /^Назад/ }).count(), 0, 'History has tab navigation instead of a Back action');
   assert.equal(await bottomMenu.getByRole('button', { name: 'История' }).getAttribute('aria-current'), 'page');
   assert.deepEqual(await bottomMenu.boundingBox(), profileNavBox, 'History keeps the same bar position');
   await bottomMenu.getByRole('button', { name: 'Настройки' }).click();
