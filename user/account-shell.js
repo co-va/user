@@ -303,10 +303,7 @@ function renderAccountMenu(root, state, handlers) {
     shown = overviewBookings(records(), now);
     host.innerHTML = shown.length ? miniCardStack(shown.map(({ record }, index) => {
       const venue = visitPlace(record, venues.get(venueKey(record)));
-      const relationship = (state.relationships || []).find((link) => String(link.tenantId || '') === String(record.tenantId || ''));
-      const profile = relationship ? relationshipProfile(relationship) : {};
-      const provider = String(record.professionalName || record.providerName || '').trim()
-        || [profile.name, profile.surname].filter(Boolean).join(' ');
+      const provider = bookingProfessionalName(record, state);
       return userRecordMiniCard(record, {
         showActions: false,
         overview: { place: venue.name || venue.address, provider, data: `data-user-overview-receipt="${index}"` },
@@ -1441,10 +1438,31 @@ async function loadVisitPlace(record) {
   return context.workplaces.find((item) => item.key === key) || null;
 }
 
+function bookingProfessionalName(record, state) {
+  const tenantId = String(record.tenantId || '').trim();
+  const link = tenantId && (state.relationships || []).find((item) => String(item.tenantId || '') === tenantId);
+  const profile = link ? relationshipProfile(link) : {};
+  return String(record.professionalName || record.providerName || '').trim()
+    || [profile.name, profile.surname].filter(Boolean).join(' ');
+}
+
+function bookingCreationEvent(record) {
+  const events = Array.isArray(record.history) ? record.history : [];
+  return events.filter((event) => event?.type === 'created' && Number.isFinite(Date.parse(event?.at)))
+    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))[0];
+}
+
+function professionalJournalCreation(record, created) {
+  const actor = record.createdBy || {};
+  const recordedActor = created?.actor || {};
+  const source = String(record.source || created?.source || '').trim().toLowerCase();
+  const role = String(actor.type || actor.kind || actor.role || recordedActor.type || recordedActor.kind || recordedActor.role || '').trim().toLowerCase();
+  return source === 'journal' && ['profile', 'professional', 'owner'].includes(role);
+}
+
 function historyReceiptContent(record, state, { overview = false, venue = null } = {}) {
   const events = Array.isArray(record.history) ? record.history : [];
-  const created = events.filter((event) => event?.type === 'created' && Number.isFinite(Date.parse(event?.at)))
-    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))[0];
+  const created = bookingCreationEvent(record);
   const createdAt = created?.at || record.createdAt;
   const historicalCreation = record.historicalCreatedDate
     ? [formatDate(record.historicalCreatedDate), record.historicalCreatedTime].filter(Boolean).join(' ')
@@ -1460,7 +1478,8 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
   const historicalName = String(record.historicalCreatorName || '').trim();
   const creator = self ? '' : receiptProfessionalName(actor, state, record.tenantId)
     || receiptProfessionalName(recordedActor, state, record.tenantId)
-    || receiptProfessionalName({ displayName: historicalName, type: actorRole }, state, record.tenantId);
+    || receiptProfessionalName({ displayName: historicalName, type: actorRole }, state, record.tenantId)
+    || (professionalJournalCreation(record, created) ? bookingProfessionalName(record, state) : '');
   const removedBy = record.deleted ? receiptProfessionalName(record.deletedBy, state, record.tenantId) : '';
   const removedAt = record.deleted ? receiptMoment(record.deletedAt) : '';
   const statuses = requestStatuses(record);
@@ -1533,19 +1552,29 @@ async function openHistoryReceiptS(record, state, { overview = false, venue = nu
     { variant: 's', surface: 'app', title: 'Запись' },
   ));
   const host = layer?.querySelector('[data-history-receipt]');
+  let activeRecord = record;
+  let activeVenue = venue;
+  const refresh = () => {
+    if (host?.isConnected) host.innerHTML = historyReceiptContent(activeRecord, state, { overview, venue: activeVenue });
+  };
+  if (host && !state.relationshipsLoaded && professionalJournalCreation(record, bookingCreationEvent(record))
+      && !bookingProfessionalName(record, state)) {
+    void refreshRelationships(state).then(refresh).catch(() => {});
+  }
   const id = record.id || record.sourceId || record.recordId;
   if (!host || record.deleted || !record.tenantId || !id) return layer;
   if (overview) {
     if (!visitPlace(record, venue).address) {
       const place = await loadVisitPlace(record).catch(() => null);
-      if (host.isConnected && place) host.innerHTML = historyReceiptContent(record, state, { overview, venue: place });
+      if (place) { activeVenue = place; refresh(); }
     }
     return layer;
   }
   try {
     const detail = await getGlobalContactRecord(record.tenantId, id);
     if (host.isConnected && detail && typeof detail === 'object' && !Array.isArray(detail)) {
-      host.innerHTML = historyReceiptContent({ ...record, ...detail }, state);
+      activeRecord = { ...record, ...detail };
+      refresh();
     }
   } catch {
     // The contact receipt endpoint exposes only completed bookings. The authorized
