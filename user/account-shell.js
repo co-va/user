@@ -1462,7 +1462,11 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
   const removedAt = record.deleted ? receiptMoment(record.deletedAt) : '';
   const statuses = requestStatuses(record);
   const cancelled = ['cancelled', 'canceled'].includes(String(record.status || '').toLowerCase());
-  const recordStatus = record.deleted ? 'Удалена' : cancelled ? ACTION_STATUS_LABELS.cancelled : ACTION_STATUS_LABELS[statuses.action];
+  const startsAt = Date.parse(`${String(record.date || '').slice(0, 10)}T${String(record.from || '').slice(0, 5)}:00`);
+  const recordStatus = record.deleted ? 'Удалена'
+    : cancelled || statuses.action === 'cancelled' ? 'Отменена'
+    : overview ? (record.confirmed === true ? 'Подтверждена' : (startsAt > Date.now() ? 'Предстоящая' : ''))
+    : statuses.action === 'booked' ? '' : ACTION_STATUS_LABELS[statuses.action];
   const payment = record.payment || {};
   const paid = receiptAmount(payment.paid);
   const due = receiptAmount(payment.due);
