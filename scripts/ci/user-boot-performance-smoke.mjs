@@ -409,7 +409,7 @@ try {
   assert.equal(await historyList.locator('.journal-list-event').count(), 0, 'No intermediate V2 event row');
   const eventMenu = sticker.getByRole('button', { name: 'Действия события' });
   const dimensions = (locator) => locator.evaluate((node) => [node.offsetWidth, node.offsetHeight, getComputedStyle(node).borderRadius]);
-  const recordMenu = historyList.locator('[data-user-history-record]').filter({ has: status('due') }).getByRole('button', { name: 'Действия записи' });
+  const recordMenu = historyList.locator('[data-user-history-record]').filter({ has: page.locator('.mini-card__record-status[data-status="due"]') }).getByRole('button', { name: 'Действия записи' });
   assert.deepEqual(await dimensions(eventMenu), [36, 36, '10px']);
   assert.deepEqual(await dimensions(recordMenu), await dimensions(eventMenu), 'Both menus use the same H1 geometry');
   const miniSize = (await dimensions(historyList.locator('[data-user-history-record] .mini-card').first())).slice(0, 2);
@@ -440,7 +440,7 @@ try {
   await menu.getByRole('button', { name: 'Повторить запись' }).click();
   assert.equal(await page.evaluate(() => window.__historyRepeat?.repeatRequest?.id), 'perf-record', 'Repeat works without opening a preview');
   assert.equal(await page.locator('[data-user-journal-record-preview]').count(), 0);
-  const deletedMenu = historyList.locator('[data-user-history-record]').filter({ has: status('deleted') }).getByRole('button', { name: 'Действия записи' });
+  const deletedMenu = historyList.locator('[data-user-history-record]').filter({ has: page.locator('.mini-card__record-status[data-status="deleted"]') }).getByRole('button', { name: 'Действия записи' });
   await deletedMenu.click();
   await menu.getByRole('button', { name: 'Удалить', exact: true }).click();
   await page.getByText('Убрать запись из истории?', { exact: true }).first().waitFor();
