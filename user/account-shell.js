@@ -1338,8 +1338,8 @@ function historyReceiptContent(record, state) {
   const paid = receiptAmount(payment.paid);
   const due = receiptAmount(payment.due);
   const total = receiptAmount(record.finance?.planTotal);
-  const state = String(payment.state || '').toLowerCase();
-  const debt = due > 0.009 && (state === 'debt' || statuses.payment === 'debt' || record.attendance === 'arrived');
+  const paymentState = String(payment.state || '').toLowerCase();
+  const debt = due > 0.009 && (paymentState === 'debt' || statuses.payment === 'debt' || record.attendance === 'arrived');
   const length = [record.from, record.to].filter(Boolean).join('–');
   const visit = [formatDate(record.date), length].filter(Boolean).join(' – ');
   const row = (label, value, extra = []) => `<div class="record-confirmation-notice__row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}${extra.filter(Boolean).map((part) => `<br><span>${escapeHtml(part)}</span>`).join('')}</strong></div>`;
@@ -1351,9 +1351,9 @@ function historyReceiptContent(record, state) {
       const text = String(item?.priceText || item?.costText || item?.displayPrice || '').trim();
       return title ? row(title, text || (amount == null ? '' : money(amount))) : '';
     }).join('');
-  const paymentStatus = state === 'paid' ? 'Оплачено'
-    : (state === 'partial' || (paid > 0.009 && due > 0.009)) ? 'Частично оплачено'
-    : state === 'unpaid' || (paid === 0 && due > 0.009) ? 'Не оплачено'
+  const paymentStatus = paymentState === 'paid' ? 'Оплачено'
+    : (paymentState === 'partial' || (paid > 0.009 && due > 0.009)) ? 'Частично оплачено'
+    : paymentState === 'unpaid' || (paid === 0 && due > 0.009) ? 'Не оплачено'
     : paid > 0.009 ? 'Оплата проведена' : '—';
   return `<section class="record-confirmation-notice">
     <h2 class="record-confirmation-notice__headline">Чек записи</h2>
