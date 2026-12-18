@@ -44,6 +44,7 @@ import {
   openSharedProfileSettingsMenu,
 } from '../ui/user-ui.js';
 import { selectPhotoFile } from '../ui/inputs/index.js';
+import { compactControl } from '../ui/buttons/index.js';
 import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
 import { v2BackIcon } from '../ui/v2/z-affordance.js';
 import { documentTile, documentTiles, openDocumentViewer } from '../ui/documents/index.js';
@@ -98,12 +99,15 @@ function accountControl(icon, label, data, { caption = false, menu = false } = {
   return `<button type="button" class="user-h-control" ${data} aria-label="${label}"${menu ? ' aria-expanded="false"' : ''}>${accountIcon(icon)}${caption ? `<span>${label}</span>` : ''}</button>`;
 }
 
-function accountMenu(icon, label, items) {
-  return `<div class="user-h-menu" data-user-h-menu>${accountControl(icon, label, 'data-user-h-menu-toggle', { caption: icon === 'settings', menu: true })}<div class="user-h-dropdown" data-user-h-dropdown hidden>${items}</div></div>`;
+function accountMenu(icon, label, items, { compact = false } = {}) {
+  const trigger = compact ? compactControl({
+    icon, aria: label, data: 'data-user-h-menu-toggle aria-expanded="false"',
+  }) : accountControl(icon, label, 'data-user-h-menu-toggle', { caption: icon === 'settings', menu: true });
+  return `<div class="user-h-menu" data-user-h-menu>${trigger}<div class="user-h-dropdown" data-user-h-dropdown hidden>${items}</div></div>`;
 }
 
 function accountOption(id, label, { icon = '', danger = false, checked = null } = {}) {
-  return `<button type="button" class="user-h-option${danger ? ' is-danger' : ''}" data-user-h-option="${id}"${checked === null ? '' : ` role="checkbox" aria-checked="${Boolean(checked)}"`}>${icon ? accountIcon(icon) : ''}<span>${label}</span>${checked === null ? '' : `<span class="user-h-check" aria-hidden="true">${checked ? '✓' : ''}</span>`}</button>`;
+  return `<button type="button" class="user-h-option${danger ? ' is-danger' : ''}" data-user-h-option="${id}"${checked === null ? '' : ` role="checkbox" aria-checked="${Boolean(checked)}"`}>${icon ? accountIcon(icon) : ''}<span>${escapeHtml(label)}</span>${checked === null ? '' : `<span class="user-h-check" aria-hidden="true">${checked ? '✓' : ''}</span>`}</button>`;
 }
 
 function journalPreferenceKey(state) {
@@ -792,7 +796,11 @@ async function renderGlobalContacts(root, state, handlers) {
   renderHShell(root, state, handlers, {
     title: 'Контакты',
     body: `<form class="user-contact-search" data-user-contact-search role="search">
-      ${field({ name: 'accountContactSearch', type: 'search', placeholder: 'Имя, телефон или email', aria: 'Поиск по имени, телефону или email', autocomplete: 'off', data: 'data-account-contact-search' })}
+      <div class="ui-header-query">
+        <div class="ui-search-field">${field({ name: 'accountContactSearch', type: 'search', placeholder: 'Имя, телефон или email', aria: 'Поиск по имени, телефону или email', autocomplete: 'off', data: 'data-account-contact-search' })}</div>
+        <div data-user-contact-filter>${accountMenu('filter', 'Фильтр', '', { compact: true })}</div>
+        <div data-user-contact-sort>${accountMenu('sort', 'Сортировка', '', { compact: true })}</div>
+      </div>
       <div class="user-contact-search__status" data-user-contact-search-status role="status" aria-live="polite" hidden></div>
     </form><div data-account-contact-list></div>`,
   });
@@ -806,7 +814,44 @@ async function renderGlobalContacts(root, state, handlers) {
   // Coalesce duplicate lookups while staying on this view. No searches are
   // persisted, and an older reply cannot overwrite a more recent query.
   let pending = null;
+
   let pendingPhone = '';
+  const menuActions = Object.create(null);
+  const filterPanel = form.querySelector('[data-user-contact-filter] [data-user-h-dropdown]');
+  const sortPanel = form.querySelector('[data-user-contact-sort] [data-user-h-dropdown]');
+  const collator = new Intl.Collator('ru', { sensitivity: 'base' });
+  let profession = state.contactSearchProfession || '';
+  let sort = state.contactSearchSort || '';
+  let directoryResultPhone = '';
+  let directoryResult = null;
+
+  function visibleContacts(relationships) {
+    const filtered = profession ? relationships.filter((item) => relationshipProfile(item).profession === profession) : relationships;
+    if (!sort) return filtered;
+    return [...filtered].sort((a, b) => collator.compare(relationshipTitle(a), relationshipTitle(b)) * (sort === 'desc' ? -1 : 1));
+  }
+
+  function syncMenus(relationships) {
+    const professions = [...new Set(relationships.map((item) => relationshipProfile(item).profession).filter(Boolean))].sort(collator.compare);
+    if (profession && !professions.includes(profession) && state.relationshipsLoaded) {
+      profession = '';
+      state.contactSearchProfession = '';
+    }
+    filterPanel.innerHTML = ['', ...professions].map((value, index) => {
+      const id = 'profession-' + index;
+      menuActions[id] = () => { state.contactSearchProfession = profession = value; update({ immediate: true }); };
+      return accountOption(id, value || 'Все профессии', { checked: value === profession });
+    }).join('');
+    sortPanel.innerHTML = [
+      ['', 'По умолчанию'], ['asc', 'Имя: от А до Я'], ['desc', 'Имя: от Я до А'],
+    ].map(([value, label], index) => {
+      const id = 'sort-' + index;
+      menuActions[id] = () => { state.contactSearchSort = sort = value; update({ immediate: true }); };
+      return accountOption(id, label, { checked: value === sort });
+    }).join('');
+    form.querySelector('[data-user-contact-filter] [data-user-h-menu-toggle]').classList.toggle('is-active', Boolean(profession));
+    form.querySelector('[data-user-contact-sort] [data-user-h-menu-toggle]').classList.toggle('is-active', Boolean(sort));
+  }
 
   function announce(message) {
     status.textContent = message;
@@ -820,7 +865,22 @@ async function renderGlobalContacts(root, state, handlers) {
     }));
   }
 
+  function showDirectory(items) {
+    remote = items;
+    const visible = visibleContacts(remote);
+    if (visible.length) {
+      announce('Найдено в приложении');
+      showCards(visible, true);
+    } else {
+      announce(remote.length ? 'Специалист найден, но скрыт фильтром.' : 'По этому номеру специалист не найден.');
+    }
+  }
+
   async function findDirectory(phone, version) {
+    if (directoryResultPhone === phone && directoryResult) {
+      showDirectory(directoryResult);
+      return;
+    }
     if (pendingPhone !== phone || !pending) {
       pendingPhone = phone;
       const request = searchGlobalAccountContacts(phone);
@@ -831,18 +891,14 @@ async function renderGlobalContacts(root, state, handlers) {
       const result = await pending;
       if (version !== revision || !host.isConnected || state.accountTab !== 'contacts') return;
       const seen = new Set();
-      remote = (Array.isArray(result) ? result : []).filter((item) => {
+      directoryResultPhone = phone;
+      directoryResult = (Array.isArray(result) ? result : []).filter((item) => {
         const id = String(item?.tenantId || '');
         if (!id || seen.has(id)) return false;
         seen.add(id);
         return true;
       });
-      if (remote.length) {
-        announce('Найдено в приложении');
-        showCards(remote, true);
-      } else {
-        announce('По этому номеру специалист не найден.');
-      }
+      showDirectory(directoryResult);
     } catch (error) {
       if (version !== revision || !host.isConnected || state.accountTab !== 'contacts') return;
       announce(accountErrorMessage(error, 'Не удалось выполнить поиск. Попробуйте ещё раз.'));
@@ -856,6 +912,7 @@ async function renderGlobalContacts(root, state, handlers) {
     const relationships = Array.isArray(state.relationships) ? state.relationships : [];
     remote = [];
     announce('');
+    syncMenus(relationships);
     if (!state.relationshipsLoaded) {
       host.replaceChildren();
       announce(state.relationshipsError ? 'Не удалось загрузить контакты. Откройте раздел ещё раз.' : 'Загружаем контакты…');
@@ -863,7 +920,12 @@ async function renderGlobalContacts(root, state, handlers) {
     }
     const local = relationships.filter((item) => displayContactMatches(item, value));
     if (local.length) {
-      showCards(local);
+      const visible = visibleContacts(local);
+      if (visible.length) showCards(visible);
+      else {
+        host.replaceChildren();
+        announce('Совпадения в контактах скрыты фильтром.');
+      }
       return;
     }
     if (!value) {
@@ -900,8 +962,13 @@ async function renderGlobalContacts(root, state, handlers) {
     }
     openFoundProfessional(root, state, handlers, result);
   });
+  bindAccountMenus(root, menuActions);
   host.userContactSearchRefresh = update;
-  search.addEventListener('input', () => update());
+  search.addEventListener('input', () => {
+    directoryResultPhone = '';
+    directoryResult = null;
+    update();
+  });
   form.addEventListener('submit', (event) => { event.preventDefault(); update({ immediate: true }); });
   update();
 }

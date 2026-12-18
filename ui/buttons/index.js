@@ -24,6 +24,8 @@ const COMPACT_ICONS = Object.freeze({
   repeat: '<span class="ui-compact-control__glyph ui-compact-control__glyph--repeat" aria-hidden="true">↻</span>',
   previous: '<span class="ui-compact-control__glyph ui-compact-control__glyph--arrow" aria-hidden="true">←</span>',
   next: '<span class="ui-compact-control__glyph ui-compact-control__glyph--arrow" aria-hidden="true">→</span>',
+  filter: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18l-7 8v6l-4 2v-8z"/></svg>',
+  sort: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16m-3-3 3 3 3-3M10 5h11M10 10h8M10 15h5"/></svg>',
   settings: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 2.5h3l.6 2.2 2.1.9 2-.9 2.1 2.1-.9 2 .9 2.1 2.2.6v3l-2.2.6-.9 2.1.9 2-2.1 2.1-2-.9-2.1.9-.6 2.2h-3l-.6-2.2-2.1-.9-2 .9-2.1-2.1.9-2-.9-2.1-2.2-.6v-3l2.2-.6.9-2 2.1-2.1 2 .9 2.1-.9Z"/><circle cx="12" cy="12" r="3"/></svg>',
 });
 
@@ -35,6 +37,8 @@ const COMPACT_LABELS = Object.freeze({
   repeat: 'Повторить',
   previous: 'Назад',
   next: 'Вперёд',
+  filter: 'Фильтр',
+  sort: 'Сортировка',
   settings: 'Настройки',
 });
 

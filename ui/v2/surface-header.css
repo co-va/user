@@ -36,3 +36,9 @@
   background:var(--white);color:var(--surface-dark);border:1px solid var(--surface-dark);
 }
 .ui-surface-header-actions > .user-h-control > svg{width:20px;height:20px}
+
+/* Search plus the same compact Filter and Sort controls as Professional. */
+.ui-header-query{display:flex;align-items:center;gap:8px;min-width:0}
+.ui-header-query>.ui-search-field{flex:1 1 0;min-width:0;padding:0}
+.ui-header-query>.ui-search-field>.field{min-width:0}
+.ui-header-query .ui-compact-control{background:transparent;border:0;color:var(--text)}

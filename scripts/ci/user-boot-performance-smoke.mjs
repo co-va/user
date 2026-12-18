@@ -14,7 +14,8 @@ const styles = [...index.matchAll(/<link\s+rel="stylesheet"\s+href="[^"]+"[^>]*>
 let releaseHistory;
 let recordsRequested = 0;
 const directoryQueries = [];
-const localProfessional = { tenantId: 'own-pro', profile: { name: 'Свой специалист', phone: '+79951112233' }, connected: true };
+const localProfessional = { tenantId: 'own-pro', profile: { name: 'Свой специалист', profession: 'Парикмахер', phone: '+79951112233' }, connected: true };
+const secondProfessional = { tenantId: 'second-pro', profile: { name: 'Другой специалист', profession: 'Барбер', phone: '+79951112244' }, connected: true };
 const directoryProfessional = { tenantId: 'directory-pro', profile: { name: 'Новый специалист', phone: '+79101112233' }, connected: false };
 let consentWrites = 0;
 let accepted = false;
@@ -43,7 +44,7 @@ const server = createServer(async (req, res) => {
       procedures: [{ name: 'Тест' }], payment: { state: 'due' } }]);
   }
   if (path === '/account/contacts') return send(res, accepted
-    ? [localProfessional, { ...directoryProfessional, connected: true }] : [localProfessional]);
+    ? [localProfessional, secondProfessional, { ...directoryProfessional, connected: true }] : [localProfessional, secondProfessional]);
   if (path === '/account/contacts/search') {
     const phone = new URL(req.url, 'http://127.0.0.1').searchParams.get('phone');
     directoryQueries.push(phone);
@@ -199,6 +200,24 @@ try {
   const search = h.getByRole('searchbox');
   await search.waitFor();
   await h.getByRole('button', { name: 'Открыть Свой специалист' }).waitFor();
+  const toolbarFilter = h.getByRole('button', { name: 'Фильтр', exact: true });
+  const toolbarSort = h.getByRole('button', { name: 'Сортировка', exact: true });
+  const geometry = await search.evaluate((input) => {
+    const row = input.closest('.ui-header-query');
+    return [getComputedStyle(input).borderRadius, input.offsetHeight,
+      ...Array.from(row.querySelectorAll('button[data-user-h-menu-toggle]'), (button) =>
+        Math.round((input.getBoundingClientRect().top + input.offsetHeight / 2)
+          - (button.getBoundingClientRect().top + button.offsetHeight / 2)))];
+  });
+  assert.deepEqual(geometry, ['10px', 36, 0, 0], 'Professional-style rounded search, Filter and Sort share one row');
+  await toolbarFilter.click();
+  await h.getByRole('checkbox', { name: 'Барбер' }).click();
+  assert.equal(await h.getByRole('button', { name: 'Открыть Свой специалист' }).count(), 0, 'Profession filter is functional');
+  await toolbarFilter.click();
+  await h.getByRole('checkbox', { name: 'Все профессии' }).click();
+  await toolbarSort.click();
+  await h.getByRole('checkbox', { name: 'Имя: от А до Я' }).click();
+  assert.equal(await h.locator('[data-global-relationship]').first().getAttribute('data-global-relationship'), 'second-pro', 'Alphabetic sort is functional');
   await search.fill('8 (995) 111-22-33');
   await search.press('Enter');
   await h.getByRole('button', { name: 'Открыть Свой специалист' }).waitFor();
