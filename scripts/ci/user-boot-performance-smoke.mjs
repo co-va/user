@@ -134,6 +134,8 @@ try {
     const paint = getComputedStyle(button);
     return [paint.backgroundColor, paint.borderTopColor];
   }), ['rgb(255, 255, 255)', 'rgb(47, 51, 56)'], 'Photo has white fill and the H outline');
+  // Measure the settled Q, not its shared slide-in animation.
+  await editor.evaluate((sheet) => Promise.all(sheet.getAnimations().map((animation) => animation.finished.catch(() => {}))));
   const photoBeforeChange = await photo.boundingBox();
   assert.ok(Math.abs(photoBeforeChange.width - 36) < 0.6 && Math.abs(photoBeforeChange.height - 36) < 0.6,
     'Photo is a square 36×36 header button');
@@ -145,7 +147,7 @@ try {
   assert.ok(saveBox && Math.abs(saveBox.height - 36) < 0.6 && saveBox.x + saveBox.width < photoAfterChange.x,
     'Compact 36px Save belongs directly left of Photo: ' + JSON.stringify({ saveBox, photoAfterChange }));
   assert.ok(Math.abs(photoBeforeChange.x - photoAfterChange.x) < 0.6 && Math.abs(photoBeforeChange.y - photoAfterChange.y) < 0.6,
-    'Photo must not move when Save appears');
+    'Photo must not move when Save appears: ' + JSON.stringify({ photoBeforeChange, photoAfterChange }));
   assert.equal(await save.getAttribute('form'), 'account-personal-data-form');
   assert.equal(await editor.locator('[data-v2-q-body] [data-account-personal-save]').count(), 0, 'No footer Save in personal data');
   await photo.click();
