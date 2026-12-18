@@ -200,7 +200,9 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 }
 
 .user-h-history { color: #25272a; }
-.user-h-history .muted, .user-h-history .empty-state { color: #e0d6d6; }
+.user-h-history .muted, .user-h-history .empty-state, .user-h-history .empty-state span { color: #e0d6d6; }
+.user-h-history .empty-state { background: transparent; border-color: rgba(224,214,214,.36); }
+.user-history-record { display: flex; justify-content: center; min-width: 0; }
 .user-account-query{margin:0 0 12px}
 .user-account-query .ui-header-query .ui-compact-control{color:var(--user-h-icon-ink)}
 .user-account-query .ui-header-query .ui-compact-control.is-active{background:var(--user-h-icon-ink);color:var(--surface-dark);border-radius:8px}

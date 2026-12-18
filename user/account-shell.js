@@ -612,9 +612,10 @@ const HISTORY_SORT = [
 ];
 
 function accountListQuery({ section, placeholder, status = '' }) {
+  const label = section === 'contact' ? 'Поиск по имени, телефону или email' : 'Поиск в истории';
   return `<form class="user-account-query user-${section}-search" data-user-${section}-search role="search">
     <div class="ui-header-query">
-      <div class="ui-search-field">${field({ name: section === 'contact' ? 'accountContactSearch' : 'accountHistorySearch', type: 'search', placeholder, aria: 'Поиск ' + (section === 'contact' ? 'по имени, телефону или email' : 'в истории'), autocomplete: 'off', data: `data-account-${section}-search` })}</div>
+      <div class="ui-search-field">${field({ name: section === 'contact' ? 'accountContactSearch' : 'accountHistorySearch', type: 'search', placeholder, autocomplete: 'off', data: `data-account-${section}-search aria-label="${escapeHtml(label)}"` })}</div>
       <div data-user-${section}-filter>${accountMenu('filter', 'Фильтр', '', { compact: true })}</div>
       <div data-user-${section}-sort>${accountMenu('sort', 'Сортировка', '', { compact: true })}</div>
     </div>${status}

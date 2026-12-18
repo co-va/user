@@ -146,7 +146,7 @@ function journalRecordPriceText(item = {}) {
   return `${variable ? 'от ' : ''}${money(amount)}`;
 }
 
-function openUserRecord(record) {
+function userRecordMiniCard(record) {
   const deleted = record?.deleted === true;
   const cancelled = String(record?.status || '').toLowerCase() === 'cancelled';
   const canRepeat = Boolean(recordId(record) && String(record?.tenantId || ''));
@@ -159,7 +159,7 @@ function openUserRecord(record) {
   const person = record?.person && typeof record.person === 'object' ? record.person : {};
   const finance = record?.finance && typeof record.finance === 'object' ? record.finance : {};
   const shownDiscount = Number(finance.serviceTotal) - Number(finance.planTotal);
-  const card = recordMiniCard({
+  return recordMiniCard({
     confirmation: true,
     viewer: true,
     workplace: workplace || 'Запись',
@@ -180,8 +180,21 @@ function openUserRecord(record) {
       aria: 'Повторить запись',
     } : null,
   });
+}
+
+function repeatUserRecord(record) {
+  window.dispatchEvent(new CustomEvent('cova:user-record-start', {
+    detail: {
+      contactId: String(record?.tenantId || ''),
+      workplaceKey: String(record?.workplaceId || record?.workplaceKey || ''),
+      ...(record?.deleted === true ? {} : { repeatRequest: record }),
+    },
+  }));
+}
+
+function openUserRecord(record) {
   const layer = mountModal(document.body, modal(
-    `<div class="record-confirmation-view__card" data-user-journal-record-preview>${card}</div>`, {
+    `<div class="record-confirmation-view__card" data-user-journal-record-preview>${userRecordMiniCard(record)}</div>`, {
       variant: 'q',
       surface: 'app',
       title: '',
@@ -189,13 +202,7 @@ function openUserRecord(record) {
   ));
   layer?.querySelector('[data-user-record-repeat]')?.addEventListener('click', () => {
     layer.v2Close?.();
-    window.dispatchEvent(new CustomEvent('cova:user-record-start', {
-      detail: {
-        contactId: String(record?.tenantId || ''),
-        workplaceKey: String(record?.workplaceId || record?.workplaceKey || ''),
-        ...(deleted ? {} : { repeatRequest: record }),
-      },
-    }));
+    repeatUserRecord(record);
   });
   return layer;
 }
@@ -617,6 +624,16 @@ function listItemEntry(item) {
     : listEntry(item?.value);
 }
 
+function historyItemCard(item) {
+  if (item.type === 'event') return eventListEntry(item.value);
+  const record = item.type === 'deleted-notice'
+    ? { ...item.value, id: item.value.recordId, deleted: true }
+    : item.value;
+  return `<article class="user-history-record" data-user-history-record="${escapeHtml(recordKey(record))}">
+    ${userRecordMiniCard(record)}
+  </article>`;
+}
+
 function bindListItems(root, records, events, deletedNotices, rerender) {
   const allRecords = [
     ...records,
@@ -628,6 +645,13 @@ function bindListItems(root, records, events, deletedNotices, rerender) {
     if (record) openUserRecord(record);
   }));
 
+  root.querySelectorAll('[data-user-history-record] [data-user-record-repeat]').forEach((control) => {
+    control.addEventListener('click', () => {
+      const row = control.closest('[data-user-history-record]');
+      const record = recordById.get(String(row.dataset.userHistoryRecord || ''));
+      if (record) repeatUserRecord(record);
+    });
+  });
   const eventById = new Map(events.map((event) => [eventId(event), event]).filter(([id]) => Boolean(id)));
   root.querySelectorAll('[data-user-journal-event]').forEach((node) => node.addEventListener('click', () => {
     const event = eventById.get(String(node.dataset.userJournalEvent || ''));
@@ -691,7 +715,7 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
     if (historyQuery) {
       const ordered = historyItems(items, historyQuery);
       root.innerHTML = ordered.length
-        ? v2ListEntries(ordered.map((item) => listItemEntry(item)))
+        ? v2ListEntries(ordered.map(historyItemCard))
         : emptyState('Ничего не найдено', 'Измените запрос или фильтр.');
       bindListItems(root, recordRows, eventRows, deletedRows, draw);
       return;

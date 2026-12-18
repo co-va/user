@@ -350,9 +350,11 @@ try {
   assert.equal(await h.locator('.user-h-journal').count(), 0, 'History does not sit inside the white Journal panel');
   const historyList = h.locator('.user-h-history');
   assert.equal(await historyList.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');
-  const cards = historyList.locator('.journal-list-item');
+  const cards = historyList.locator('.journal-list-event, [data-user-history-record]');
   await cards.nth(1).waitFor();
-  assert.equal(await cards.first().locator('.journal-record-label').textContent(), 'Запись', 'Newest entry first');
+  assert.equal(await cards.first().locator('.record-summary-mini-card--confirmation').count(), 1, 'Newest entry first, using the existing record mini-card directly');
+  assert.equal(await cards.first().locator('[data-user-record-repeat]').count(), 1, 'The inline mini-card keeps Repeat');
+  assert.equal(await historyList.locator('.journal-list-record').count(), 0, 'No intermediate V2 record row');
   const historySearch = h.getByRole('searchbox', { name: 'Поиск в истории' });
   assert.equal(await historySearch.evaluate((node) => node.offsetHeight), 36, 'History uses the standard search');
   await historySearch.fill('консультация 27.10.26');
@@ -363,7 +365,7 @@ try {
   await historySearch.fill('');
   await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
   await h.getByRole('checkbox', { name: 'События', exact: true }).click();
-  assert.equal(await historyList.locator('.journal-list-record').count(), 0, 'Event filter hides records');
+  assert.equal(await historyList.locator('[data-user-history-record]').count(), 0, 'Event filter hides records');
   assert.equal(await historyList.locator('.journal-list-event').count(), 1);
   await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
   await h.getByRole('checkbox', { name: 'Всё', exact: true }).click();
@@ -371,6 +373,15 @@ try {
   await h.getByRole('checkbox', { name: 'Сначала старые', exact: true }).click();
   assert.equal(await cards.first().locator('.journal-record-label').textContent(), 'Событие', 'Oldest entry first when selected');
   assert.equal(await h.getByRole('button', { name: 'Настройки' }).count(), 1, 'Bottom navigation stays available');
+  await page.evaluate(() => {
+    window.__historyRepeat = null;
+    window.addEventListener('cova:user-record-start', (event) => {
+      window.__historyRepeat = event.detail;
+    }, { once: true });
+  });
+  await historyList.locator('[data-user-record-repeat]').click();
+  assert.equal(await page.evaluate(() => window.__historyRepeat?.repeatRequest?.id), 'perf-record', 'Repeat works without opening a preview');
+  assert.equal(await page.locator('[data-user-journal-record-preview]').count(), 0);
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
   await page.close();
