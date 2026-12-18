@@ -160,6 +160,20 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 }
 .user-overview-actions .user-h-control > svg { flex: none; width: 26px; height: 26px; fill: currentColor; stroke-width: 3px; }
 .user-overview-actions .user-h-option { justify-content: center; text-align: center; }
+.user-overview-content { display: grid; gap: 12px; }
+.user-overview-content > :empty { display: none; }
+.user-overview-content > * { min-width: 0; }
+.user-overview-program { flex: 0 0 min(338px,100%); width: min(338px,100%); min-width: 0; max-width: 338px; }
+.user-overview-program__issuer { margin-bottom: 4px; color: var(--user-h-icon-ink); }
+.user-overview-events-rail > .note-sticker { flex: 0 0 auto; text-align: start; font: inherit; }
+.user-overview-content [data-user-overview-reminder] { outline: 2px solid var(--active); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .user-overview-content [data-user-overview-pulse] { animation: user-overview-reminder-pulse 650ms ease-out 2; }
+}
+@keyframes user-overview-reminder-pulse {
+  0%, 100% { outline-color: var(--active); }
+  50% { outline-color: var(--surface-dark); }
+}
 [data-user-overview-bookings] .mini-card__record-stat--duration { visibility: hidden; }
 [data-user-overview-bookings] .mini-card--record-person .mini-card__record-moment { font-size: 16px; line-height: 18px; font-weight: 800; color: #111; }
 [data-history-receipt] .overview-receipt__place .overview-receipt__place-name { white-space: nowrap; }

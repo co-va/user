@@ -1,5 +1,6 @@
 import {
   accountErrorMessage,
+  getAccountToken,
   getAccountConsentState,
   getGlobalAccountContact,
   getGlobalAccountPlatformState,
@@ -62,8 +63,14 @@ import {
   workplaceCardFields,
 } from '../core/profile/card-presentation.js';
 import { renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
-import { accountEventActions } from '../core/event/account-owner.js';
-import { accountNoteActions } from '../core/note/account-owner.js';
+import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
+import { getServiceUnseenState, markRecordsSeen } from '../core/notifications/service-unseen.js';
+import { v2HorizontalRail } from '../ui/v2/index.js';
+import { initNoteReels, noteReels } from '../ui/note/index.js';
+import { openUserNoteView } from './note-view.js';
+import { noteTargetLabel } from './note-target.js';
+import { openUserEventView, userEventSticker } from './event-view.js';
+import { accountNoteActions, getAccountNotes, loadAccountNotes } from '../core/note/account-owner.js';
 import { createUserEventFlow } from './event-create.js';
 import { createUserNoteFlow } from './note-create.js';
 import { renderAccountCalendarIntegrations } from './calendar-integrations.js';
@@ -245,6 +252,41 @@ export function overviewBookings(records, now = Date.now()) {
   }).sort((a, b) => a.starts - b.starts);
 }
 
+function overviewProgramTime(program = {}) {
+  const value = Date.parse(program.issuedAt || program.createdAt || program.fundedAt || '');
+  return Number.isFinite(value) ? value : 0;
+}
+
+function overviewProgramId(program = {}) {
+  return String(program.depositId || '').trim();
+}
+
+function projectOverviewProgramSnapshot(programs, previous, now = Date.now()) {
+  const rows = programs.filter((program) => program?.type === 'deposit' && overviewProgramId(program));
+  const known = new Set((previous?.rows || []).map(overviewProgramId));
+  const firstSeen = new Map(previous?.firstSeen || []);
+  if (previous?.rows) rows.forEach((program) => {
+    const id = overviewProgramId(program);
+    if (!known.has(id)) firstSeen.set(id, now);
+  });
+  return { rows, firstSeen, checkedAt: now };
+}
+
+function overviewIssuedPrograms(relationships, cache) {
+  const entries = new Map();
+  for (const relationship of relationships) {
+    const tenantId = String(relationship?.tenantId || '').trim();
+    if (!tenantId) continue;
+    const snapshot = cache.get(tenantId);
+    for (const program of snapshot?.rows || []) {
+      const id = overviewProgramId(program);
+      const key = JSON.stringify([tenantId, id]);
+      entries.set(key, { key, relationship, program, time: overviewProgramTime(program) || snapshot.firstSeen?.get(id) || 0 });
+    }
+  }
+  return [...entries.values()].sort((a, b) => b.time - a.time);
+}
+
 function renderAccountMenu(root, state, handlers) {
   const records = () => state.accountRecords;
   const create = (kind) => {
@@ -254,10 +296,10 @@ function renderAccountMenu(root, state, handlers) {
     const date = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
     if (kind === 'event') {
       owner.setShellHeader?.('<div class="record-creation-step-title">Событие</div>');
-      createUserEventFlow({ owner, date, eventActions: accountEventActions });
+      createUserEventFlow({ owner, date, eventActions: accountEventActions, onCreated: () => renderEvents() });
     } else {
       owner.setShellHeader?.('<div class="record-creation-step-title">Заметка</div>');
-      createUserNoteFlow({ owner, date, noteActions: accountNoteActions, targetSource: targetSourceFor(records) });
+      createUserNoteFlow({ owner, date, noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: () => renderNotes() });
     }
   };
   renderHShell(root, state, handlers, {
@@ -269,21 +311,38 @@ function renderAccountMenu(root, state, handlers) {
       accountOption('overview-note', 'Создать заметку'),
     ].join(''))}</div>
     <p data-user-h-record-status role="status" hidden></p>
-    <div data-user-overview-bookings></div>`,
+    <div class="user-overview-content"><div data-user-overview-notes></div><div data-user-overview-bookings></div><div data-user-overview-events></div><div data-user-overview-programs></div></div>`,
     menuActions: {
       'overview-book': () => window.dispatchEvent(new CustomEvent('cova:user-record-open-contacts')),
       'overview-event': () => create('event'),
       'overview-note': () => create('note'),
     },
   });
+
   const host = root.querySelector('[data-user-overview-bookings]');
+  const notesHost = root.querySelector('[data-user-overview-notes]');
+  const eventsHost = root.querySelector('[data-user-overview-events]');
+  const programsHost = root.querySelector('[data-user-overview-programs]');
+  const token = getAccountToken();
+  if (state.overviewPrograms?.token !== token) state.overviewPrograms = { token, tenants: new Map() };
+  const programCache = state.overviewPrograms.tenants;
+  const alive = () => host.isConnected && getAccountToken() === token;
   const venues = state.overviewVenues ||= new Map();
   const requestedVenues = new Set();
+  const listener = new AbortController();
+  const animatedNotices = new Set();
   let requests = Promise.resolve();
-  let contactsRequested = false;
+  let programLoad = null;
   let shown = [];
   let expiry = null;
+  let leadKey = '';
+  let programLead = '';
+  let programItems = [];
   const venueKey = (record) => JSON.stringify([String(record.tenantId || ''), String(record.workplaceId || record.workplaceKey || '')]);
+  const recordId = (record) => String(record.id || record.recordId || record.sourceId || '');
+  const remindersFor = (record) => getServiceUnseenState().items.filter((notice) =>
+    notice.type === 'booking.reminder' && String(notice.tenantId || '') === String(record.tenantId || '')
+      && notice.recordIds?.includes(recordId(record)));
   const openReceipt = (event) => {
     const card = event.target.closest('[data-user-overview-receipt]');
     if (!card || !host.contains(card)) return;
@@ -292,49 +351,161 @@ function renderAccountMenu(root, state, handlers) {
       event.preventDefault();
     }
     const record = shown[Number(card.dataset.userOverviewReceipt)]?.record;
-    if (record) void openHistoryReceiptS(record, state, { overview: true, venue: venues.get(venueKey(record)) });
+    if (record) {
+      void openHistoryReceiptS(record, state, { overview: true, venue: venues.get(venueKey(record)) });
+      if (remindersFor(record).length) void markRecordsSeen([recordId(record)]);
+    }
   };
   host.addEventListener('click', openReceipt);
   host.addEventListener('keydown', openReceipt);
-  const renderBookings = () => {
-    clearTimeout(expiry);
-    if (!host.isConnected) return;
+
+  function renderNotes() {
+    if (!alive()) return;
+    const source = targetSourceFor(records);
+    const notes = getAccountNotes().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    notesHost.innerHTML = noteReels(notes, { targetLabel: (note) => noteTargetLabel(note, { source }) });
+    initNoteReels(notesHost, {
+      onOpen: ({ noteId }) => openUserNoteView(noteId, {
+        noteActions: accountNoteActions, targetSource: source, onSaved: renderNotes, onDeleted: renderNotes,
+      }),
+    });
+  }
+
+  function renderEvents() {
+    if (!alive()) return;
     const now = Date.now();
+    const at = (item) => Date.parse(`${item.date}T${item.from || '00:00'}`);
+    const events = getAccountEvents().sort((a, b) => {
+      const first = at(a);
+      const second = at(b);
+      if ((first >= now) !== (second >= now)) return first >= now ? -1 : 1;
+      return first >= now ? first - second : second - first;
+    });
+    const cards = events.map((event) => userEventSticker(event, { interactive: true })).join('');
+    eventsHost.innerHTML = cards ? `<section aria-label="События">${v2HorizontalRail(cards, { className: 'user-overview-events-rail' })}</section>` : '';
+  }
+  eventsHost.addEventListener('click', (event) => {
+    const card = event.target.closest('[data-user-event-sticker]');
+    if (card && eventsHost.contains(card)) openUserEventView(card.dataset.userEventSticker, { eventActions: accountEventActions, onClose: renderEvents });
+  });
+
+  function renderPrograms() {
+    if (!alive()) return;
+    const relationships = Array.isArray(state.relationships) ? state.relationships : [];
+    programItems = overviewIssuedPrograms(relationships, programCache);
+    const currentRail = programsHost.querySelector('[data-v2-horizontal-rail]');
+    const scroll = currentRail?.scrollLeft || 0;
+    const nextLead = programItems[0]?.key || '';
+    const cards = programItems.map(({ program, relationship }, index) =>
+      `<div class="user-overview-program"><div class="user-overview-program__issuer">${escapeHtml(relationshipTitle(relationship))}</div>${contactProgramCard(program, { actionData: `data-user-overview-program-index="${index}"` })}</div>`);
+    const markup = cards.length ? v2Section('Программы', entityCardRail(cards)) : '';
+    if (programsHost.overviewMarkup !== markup) {
+      programsHost.overviewMarkup = markup;
+      programsHost.innerHTML = markup;
+    }
+    const rail = programsHost.querySelector('[data-v2-horizontal-rail]');
+    if (rail && programLead === nextLead) rail.scrollLeft = scroll;
+    else if (rail) rail.scrollLeft = 0;
+    programLead = nextLead;
+  }
+  programsHost.addEventListener('click', (event) => {
+    const card = event.target.closest('[data-user-overview-program-index]');
+    if (!card || !programsHost.contains(card)) return;
+    const item = programItems[Number(card.dataset.userOverviewProgramIndex)];
+    if (item) void openGlobalContactDepositQ(item.relationship, item.program, { onStartRecord: handlers.onStartRecord });
+  });
+
+  function loadPrograms() {
+    if (!alive() || programLoad) return;
+    const relationships = Array.isArray(state.relationships) ? state.relationships.slice() : [];
+    programLoad = (async () => {
+      for (const relationship of relationships) {
+        const tenantId = String(relationship?.tenantId || '').trim();
+        if (!tenantId || !alive()) continue;
+        const cached = programCache.get(tenantId);
+        if (cached?.loading) { await cached.loading; renderPrograms(); continue; }
+        if (Date.now() - (cached?.checkedAt || 0) < 60_000) continue;
+        if (!cached && Array.isArray(relationship.programs)) {
+          programCache.set(tenantId, projectOverviewProgramSnapshot(relationship.programs, null));
+          renderPrograms();
+          continue;
+        }
+        const loading = getGlobalAccountContact(tenantId).then((detail) => {
+          if (getAccountToken() !== token) return;
+          if (!Array.isArray(detail?.programs)) throw new Error('Missing program projection');
+          programCache.set(tenantId, projectOverviewProgramSnapshot(detail.programs, cached));
+        }).catch(() => {
+          if (getAccountToken() === token) programCache.set(tenantId, { ...cached, loading: null, checkedAt: Date.now() });
+        });
+        programCache.set(tenantId, { ...cached, loading });
+        await loading;
+        renderPrograms();
+      }
+    })().finally(() => { programLoad = null; });
+  }
+
+  function renderBookings() {
+    clearTimeout(expiry);
+    if (!alive()) return;
+    const now = Date.now();
+    const rail = host.querySelector('[data-v2-horizontal-rail]');
+    const offset = rail?.scrollLeft || 0;
     shown = overviewBookings(records(), now);
-    host.innerHTML = shown.length ? miniCardStack(shown.map(({ record }, index) => {
+    const lead = shown[0]?.record;
+    const newLead = lead ? JSON.stringify([lead.tenantId, recordId(lead)]) : '';
+    const cards = shown.map(({ record }, index) => {
       const venue = visitPlace(record, venues.get(venueKey(record)));
       const provider = bookingProfessionalName(record, state);
+      const reminders = remindersFor(record);
+      const reminder = reminders.length ? ' data-user-overview-reminder' : '';
       return userRecordMiniCard(record, {
         showActions: false,
-        overview: { place: venue.name || venue.address, provider, data: `data-user-overview-receipt="${index}"` },
+        overview: { place: venue.name || venue.address, provider, data: `data-user-overview-receipt="${index}"${reminder}` },
       });
-    })) : '';
-    if (shown.length && !contactsRequested && !state.relationshipsLoaded) {
-      contactsRequested = true;
-      handlers.onContacts?.();
+    });
+    const markup = cards.length > 1 ? miniCardRail(cards) : cards.length ? miniCardStack(cards) : '';
+    if (host.overviewMarkup !== markup) {
+      host.overviewMarkup = markup;
+      host.innerHTML = markup;
     }
+    const nextRail = host.querySelector('[data-v2-horizontal-rail]');
+    if (nextRail && leadKey === newLead) nextRail.scrollLeft = offset;
+    else if (nextRail) nextRail.scrollLeft = 0;
+    leadKey = newLead;
+    shown.forEach(({ record }, index) => {
+      const unread = remindersFor(record).filter((notice) => !animatedNotices.has(notice.id));
+      if (!unread.length) return;
+      unread.forEach((notice) => animatedNotices.add(notice.id));
+      host.querySelector(`[data-user-overview-receipt="${index}"]`)?.setAttribute('data-user-overview-pulse', '');
+    });
     for (const { record } of shown) {
       const key = venueKey(record);
       if (visitPlace(record, venues.get(key)).name || requestedVenues.has(key)) continue;
       if (!record.tenantId || !(record.workplaceId || record.workplaceKey)) continue;
       requestedVenues.add(key);
       requests = requests.then(async () => {
-        if (!host.isConnected || venues.has(key)) return;
+        if (!alive() || venues.has(key)) return;
         const place = await loadVisitPlace(record).catch(() => null);
-        if (place) {
+        if (place && alive()) {
           venues.set(key, place);
           renderBookings();
         }
       });
     }
-    if (shown.length) {
-      const nextEnd = Math.min(...shown.map(({ ends }) => ends));
-      expiry = setTimeout(renderBookings, Math.min(2147483647, nextEnd - now + 1));
-    }
-  };
-  host.userOverviewRefresh = renderBookings;
-  root.accountOverviewDispose = () => clearTimeout(expiry);
-  renderBookings();
+    const boundaries = shown.flatMap(({ starts, ends }) => [starts, ends]).filter((time) => time > now);
+    if (boundaries.length) expiry = setTimeout(renderBookings, Math.min(2147483647, Math.min(...boundaries) - now + 1));
+  }
+
+  const refresh = () => { renderBookings(); renderNotes(); renderPrograms(); loadPrograms(); };
+  host.userOverviewRefresh = refresh;
+  window.addEventListener('va-tools:service-unseen', renderBookings, { signal: listener.signal });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); }, { signal: listener.signal });
+  root.accountOverviewDispose = () => { clearTimeout(expiry); listener.abort(); };
+  refresh();
+  renderEvents();
+  void loadAccountNotes().then(renderNotes).catch(() => {});
+  void loadAccountEvents().then(renderEvents).catch(() => {});
+  handlers.onContacts?.();
   handlers.onRecords?.();
 }
 
@@ -1245,7 +1416,7 @@ const CONTACT_PROGRAM_CARD_APPEARANCE = normalizeEntityCardAppearance({
   ],
 });
 
-function contactProgramCard(program = {}) {
+function contactProgramCard(program = {}, { actionData = '' } = {}) {
   const personal = String(program.type || '') === 'personal-account';
   const title = String(program.title || (personal ? 'Личный счёт' : 'Программа'));
   const meta = personal && Number(program.debtTotal || 0) > 0.009
@@ -1267,9 +1438,9 @@ function contactProgramCard(program = {}) {
   return entityVisualCard({
     ...view,
     interactive: true,
-    data: personal
+    data: actionData || (personal
       ? 'data-global-contact-personal-account'
-      : `data-global-contact-deposit="${escapeHtml(String(program.depositId || ''))}"`,
+      : `data-global-contact-deposit="${escapeHtml(String(program.depositId || ''))}"`),
     aria: `Открыть ${title}`,
   });
 }
@@ -1792,7 +1963,7 @@ function contactDepositHistory(deposit = {}) {
   return rows.length ? v2ListEntries(rows) : emptyState('Истории пока нет', 'Движения программы появятся здесь.');
 }
 
-async function openGlobalContactDepositQ(relationship, program) {
+async function openGlobalContactDepositQ(relationship, program, { onStartRecord = null } = {}) {
   const tenantId = String(relationship?.tenantId || '');
   const depositId = String(program?.depositId || '');
   if (!tenantId || !depositId) return null;
@@ -1808,6 +1979,16 @@ async function openGlobalContactDepositQ(relationship, program) {
       details(contactDepositDetails(deposit, title)),
       v2Section('История', contactDepositHistory(deposit)),
     ]);
+    if (onStartRecord && layer?.isConnected && await getContactRecordAllowed(tenantId) === true && layer.isConnected) {
+      const workplaces = programWorkplaceKeys(program);
+      const actions = setSurfaceHeaderActions(layer, button('Записаться', {
+        className: 'ui-button--header-action', data: 'data-user-overview-program-book',
+      }));
+      actions?.querySelector('[data-user-overview-program-book]')?.addEventListener('click', () => {
+        layer.v2Close?.();
+        onStartRecord(tenantId, workplaces.length === 1 ? { workplaceKey: workplaces[0] } : {});
+      });
+    }
   } catch (error) {
     if (host) host.innerHTML = emptyState('Программа не открыта', accountErrorMessage(error, 'Не удалось открыть программу'));
   }

@@ -189,7 +189,7 @@ export function userRecordMiniCard(record, { history = false, showActions = true
     interactive: history || Boolean(overview),
     selectionAction: history && deleted && canRepeat ? { value: 'r' + recordKey(record), label: 'Выбрать удалённую запись' } : null,
     data: overview?.data || (history ? 'data-user-history-record-open' : ''),
-    aria: overview ? 'Открыть чек записи' : history ? (deleted ? 'Открыть удалённую запись' : 'Открыть чек записи') : '',
+    aria: overview ? 'Открыть запись' : history ? (deleted ? 'Открыть удалённую запись' : 'Открыть запись') : '',
     compactAction: showActions && canRepeat ? (history ? {
       label: '⋯',
       data: 'data-user-history-menu="record" aria-expanded="false"',
