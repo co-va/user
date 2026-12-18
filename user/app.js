@@ -161,6 +161,9 @@ function shellCallbacks(root, state) {
       state.recordsPromise = null;
       root.accountJournalDispose?.();
       root.accountJournalDispose = null;
+      root.accountOverviewDispose?.();
+      root.accountOverviewDispose = null;
+      root.accountRecordEvents?.abort();
       state.error = '';
       renderEntry(root, state);
     },
@@ -180,6 +183,19 @@ function loadAccountContacts(root, state) {
   });
 }
 
+function refreshVisibleRecords(root, state) {
+  state.accountRecordsLoaded = false;
+  if (root.querySelector('[data-user-overview-bookings], [data-account-journal-root]')) {
+    if (state.recordsPromise) void state.recordsPromise.then(() => {
+      if (root.userRelationshipState === state && state.account) {
+        state.accountRecordsLoaded = false;
+        loadAccountRecords(root, state);
+      }
+    });
+    else loadAccountRecords(root, state);
+  }
+}
+
 function loadAccountRecords(root, state) {
   if (state.accountRecordsLoaded || state.recordsPromise) return;
   const account = state.account;
@@ -187,7 +203,10 @@ function loadAccountRecords(root, state) {
     if (!root.isConnected || root.userRelationshipState !== state || state.account !== account) return;
     state.accountRecords = Array.isArray(records) ? records : [];
     state.accountRecordsLoaded = true;
+    const status = root.querySelector('[data-user-h-record-status]');
+    if (status) { status.hidden = true; status.textContent = ''; }
     root.querySelector('[data-account-journal-root]')?.userJournalRefresh?.();
+    root.querySelector('[data-user-overview-bookings]')?.userOverviewRefresh?.();
   }).catch(() => {
     if (root.userRelationshipState === state && state.account === account) {
       const status = root.querySelector('[data-user-h-record-status]');
@@ -207,6 +226,14 @@ async function renderHome(root, state) {
   }
   state.account = account;
   root.userRelationshipState = state;
+  root.accountRecordEvents?.abort();
+  const events = new AbortController();
+  root.accountRecordEvents = events;
+  window.addEventListener('cova:user-record-created', () => {
+    if (root.isConnected && root.userRelationshipState === state && state.account) {
+      refreshVisibleRecords(root, state);
+    }
+  }, { signal: events.signal });
   if (state.accountTab === 'contacts' || state.accountTab === 'contact-detail') {
     await loadRelationships(state).catch(() => { state.relationshipsError = true; });
   }
@@ -475,6 +502,9 @@ function renderLegal(root, state) {
 
 export async function renderUser(root, initial = {}) {
   const state = createState(initial);
+  root.accountRecordEvents?.abort();
+  root.accountOverviewDispose?.();
+  root.accountOverviewDispose = null;
   root.userRelationshipState = state;
   if (!getAccountToken()) {
     renderEntry(root, state);

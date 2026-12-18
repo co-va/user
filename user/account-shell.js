@@ -37,6 +37,7 @@ import {
   v2ListEntry,
   modal,
   openNotice,
+  openRecordCreationOwner,
   page,
   shortDateTime,
   v2Section,
@@ -60,7 +61,11 @@ import {
   workplaceCardAppearance,
   workplaceCardFields,
 } from '../core/profile/card-presentation.js';
-import { renderJournal } from './journal.js';
+import { renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
+import { accountEventActions } from '../core/event/account-owner.js';
+import { accountNoteActions } from '../core/note/account-owner.js';
+import { createUserEventFlow } from './event-create.js';
+import { createUserNoteFlow } from './note-create.js';
 import { renderAccountCalendarIntegrations } from './calendar-integrations.js';
 
 function accountName(state) {
@@ -100,9 +105,9 @@ function accountControl(icon, label, data, { caption = false, menu = false } = {
   return `<button type="button" class="user-h-control" ${data} aria-label="${label}"${menu ? ' aria-expanded="false"' : ''}>${accountIcon(icon)}${caption ? `<span>${label}</span>` : ''}</button>`;
 }
 
-function accountMenu(icon, label, items, { compact = false } = {}) {
+function accountMenu(icon, label, items, { compact = false, appearance = 'plain' } = {}) {
   const trigger = compact ? compactControl({
-    icon, aria: label, data: 'data-user-h-menu-toggle aria-expanded="false"',
+    icon, appearance, symbol: icon === 'more' ? '⋯' : '', aria: label, data: 'data-user-h-menu-toggle aria-expanded="false"',
   }) : accountControl(icon, label, 'data-user-h-menu-toggle', { caption: icon === 'settings', menu: true });
   return `<div class="user-h-menu" data-user-h-menu>${trigger}<div class="user-h-dropdown" data-user-h-dropdown hidden>${items}</div></div>`;
 }
@@ -220,11 +225,76 @@ function accountProfileControl() {
   return accountControl('profile', 'Профиль', 'data-user-h-tab="profile" data-user-h-d');
 }
 
+export function overviewBookings(records, now = Date.now()) {
+  return (Array.isArray(records) ? records : []).map((record) => {
+    const date = String(record?.date || '').slice(0, 10);
+    const from = String(record?.from || '').slice(0, 5);
+    const to = String(record?.to || '').slice(0, 5);
+    const starts = Date.parse(`${date}T${from}:00`);
+    let ends = Date.parse(`${date}T${to}:00`);
+    if (Number.isFinite(starts) && ends < starts) {
+      const overnight = new Date(ends);
+      overnight.setDate(overnight.getDate() + 1);
+      ends = overnight.getTime();
+    }
+    return { record, starts, ends };
+  }).filter(({ record, starts, ends }) => {
+    const status = String(record?.status || '').toLowerCase();
+    return Number.isFinite(starts) && ends > now && !record.deleted && !record.completed
+      && record.attendance !== 'no-show' && !['cancelled', 'canceled', 'deleted', 'completed', 'no-show'].includes(status);
+  }).sort((a, b) => a.starts - b.starts);
+}
+
 function renderAccountMenu(root, state, handlers) {
+  const records = () => state.accountRecords;
+  const create = (kind) => {
+    const owner = openRecordCreationOwner();
+    if (!owner) return;
+    const today = new Date();
+    const date = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
+    if (kind === 'event') {
+      owner.setShellHeader?.('<div class="record-creation-step-title">Событие</div>');
+      createUserEventFlow({ owner, date, eventActions: accountEventActions });
+    } else {
+      owner.setShellHeader?.('<div class="record-creation-step-title">Заметка</div>');
+      createUserNoteFlow({ owner, date, noteActions: accountNoteActions, targetSource: targetSourceFor(records) });
+    }
+  };
   renderHShell(root, state, handlers, {
     home: true,
     tools: accountProfileControl(),
+    body: `<div class="user-overview-actions">${accountMenu('more', 'Действия обзора', [
+      accountOption('overview-book', 'Записаться'),
+      accountOption('overview-event', 'Создать событие'),
+      accountOption('overview-note', 'Создать заметку'),
+    ].join(''), { compact: true, appearance: 'dark' })}</div>
+    <p data-user-h-record-status role="status" hidden></p>
+    <div data-user-overview-bookings></div>`,
+    menuActions: {
+      'overview-book': () => window.dispatchEvent(new CustomEvent('cova:user-record-open-contacts')),
+      'overview-event': () => create('event'),
+      'overview-note': () => create('note'),
+    },
   });
+  const host = root.querySelector('[data-user-overview-bookings]');
+  let expiry = null;
+  const renderBookings = () => {
+    clearTimeout(expiry);
+    if (!host.isConnected) return;
+    const now = Date.now();
+    const bookings = overviewBookings(records(), now);
+    host.innerHTML = bookings.length ? miniCardStack(bookings.map(({ record }) =>
+      userRecordMiniCard(record, { showActions: false })
+    )) : '';
+    if (bookings.length) {
+      const nextEnd = Math.min(...bookings.map(({ ends }) => ends));
+      expiry = setTimeout(renderBookings, Math.min(2147483647, nextEnd - now + 1));
+    }
+  };
+  host.userOverviewRefresh = renderBookings;
+  root.accountOverviewDispose = () => clearTimeout(expiry);
+  renderBookings();
+  handlers.onRecords?.();
 }
 
 function relationshipProfile(relationship = {}) {
@@ -1747,6 +1817,8 @@ export async function renderGlobalAccount(root, state, callbacks = {}) {
   state.globalAccount = true;
   state.accountTab ||= 'home';
   disposeGlobalAccountJournal(root);
+  root.accountOverviewDispose?.();
+  root.accountOverviewDispose = null;
 
   const handlers = {
     render: () => renderGlobalAccount(root, state, callbacks),

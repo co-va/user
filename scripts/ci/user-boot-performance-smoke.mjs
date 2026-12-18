@@ -5,7 +5,7 @@ import { resolve, extname, sep } from 'node:path';
 import { chromium } from 'playwright';
 
 // Real User module graph, but an intentionally blocked /account/records reply.
-// The H menu must render before personal history is requested; navigation must not remount
+// Overview starts loading bookings without blocking the H menu; navigation must not remount
 // the whole shell after the response. No live customer data is involved.
 const baseDir = process.cwd();
 const index = await readFile(resolve(baseDir, 'index.html'), 'utf8');
@@ -128,7 +128,25 @@ try {
   assert.equal(await overview.count(), 1, 'Overview belongs in bottom navigation when Journal is off');
   assert.equal(await h.locator('.user-h-header').getByRole('button', { name: 'Обзор' }).count(), 0, 'No Overview control above the body');
   assert.equal(await overview.locator('svg rect').count(), 4, 'Overview icon has four squares');
-  assert.equal(recordsRequested, 0, 'H menu must not fetch private records before the user opens a relevant destination');
+  assert.equal(await h.locator('[data-user-overview-bookings]').count(), 1, 'Overview shows bookings without waiting for its API');
+  const overviewActions = h.getByRole('button', { name: 'Действия обзора' });
+  assert.equal(await overviewActions.count(), 1);
+  assert.equal(await h.locator('header').getByRole('button', { name: 'Действия обзора' }).count(), 0);
+  await overviewActions.click();
+  for (const action of ['Записаться', 'Создать событие', 'Создать заметку']) {
+    assert.equal(await h.getByRole('button', { name: action, exact: true }).isVisible(), true);
+  }
+  await overviewActions.click();
+  const overviewIds = await page.evaluate(async () => {
+    const { overviewBookings } = await import('/user/account-shell.js');
+    const now = new Date('2026-12-19T15:00:00').getTime();
+    const make = (id, from, to, extra = {}) => ({ id, date: '2026-12-19', from, to, ...extra });
+    return overviewBookings([
+      make('upcoming', '16:00', '17:00'), make('ongoing', '14:00', '16:00'),
+      make('ended', '14:00', '15:00'), make('cancelled', '17:00', '18:00', { status: 'cancelled' }),
+    ], now).map(({ record }) => record.id);
+  });
+  assert.deepEqual(overviewIds, ['ongoing', 'upcoming']);
   for (const width of [320, 390, 1280]) {
     const height = width === 1280 ? 900 : 844;
     await page.setViewportSize({ width, height });

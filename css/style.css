@@ -152,6 +152,7 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   box-shadow: 0 8px 26px rgba(0,0,0,.24);
 }
 .user-h-dropdown[hidden] { display: none; }
+.user-overview-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 .user-h-navigation .user-h-dropdown {
   inset-inline: auto 0;
   inset-block: auto calc(100% + 6px);

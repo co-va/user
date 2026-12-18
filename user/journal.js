@@ -156,7 +156,7 @@ function userHistoryRecordStatus(record) {
   return recordPaymentLabel(record, paymentFor(record));
 }
 
-function userRecordMiniCard(record, { history = false } = {}) {
+export function userRecordMiniCard(record, { history = false, showActions = true } = {}) {
   const deleted = record?.deleted === true;
   const cancelled = String(record?.status || '').toLowerCase() === 'cancelled';
   const canRepeat = Boolean(recordId(record) && String(record?.tenantId || ''));
@@ -190,7 +190,7 @@ function userRecordMiniCard(record, { history = false } = {}) {
     selectionAction: history && deleted && canRepeat ? { value: 'r' + recordKey(record), label: 'Выбрать удалённую запись' } : null,
     data: history ? 'data-user-history-record-open' : '',
     aria: history ? (deleted ? 'Открыть удалённую запись' : 'Открыть чек записи') : '',
-    compactAction: canRepeat ? (history ? {
+    compactAction: showActions && canRepeat ? (history ? {
       label: '⋯',
       data: 'data-user-history-menu="record" aria-expanded="false"',
       aria: 'Действия записи',
@@ -267,7 +267,7 @@ function withOverlaps(values = []) {
   return usages;
 }
 
-function targetSourceFor(records) {
+export function targetSourceFor(records) {
   const allRecords = readRecords(records);
   return {
     readRecord: (id) => {
