@@ -89,6 +89,9 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   font: inherit;
   cursor: pointer;
 }
+.user-h-shell { --user-h-icon-ink: #e0d6d6; }
+:is(.user-h-header, .user-h-navigation, .user-h-photo) .user-h-control > svg,
+.user-h-avatar > svg { color: var(--user-h-icon-ink); }
 .user-h-control:hover, .user-h-control[aria-expanded="true"], .user-h-avatar:hover {
   background: rgba(255,255,255,.14);
 }
