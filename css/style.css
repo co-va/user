@@ -164,8 +164,8 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 [data-user-overview-bookings] .mini-card--record-person .mini-card__record-moment { font-size: 16px; line-height: 18px; font-weight: 800; color: #111; }
 [data-history-receipt] .overview-receipt__place .overview-receipt__place-name { white-space: nowrap; }
 .overview-receipt__place-address { text-align: right; }
-.v2-layer--top.user-booking-receipt-s,
-.v2-layer-portal:has(.user-booking-receipt-s) { border-radius: 0; }
+.v2-layer.v2-layer--top,
+.v2-layer-portal:has(.v2-layer--top) { border-radius: 0; }
 .user-h-navigation .user-h-dropdown {
   inset-inline: auto 0;
   inset-block: auto calc(100% + 6px);
