@@ -8,3 +8,5 @@ Independent User application frontend.
 Backend/API remains in `co-va/core` and is consumed over HTTPS.
 
 Source extraction baseline: `co-va/core` staging.
+
+[Текущий интерфейс User в staging](PROJECT_STATE.md#18122026--текущий-интерфейс-user-в-staging): экраны, нижняя навигация и просмотр записи. Общие правила компонентов не задают одинаковую компоновку User и Professional.
