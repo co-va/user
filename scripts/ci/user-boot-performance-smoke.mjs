@@ -22,7 +22,8 @@ const server = createServer(async (req, res) => {
     res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"><main id="user-content"></main></div></body></html>');
     return;
   }
-  if (path === '/account/me') return send(res, { id: 'perf-account', name: 'Тест', surname: 'Скорость' });
+  if (path === '/account/me') return send(res, { id: 'perf-account', name: 'Тест', surname: 'Скорость', email: 'fixture@example.com' });
+  if (path === '/account/email-verification/status') return send(res, { verified: true, email: 'fixture@example.com' });
   if (path === '/account/platform-state') return send(res, { accepted: true, document: {} });
   if (path === '/account/records') {
     recordsRequested++;
@@ -72,7 +73,8 @@ try {
   await h.getByRole('button', { name: 'Действия профиля' }).click();
   for (const text of ['Изменить пароль', 'Выйти', 'Удалить профиль']) assert.equal(await h.getByRole('button', { name: text, exact: true }).count(), 1);
   await h.getByRole('button', { name: 'Фото', exact: true }).click();
-  assert.equal(await h.getByRole('button', { name: 'Загрузить фото' }).count(), 1);
+  await h.getByRole('button', { name: 'Загрузить фото', exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await h.getByRole('button', { name: 'Изменить пароль', exact: true }).count(), 0, 'Only one dropdown may be open');
   await h.getByRole('button', { name: 'Назад в меню' }).click();
   await h.locator('[data-user-h-tab="contacts"]').click();
   assert.equal(await h.getByRole('heading', { name: 'Контакты' }).count(), 1);

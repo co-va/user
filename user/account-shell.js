@@ -122,34 +122,36 @@ function setJournalEnabled(state, enabled) {
 }
 
 function bindAccountMenus(root, actions) {
-  root.querySelectorAll('[data-user-h-menu]').forEach((menu) => {
-    const trigger = menu.querySelector('[data-user-h-menu-toggle]');
-    const panel = menu.querySelector('[data-user-h-dropdown]');
-    const close = () => { panel.hidden = true; trigger.setAttribute('aria-expanded', 'false'); };
-    trigger.addEventListener('click', () => {
-      const open = panel.hidden;
-      root.querySelectorAll('[data-user-h-menu-toggle][aria-expanded="true"]').forEach((other) => {
-        if (other !== trigger) other.click();
-      });
-      panel.hidden = !open;
-      trigger.setAttribute('aria-expanded', String(open));
+  const shell = root.querySelector('[data-user-h-shell]');
+  const menus = Array.from(shell.querySelectorAll('[data-user-h-menu]'), (owner) => ({
+    owner,
+    trigger: owner.querySelector('[data-user-h-menu-toggle]'),
+    panel: owner.querySelector('[data-user-h-dropdown]'),
+  }));
+  function show(menu, opened) {
+    menu.panel.hidden = !opened;
+    menu.trigger.setAttribute('aria-expanded', String(opened));
+  }
+  shell.addEventListener('click', (event) => {
+    const current = menus.find((menu) => menu.owner.contains(event.target));
+    const option = event.target.closest('[data-user-h-option]');
+    const toggle = event.target.closest('[data-user-h-menu-toggle]');
+    const shouldOpen = Boolean(current && toggle === current.trigger && current.panel.hidden);
+    menus.forEach((menu) => {
+      if (menu !== current || toggle || option) show(menu, menu === current && shouldOpen);
     });
-    menu.addEventListener('focusout', (event) => {
-      if (event.relatedTarget && !menu.contains(event.relatedTarget)) close();
+    if (current && option && current.panel.contains(option)) void actions[option.dataset.userHOption]?.();
+  });
+  menus.forEach((menu) => {
+    menu.owner.addEventListener('focusout', (event) => {
+      if (event.relatedTarget && !menu.owner.contains(event.relatedTarget)) show(menu, false);
     });
-    menu.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !panel.hidden) {
+    menu.owner.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !menu.panel.hidden) {
         event.stopPropagation();
-        close();
-        trigger.focus();
+        show(menu, false);
+        menu.trigger.focus();
       }
-    });
-    panel.querySelectorAll('[data-user-h-option]').forEach((option) => option.addEventListener('click', () => {
-      close();
-      void actions[option.dataset.userHOption]?.();
-    }));
-    root.querySelector('[data-user-h-shell]').addEventListener('click', (event) => {
-      if (!menu.contains(event.target)) close();
     });
   });
 }
