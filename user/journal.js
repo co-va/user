@@ -635,7 +635,34 @@ function bindListItems(root, records, events, deletedNotices, rerender) {
   }));
 }
 
-function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory }) {
+function searchHistoryText(value) {
+  return String(value || '').toLocaleLowerCase('ru').replaceAll('ё', 'е');
+}
+
+function historyItems(items, query) {
+  const words = searchHistoryText(query.text).trim().split(/\s+/).filter(Boolean);
+  return items.filter((item) => {
+    const value = item.value;
+    const event = item.type === 'event';
+    const deleted = item.type === 'deleted-notice' || value.deleted === true;
+    if (query.filter === 'events' && !event) return false;
+    if (query.filter === 'records' && event) return false;
+    if (query.filter === 'deleted' && !deleted) return false;
+    if (!words.length) return true;
+    const name = event ? value.title : (Array.isArray(value.procedures) ? value.procedures.map((item) => item?.name || '').join(' ') : '');
+    const label = event ? 'Событие' : deleted ? 'Запись Удалена' : 'Запись';
+    const text = searchHistoryText([label, name, value.date, shortDate(value.date, ''), value.from].join(' '));
+    return words.every((word) => text.includes(word));
+  }).sort((a, b) => {
+    const left = listItemAppointmentTime(a, 'from');
+    const right = listItemAppointmentTime(b, 'from');
+    if (!Number.isFinite(left)) return Number.isFinite(right) ? 1 : 0;
+    if (!Number.isFinite(right)) return -1;
+    return query.sort === 'oldest' ? left - right : right - left;
+  });
+}
+
+function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery }) {
   let disposed = false;
   // Keep the same deleted rows while switching List modes; never flash them away.
   let deletedNotices = deletedHistory.items;
@@ -657,7 +684,16 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
     ];
 
     if (!items.length) {
-      root.innerHTML = emptyState('Список', 'Записей и событий пока нет.');
+      root.innerHTML = emptyState(historyQuery ? 'История пуста' : 'Список', 'Записей и событий пока нет.');
+      return;
+    }
+
+    if (historyQuery) {
+      const ordered = historyItems(items, historyQuery);
+      root.innerHTML = ordered.length
+        ? v2ListEntries(ordered.map((item) => listItemEntry(item)))
+        : emptyState('Ничего не найдено', 'Измените запрос или фильтр.');
+      bindListItems(root, recordRows, eventRows, deletedRows, draw);
       return;
     }
 
@@ -776,7 +812,9 @@ export function renderJournal(root, options = {}) {
       : view);
     const primary = options.historyOnly ? '' : viewNavigation({ views, activeView });
     let rows;
-    if (options.navigationRoot) {
+    if (options.historyOnly) {
+      rows = [];
+    } else if (options.navigationRoot) {
       options.navigationRoot.innerHTML = `<div>${primary}</div><div>${secondary}</div>`;
       rows = Array.from(options.navigationRoot.children);
     } else {
@@ -815,7 +853,7 @@ export function renderJournal(root, options = {}) {
         },
       });
     } else {
-      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory });
+      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery });
       if (secondaryRoot) initViewNavigation(secondaryRoot, {
         views: LIST_MODES,
         activeView: listMode,

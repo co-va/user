@@ -56,6 +56,9 @@ const server = createServer(async (req, res) => {
     return send(res, consentState());
   }
   if (path === '/account/journal-hidden-records') return send(res, { items: [] });
+  if (path === '/account/events') return send(res, [
+    { id: 'perf-event', date: '2026-10-27', from: '09:30', to: '10:00', title: 'Консультация', color: '#FFFF00' },
+  ]);
   if (path === '/account/deleted-record-history') return send(res, { items: [] });
   if (path === '/account/service-unseen') return send(res, { items: [] });
   if (path.startsWith('/account/')) return send(res, []);
@@ -342,6 +345,32 @@ try {
   assert.equal(await toggle.isVisible(), true, 'Settings opens directly from History');
   await bottomMenu.getByRole('button', { name: 'Настройки' }).click();
   assert.equal(await h.locator('[data-view="day"], [data-view="month"]').count(), 0, 'History must not look like the appointment calendar');
+  assert.equal(await h.getByRole('button', { name: 'Поток' }).count(), 0, 'History has no Flow switch');
+  assert.equal(await h.getByRole('button', { name: 'По времени' }).count(), 0, 'History has no Time switch');
+  assert.equal(await h.locator('.user-h-journal').count(), 0, 'History does not sit inside the white Journal panel');
+  const historyList = h.locator('.user-h-history');
+  assert.equal(await historyList.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');
+  const cards = historyList.locator('.journal-list-item');
+  await cards.nth(1).waitFor();
+  assert.equal(await cards.first().locator('.journal-record-label').textContent(), 'Запись', 'Newest entry first');
+  const historySearch = h.getByRole('searchbox', { name: 'Поиск в истории' });
+  assert.equal(await historySearch.evaluate((node) => node.offsetHeight), 36, 'History uses the standard search');
+  await historySearch.fill('консультация 27.10.26');
+  assert.equal(await cards.count(), 1);
+  assert.equal(await cards.first().locator('.journal-record-label').textContent(), 'Событие');
+  await historySearch.fill('несуществующее');
+  await h.getByText('Ничего не найдено').waitFor();
+  await historySearch.fill('');
+  await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
+  await h.getByRole('checkbox', { name: 'События', exact: true }).click();
+  assert.equal(await historyList.locator('.journal-list-record').count(), 0, 'Event filter hides records');
+  assert.equal(await historyList.locator('.journal-list-event').count(), 1);
+  await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
+  await h.getByRole('checkbox', { name: 'Всё', exact: true }).click();
+  await h.getByRole('button', { name: 'Сортировка', exact: true }).click();
+  await h.getByRole('checkbox', { name: 'Сначала старые', exact: true }).click();
+  assert.equal(await cards.first().locator('.journal-record-label').textContent(), 'Событие', 'Oldest entry first when selected');
+  assert.equal(await h.getByRole('button', { name: 'Настройки' }).count(), 1, 'Bottom navigation stays available');
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
   await page.close();

@@ -604,13 +604,66 @@ function disposeGlobalAccountJournal(root) {
   root.accountJournalDispose = null;
 }
 
+const HISTORY_FILTERS = [
+  ['all', 'Всё'], ['records', 'Записи'], ['events', 'События'], ['deleted', 'Удалённые записи'],
+];
+const HISTORY_SORT = [
+  ['newest', 'Сначала новые'], ['oldest', 'Сначала старые'],
+];
+
+function accountListQuery({ section, placeholder, status = '' }) {
+  return `<form class="user-account-query user-${section}-search" data-user-${section}-search role="search">
+    <div class="ui-header-query">
+      <div class="ui-search-field">${field({ name: section === 'contact' ? 'accountContactSearch' : 'accountHistorySearch', type: 'search', placeholder, aria: 'Поиск ' + (section === 'contact' ? 'по имени, телефону или email' : 'в истории'), autocomplete: 'off', data: `data-account-${section}-search` })}</div>
+      <div data-user-${section}-filter>${accountMenu('filter', 'Фильтр', '', { compact: true })}</div>
+      <div data-user-${section}-sort>${accountMenu('sort', 'Сортировка', '', { compact: true })}</div>
+    </div>${status}
+  </form>`;
+}
+
+function bindHistoryQuery(root, menuActions, query, refresh) {
+  const toolbar = root.querySelector('[data-user-history-search]');
+  const drawOptions = (key, values) => {
+    const owner = toolbar.querySelector(`[data-user-history-${key}]`);
+    owner.querySelector('[data-user-h-dropdown]').innerHTML = values.map(([value, label]) => {
+      const action = `history-${key}-${value}`;
+      menuActions[action] = () => {
+        if (query[key] === value) return;
+        query[key] = value;
+        drawOptions(key, values);
+        owner.querySelector('[data-user-h-menu-toggle]').focus({ preventScroll: true });
+        refresh();
+      };
+      return accountOption(action, label, { checked: query[key] === value });
+    }).join('');
+    owner.querySelector('[data-user-h-menu-toggle]').classList.toggle('is-active', query[key] !== values[0][0]);
+  };
+  drawOptions('filter', HISTORY_FILTERS);
+  drawOptions('sort', HISTORY_SORT);
+  const input = toolbar.querySelector('[data-account-history-search]');
+  input.addEventListener('input', () => {
+    query.text = input.value;
+    refresh();
+  });
+  toolbar.addEventListener('submit', (event) => {
+    event.preventDefault();
+    input.blur();
+  });
+}
+
 function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
+  const historyQuery = history ? { text: '', filter: 'all', sort: 'newest' } : null;
+  const menuActions = {};
   renderHShell(root, state, handlers, {
     title: history ? 'История' : 'Личный журнал',
+    menuActions,
     home: !history,
     tools: history ? '' : accountProfileControl(),
-    body: `${history ? '' : '<p class="user-h-journal-note">Это твой календарь, не расписание специалиста.</p>'}
-      <section class="user-h-journal"><div data-user-h-journal-nav></div><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>`,
+    body: history
+      ? `${accountListQuery({ section: 'history', placeholder: 'Поиск по истории' })}
+        <section class="user-h-history"><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>`
+      : `<p class="user-h-journal-note">Это твой календарь, не расписание специалиста.</p>
+        <section class="user-h-journal"><div data-user-h-journal-nav></div><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>`,
   });
   const journalRoot = root.querySelector('[data-account-journal-root]');
   const workplaceNames = new Map((Array.isArray(state.relationships) ? state.relationships : [])
@@ -623,6 +676,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
   root.accountJournalDispose = renderJournal(journalRoot, {
     context: 'account',
     historyOnly: history,
+    historyQuery,
     navigationRoot: root.querySelector('[data-user-h-journal-nav]'),
     initialView: history ? 'list' : undefined,
     initialDate: state.accountJournalDate instanceof Date ? state.accountJournalDate : undefined,
@@ -633,6 +687,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
       ])) || '',
     })),
   }) || null;
+  if (historyQuery) bindHistoryQuery(root, menuActions, historyQuery, () => journalRoot.userJournalRefresh?.());
 }
 
 
@@ -794,17 +849,14 @@ async function renderGlobalContacts(root, state, handlers) {
   renderHShell(root, state, handlers, {
     title: 'Контакты',
     menuActions,
-    body: `<form class="user-contact-search" data-user-contact-search role="search">
-      <div class="ui-header-query">
-        <div class="ui-search-field">${field({ name: 'accountContactSearch', type: 'search', placeholder: 'Имя, телефон или email', aria: 'Поиск по имени, телефону или email', autocomplete: 'off', data: 'data-account-contact-search' })}</div>
-        <div data-user-contact-filter>${accountMenu('filter', 'Фильтр', '', { compact: true })}</div>
-        <div data-user-contact-sort>${accountMenu('sort', 'Сортировка', '', { compact: true })}</div>
-      </div>
-      <div class="user-contact-search__status" data-user-contact-search-status role="status" aria-live="polite" hidden></div>
-    </form><div data-account-contact-list></div>`,
+    body: `${accountListQuery({
+      section: 'contact',
+      placeholder: 'Имя, телефон или email',
+      status: '<div class="user-contact-search__status" data-user-contact-search-status role="status" aria-live="polite" hidden></div>',
+    })}<div data-account-contact-list></div>`,
   });
   const form = root.querySelector('[data-user-contact-search]');
-  const search = form.querySelector('[name="accountContactSearch"]');
+  const search = form.querySelector('[data-account-contact-search]');
   const status = root.querySelector('[data-user-contact-search-status]');
   const host = root.querySelector('[data-account-contact-list]');
   let timer = null;
