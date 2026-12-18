@@ -44,13 +44,13 @@ const server = createServer(async (req, res) => {
     await pendingHistory;
     return send(res, [{ tenantId: 'perf-tenant', id: 'perf-record', date: '2026-11-11', from: '11:00', to: '12:00',
       procedures: [{ name: 'Тест' }], payment: { state: 'due' } },
-      { tenantId: 'perf-tenant', id: 'perf-paid', date: '2026-11-10', from: '10:00', to: '11:00', payment: { state: 'paid' } },
+      { tenantId: 'perf-tenant', id: 'perf-paid', date: '2026-11-10', from: '10:00', to: '11:00', createdBy: { role: 'professional' }, payment: { state: 'paid' } },
       { tenantId: 'perf-tenant', id: 'perf-debt', date: '2026-11-09', from: '10:00', to: '11:00', payment: { state: 'debt', due: 2000 } },
     ]);
   }
   if (path === '/account/contacts/perf-tenant/records/perf-record') return send(res, {
     id: 'perf-record', date: '2026-11-11', from: '11:00', to: '12:00', procedures: [{ name: 'Тест', price: 6000 }],
-    createdAt: '2026-11-03T17:00:00Z', completed: true, attendance: 'arrived',
+    createdAt: '2026-11-03T17:00:00Z', createdBy: { type: 'account', accountId: 'perf-account' }, completed: true, attendance: 'arrived',
     finance: { planTotal: 6000 }, payment: { state: 'partial', paid: 1000, due: 5000 },
   });
   if (path === '/account/contacts') return send(res, accepted
@@ -461,6 +461,8 @@ try {
   assert.match(await receipt.textContent(), /1\s*000/, 'Receipt shows the actual paid amount');
   assert.match(await receipt.textContent(), /5\s*000/, 'Receipt shows the actual balance');
   assert.equal(await receipt.getByText('Записался', { exact: true }).count(), 1);
+  assert.equal(await receipt.getByText('Кто записал', { exact: true }).count(), 1);
+  assert.equal(await receipt.getByText('Ты', { exact: true }).count(), 1, 'Only the actual creator account resolves to the current user');
   assert.doesNotMatch(await receipt.textContent(), /Работа (не )?закрыта/, 'Do not invent a separate work status');
   assert.equal(await receipt.getByText('Запись создана', { exact: true }).count(), 1);
   assert.match(await receipt.textContent(), /03\.11\.26.*11\.11\.26/s, 'Creation stays separate from the visit');
@@ -470,6 +472,12 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-history-receipt] h2')?.getBoundingClientRect().top >= 54);
   assert.equal(await receipt.evaluate((node) => getComputedStyle(node.closest('.modal--top')).backdropFilter), 'none');
   await page.evaluate(() => document.documentElement.style.removeProperty('--v2-s-safe-top'));
+  await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  await receipt.waitFor({ state: 'detached' });
+  await historyList.locator('[data-user-history-record]').filter({
+    has: page.locator('.mini-card__record-status[data-status="paid"]'),
+  }).locator('.mini-card__record-identity').click();
+  await receipt.getByText('Специалист', { exact: true }).waitFor();
   await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
   await receipt.waitFor({ state: 'detached' });
   await page.evaluate(() => {

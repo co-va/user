@@ -690,7 +690,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     context: 'account',
     historyOnly: history,
     historyQuery,
-    onOpenHistoryReceipt: history ? openHistoryReceiptS : null,
+    onOpenHistoryReceipt: history ? (record) => openHistoryReceiptS(record, state.account?.id) : null,
     historySelectionToolbar: history ? root.querySelector('[data-history-selection-toolbar]') : null,
     navigationRoot: root.querySelector('[data-user-h-journal-nav]'),
     initialView: history ? 'list' : undefined,
@@ -1287,14 +1287,34 @@ function receiptAmount(value) {
   return Number.isFinite(amount) && amount >= 0 ? amount : null;
 }
 
-function historyReceiptContent(record) {
+function historyReceiptCreator(record, created, accountId) {
+  const stored = record.createdBy || {};
+  const recorded = created?.actor || {};
+  const role = String(stored.role || stored.kind || stored.type || recorded.role || recorded.kind || recorded.type || '').toLowerCase();
+  const author = String(stored.accountId || recorded.accountId || '');
+  const source = String(record.source || created?.source || '').toLowerCase();
+  if (role === 'admin' || role === 'administrator') return 'Администратор';
+  if (role === 'professional' || role === 'profile') return 'Специалист';
+  if (accountId && author === String(accountId)) return 'Ты';
+  if (role === 'account' && author && accountId) return 'Другой аккаунт';
+  const historicalName = String(record.historicalCreatorName || '').trim();
+  if (historicalName && !/^(?:самозапись|онлайн[- ]запись|[-–—])$/iu.test(historicalName)) return historicalName;
+  if (source === 'journal' && !role) return 'Специалист';
+  if (source === 'online-booking') return 'Через онлайн-запись';
+  return 'Недоступно';
+}
+
+function historyReceiptContent(record, accountId) {
   const events = Array.isArray(record.history) ? record.history : [];
   const created = events.filter((event) => event?.type === 'created' && Number.isFinite(Date.parse(event?.at)))
     .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))[0];
   const createdAt = new Date(created?.at || record.createdAt || '');
-  const createdLabel = Number.isFinite(createdAt.getTime())
+  const historicalCreation = record.historicalCreatedDate
+    ? [formatDate(record.historicalCreatedDate), record.historicalCreatedTime].filter(Boolean).join(' ')
+    : '';
+  const createdLabel = historicalCreation || (Number.isFinite(createdAt.getTime())
     ? new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).format(createdAt)
-    : 'Не указано';
+    : 'Недоступно');
   const statuses = requestStatuses(record);
   const cancelled = ['cancelled', 'canceled'].includes(String(record.status || '').toLowerCase());
   const recordStatus = record.deleted ? 'Удалена' : cancelled ? ACTION_STATUS_LABELS.cancelled : ACTION_STATUS_LABELS[statuses.action];
@@ -1321,6 +1341,7 @@ function historyReceiptContent(record) {
     : paid > 0.009 ? 'Оплата проведена' : 'Нет данных об оплате';
   return `<section class="record-confirmation-notice">
     <h2 class="record-confirmation-notice__headline">Чек записи</h2>
+    ${row('Кто записал', historyReceiptCreator(record, created, accountId))}
     ${row('Запись создана', createdLabel)}
     ${row('Время визита', visit || 'Не указано')}
     ${recordStatus ? row('Статус записи', recordStatus) : ''}
@@ -1334,9 +1355,9 @@ function historyReceiptContent(record) {
   </section>`;
 }
 
-async function openHistoryReceiptS(record) {
+async function openHistoryReceiptS(record, accountId) {
   const layer = mountModal(document.body, modal(
-    `<div data-history-receipt>${historyReceiptContent(record)}</div>`,
+    `<div data-history-receipt>${historyReceiptContent(record, accountId)}</div>`,
     { variant: 's', surface: 'app', title: 'Чек записи' },
   ));
   const host = layer?.querySelector('[data-history-receipt]');
@@ -1344,8 +1365,8 @@ async function openHistoryReceiptS(record) {
   if (!host || record.deleted || !record.tenantId || !id) return layer;
   try {
     const detail = await getGlobalContactRecord(record.tenantId, id);
-    if (host.isConnected && detail && typeof detail === 'object') {
-      host.innerHTML = historyReceiptContent({ ...record, ...detail });
+    if (host.isConnected && detail && typeof detail === 'object' && !Array.isArray(detail)) {
+      host.innerHTML = historyReceiptContent({ ...record, ...detail }, accountId);
     }
   } catch {
     // The contact receipt endpoint exposes only completed bookings. The authorized
