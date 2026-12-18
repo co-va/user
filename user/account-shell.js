@@ -188,7 +188,7 @@ function renderAccountMenu(root, state, handlers) {
     footer: `<nav class="user-h-navigation" aria-label="Меню">
       ${accountControl('history', 'История', 'data-user-h-tab="history"', { caption: true })}
       ${accountControl('contacts', 'Контакты', 'data-user-h-tab="contacts"', { caption: true })}
-      ${journalEnabled(state) ? accountControl('calendar', 'Личный журнал', 'data-user-h-tab="journal"', { caption: true }) : ''}
+      ${journalEnabled(state) ? accountControl('calendar', 'Журнал', 'data-user-h-tab="journal"', { caption: true }) : ''}
       ${accountMenu('settings', 'Настройки', [
         accountOption('integrations', 'Интеграции'),
         accountOption('journal', 'Личный журнал', { checked: journalEnabled(state) }),
