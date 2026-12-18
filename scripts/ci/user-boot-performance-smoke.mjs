@@ -481,13 +481,12 @@ try {
     const name = row.querySelector('.history-receipt__service-name');
     const price = row.querySelector('.history-receipt__service-price');
     const style = getComputedStyle(name);
-    const range = document.createRange();
-    range.selectNodeContents(name);
-    return { noWrap: style.whiteSpace === 'nowrap', lines: range.getClientRects().length,
+    return { noWrap: style.whiteSpace === 'nowrap', height: name.clientHeight, lineHeight: Number.parseFloat(style.lineHeight),
       fits: name.scrollWidth <= name.clientWidth, fullWidth: Math.abs(name.clientWidth - row.clientWidth) <= 1,
       price: Boolean(price), ellipsis: style.textOverflow };
   }));
-  assert.ok(layout.every((entry) => entry.noWrap && entry.lines === 1), 'Services never wrap');
+  assert.ok(layout.every((entry) => entry.noWrap && Math.abs(entry.height - entry.lineHeight) <= 1),
+    'Every service occupies exactly one line: ' + JSON.stringify(layout));
   assert.ok(layout[0].fits && layout[0].fullWidth && !layout[0].price, 'A service with no price gets the full width');
   assert.ok(!layout[1].fits && layout[1].price && layout[1].ellipsis === 'ellipsis', 'Long titles truncate without moving the price');
   await page.setViewportSize(originalViewport);
