@@ -1474,7 +1474,10 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
   const due = receiptAmount(payment.due);
   const total = receiptAmount(record.finance?.planTotal);
   const paymentState = String(payment.state || '').toLowerCase();
-  const debt = due > 0.009 && (paymentState === 'debt' || statuses.payment === 'debt' || record.attendance === 'arrived');
+  // Merely arriving or passing the scheduled end does not turn the balance into debt.
+  const debt = due > 0.009 && record.completed === true && !record.deleted
+    && !cancelled && statuses.action !== 'cancelled'
+    && record.attendance !== 'no-show' && statuses.visit !== 'no-show';
   const arrival = overview ? String(record.from || '') : [record.from, record.to].filter(Boolean).join('–');
   const visit = [formatDate(record.date), arrival].filter(Boolean).join(' – ');
   const place = visitPlace(record, venue);
@@ -1492,9 +1495,9 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
         ${priceLabel ? `<strong class="history-receipt__service-price">${escapeHtml(priceLabel)}</strong>` : ''}
       </div>`;
     }).join('');
-  const paymentStatus = paymentState === 'paid' || (paid > 0.009 && due === 0) ? 'Оплачен'
-    : paymentState === 'debt' || debt ? 'Задолженность'
-    : ['unpaid', 'partial', 'due'].includes(paymentState) || due > 0.009 ? 'Не оплачен'
+  const paymentStatus = paymentState === 'paid' || (paid > 0.009 && due === 0) ? 'Оплачено'
+    : debt ? 'Задолженность'
+    : ['unpaid', 'partial', 'due', 'debt'].includes(paymentState) || due > 0.009 ? 'Не оплачено'
     : '—';
   return `<section class="record-confirmation-notice">
     <h2 class="record-confirmation-notice__headline">Чек записи</h2>
@@ -1507,9 +1510,9 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
     ${recordStatus ? row(record.deleted ? 'Статус записи' : 'Статус визита', recordStatus, record.deleted ? [removedBy, removedAt || '—'] : []) : ''}
     ${serviceRows ? `<div class="record-confirmation-notice__procedures">${serviceRows}</div>` : ''}
     ${total == null ? '' : row('Итого', money(total))}
-    ${row('Оплата', paymentStatus)}
-    ${paid == null ? '' : row('Внесено', money(paid))}
-    ${due == null ? '' : row(debt ? 'Задолженность' : 'Остаток к оплате', money(due))}
+    ${row('Статус оплаты', paymentStatus)}
+    ${paid > 0.009 ? row(record.completed === true ? 'Оплата' : 'Внесено', money(paid)) : ''}
+    ${due > 0.009 ? row(debt ? 'Задолженность' : 'К оплате', money(due)) : ''}
   </section>`;
 }
 
