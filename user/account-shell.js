@@ -107,7 +107,7 @@ function accountControl(icon, label, data, { caption = false, menu = false } = {
 
 function accountMenu(icon, label, items, { compact = false, appearance = 'plain' } = {}) {
   const trigger = compact ? compactControl({
-    icon, appearance, symbol: icon === 'more' ? '⋯' : '', aria: label, data: 'data-user-h-menu-toggle aria-expanded="false"',
+    icon, appearance, aria: label, data: 'data-user-h-menu-toggle aria-expanded="false"',
   }) : accountControl(icon, label, 'data-user-h-menu-toggle', { caption: icon === 'settings', menu: true });
   return `<div class="user-h-menu" data-user-h-menu>${trigger}<div class="user-h-dropdown" data-user-h-dropdown hidden>${items}</div></div>`;
 }
@@ -267,7 +267,7 @@ function renderAccountMenu(root, state, handlers) {
       accountOption('overview-book', 'Записаться'),
       accountOption('overview-event', 'Создать событие'),
       accountOption('overview-note', 'Создать заметку'),
-    ].join(''), { compact: true })}</div>
+    ].join(''))}</div>
     <p data-user-h-record-status role="status" hidden></p>
     <div data-user-overview-bookings></div>`,
     menuActions: {
