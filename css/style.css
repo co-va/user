@@ -21,7 +21,7 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   color: #fff;
   background: var(--surface-dark);
 }
-.user-h-header, .user-h-body {
+.user-h-header, .user-h-body, .user-h-navigation {
   box-sizing: border-box;
   width: min(100%, 54rem);
   margin-inline: auto;
@@ -35,7 +35,7 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-top: max(14px, env(safe-area-inset-top));
+  padding-top: calc(env(safe-area-inset-top, 0px) + 14px);
   padding-bottom: 12px;
 }
 .user-h-header h1 {
@@ -52,6 +52,10 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   min-width: 0;
 }
 .user-h-tools { flex-shrink: 0; }
+.user-h-shell .user-h-stage {
+  display: flex;
+  flex-direction: column;
+}
 .user-h-body {
   flex: 1;
   min-height: 0;
@@ -65,7 +69,9 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   grid-auto-columns: minmax(0, 1fr);
   align-items: start;
   gap: 5px;
-  padding-block: 4px 6px;
+  flex: none;
+  padding-top: 6px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
 }
 .user-h-control, .user-h-avatar {
   appearance: none;
@@ -117,7 +123,10 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
 .user-h-dropdown[hidden] { display: none; }
 .user-h-photo { display: flex; padding-bottom: 10px; }
 .user-h-photo .user-h-dropdown { inset-inline: 0 auto; }
-.user-h-navigation .user-h-dropdown { inset-inline: auto 0; }
+.user-h-navigation .user-h-dropdown {
+  inset-inline: auto 0;
+  inset-block: auto calc(100% + 6px);
+}
 .user-h-option {
   appearance: none;
   display: flex;
@@ -154,6 +163,13 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
 }
 .user-h-journal-note { margin: 0 0 10px; }
 .user-h-contact-actions { display: flex; justify-content: flex-end; color: #25272a; }
+/* Installed iPhone apps can keep the system overlay from their original
+   install. Leave a plain H strip above content even on that installation. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    .user-h-header { padding-top: calc(env(safe-area-inset-top, 0px) + 36px); }
+  }
+}
 @media (max-width: 375px) {
   .user-h-navigation { gap: 3px; }
   .user-h-navigation .user-h-control { padding-inline: 4px; }

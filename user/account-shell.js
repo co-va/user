@@ -156,7 +156,7 @@ function bindAccountMenus(root, actions) {
   });
 }
 
-function renderHShell(root, state, handlers, { title = '', body = '', tools = '', home = false } = {}) {
+function renderHShell(root, state, handlers, { title = '', body = '', footer = '', tools = '', home = false } = {}) {
   const photo = accountPhoto(state);
   const avatar = `<button type="button" class="user-h-avatar" data-user-h-tab="profile" aria-label="Профиль">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : accountIcon('profile')}</button>`;
   root.innerHTML = `<section class="v2-app user-h-shell" data-v2-app data-user-h-shell>
@@ -168,7 +168,10 @@ function renderHShell(root, state, handlers, { title = '', body = '', tools = ''
       ${tools ? `<div class="user-h-tools">${tools}</div>` : ''}
     </header>
     <div class="v2-y-host" data-v2-y-host hidden></div>
-    <main class="user-h-body v2-app__stage">${body}</main>
+    <div class="v2-app__stage user-h-stage">
+      <main class="user-h-body">${body}</main>
+      ${footer}
+    </div>
   </section>`;
   root.querySelectorAll('[data-user-h-tab]').forEach((control) => control.addEventListener('click', () => {
     state.accountTab = control.dataset.userHTab;
@@ -180,7 +183,7 @@ function renderHShell(root, state, handlers, { title = '', body = '', tools = ''
 function renderAccountMenu(root, state, handlers) {
   renderHShell(root, state, handlers, {
     home: true,
-    body: `<nav class="user-h-navigation" aria-label="Меню">
+    footer: `<nav class="user-h-navigation" aria-label="Меню">
       ${accountControl('history', 'История', 'data-user-h-tab="history"', { caption: true })}
       ${accountControl('contacts', 'Контакты', 'data-user-h-tab="contacts"', { caption: true })}
       ${accountControl('profile', 'Профиль', 'data-user-h-tab="profile"', { caption: true })}

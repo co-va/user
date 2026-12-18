@@ -9,6 +9,7 @@ import { chromium } from 'playwright';
 // the whole shell after the response. No live customer data is involved.
 const baseDir = process.cwd();
 const index = await readFile(resolve(baseDir, 'index.html'), 'utf8');
+assert.ok(!index.includes('apple-mobile-web-app-status-bar-style'), 'User must not request the translucent iPhone status bar');
 const styles = [...index.matchAll(/<link\s+rel="stylesheet"\s+href="[^"]+"[^>]*>/g)].map(([link]) => link).join('');
 let releaseHistory;
 let recordsRequested = 0;
@@ -70,6 +71,21 @@ try {
   assert.equal(await h.locator('[data-v2-z], [data-v2-card-deck]').count(), 0, 'H menu needs neither Z nor cards');
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 0, 'Personal Journal is opt-in');
   assert.equal(recordsRequested, 0, 'H menu must not fetch private records before the user opens a relevant destination');
+  for (const width of [320, 390, 1280]) {
+    const height = width === 1280 ? 900 : 844;
+    await page.setViewportSize({ width, height });
+    const nav = h.getByRole('navigation', { name: 'Меню' });
+    const menuButton = nav.getByRole('button', { name: 'Настройки' });
+    const navbar = await nav.boundingBox();
+    assert.ok(navbar.y > height * 0.8 && navbar.y + navbar.height <= height + 1,
+      'User navigation should stay at the bottom of the visible screen: ' + JSON.stringify({ width, navbar }));
+    await menuButton.click();
+    const dropdown = await nav.locator('[data-user-h-dropdown]').boundingBox();
+    assert.ok(dropdown && dropdown.y + dropdown.height < navbar.y + 7 && dropdown.x >= 0
+      && dropdown.x + dropdown.width <= width + 1, 'Bottom settings menu opens fully upward: ' + JSON.stringify(dropdown));
+    await menuButton.click();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await h.locator('.user-h-avatar').click();
   assert.equal(await h.getByRole('heading', { name: 'Профиль' }).count(), 1);
   await h.getByRole('button', { name: 'Действия профиля' }).click();
