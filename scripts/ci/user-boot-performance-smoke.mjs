@@ -49,9 +49,14 @@ const server = createServer(async (req, res) => {
     ]);
   }
   if (path === '/account/contacts/perf-tenant/records/perf-record') return send(res, {
-    id: 'perf-record', date: '2026-11-11', from: '11:00', to: '12:00', procedures: [{ name: 'Тест', price: 6000 }],
+    id: 'perf-record', date: '2026-11-11', from: '11:00', to: '12:00',
     createdAt: '2026-11-03T17:00:00Z', createdBy: { type: 'account', accountId: 'perf-account' }, completed: true, attendance: 'arrived',
     finance: { planTotal: 6000 }, payment: { state: 'partial', paid: 1000, due: 5000 },
+    procedures: [
+      { name: 'Стрижка-Мужская' },
+      { name: 'Длинное название услуги, которое не может поместиться целиком даже без переноса', price: 6000 },
+      { name: 'Укладка' },
+    ],
   });
   if (path === '/account/contacts') return send(res, accepted
     ? [localProfessional, secondProfessional, { ...directoryProfessional, connected: true }] : [localProfessional, secondProfessional]);
@@ -468,6 +473,24 @@ try {
   }
   assert.match(await receipt.textContent(), /1\s*000/, 'Receipt shows the actual paid amount');
   assert.match(await receipt.textContent(), /5\s*000/, 'Receipt shows the actual balance');
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: originalViewport.height });
+  const receiptServices = receipt.locator('.history-receipt__service');
+  assert.equal(await receiptServices.count(), 3, 'One row per service');
+  const layout = await receiptServices.evaluateAll((rows) => rows.map((row) => {
+    const name = row.querySelector('.history-receipt__service-name');
+    const price = row.querySelector('.history-receipt__service-price');
+    const style = getComputedStyle(name);
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    return { noWrap: style.whiteSpace === 'nowrap', lines: range.getClientRects().length,
+      fits: name.scrollWidth <= name.clientWidth, fullWidth: Math.abs(name.clientWidth - row.clientWidth) <= 1,
+      price: Boolean(price), ellipsis: style.textOverflow };
+  }));
+  assert.ok(layout.every((entry) => entry.noWrap && entry.lines === 1), 'Services never wrap');
+  assert.ok(layout[0].fits && layout[0].fullWidth && !layout[0].price, 'A service with no price gets the full width');
+  assert.ok(!layout[1].fits && layout[1].price && layout[1].ellipsis === 'ellipsis', 'Long titles truncate without moving the price');
+  await page.setViewportSize(originalViewport);
   assert.equal(await receipt.getByText('Записался', { exact: true }).count(), 1);
   assert.equal(await receipt.getByText('Кто записал', { exact: true }).count(), 0);
   assert.equal(await receipt.getByText('Ты', { exact: true }).count(), 0, 'Own booking displays the date without the client name');

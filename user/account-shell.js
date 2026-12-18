@@ -1349,7 +1349,12 @@ function historyReceiptContent(record, state) {
       const price = item?.cost ?? item?.price;
       const amount = receiptAmount(typeof price === 'object' && price !== null ? price.minimum ?? price.amount ?? price.from : price);
       const text = String(item?.priceText || item?.costText || item?.displayPrice || '').trim();
-      return title ? row(title, text || (amount == null ? '' : money(amount))) : '';
+      if (!title) return '';
+      const priceLabel = text || (amount == null ? '' : money(amount));
+      return `<div class="history-receipt__service">
+        <span class="history-receipt__service-name" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
+        ${priceLabel ? `<strong class="history-receipt__service-price">${escapeHtml(priceLabel)}</strong>` : ''}
+      </div>`;
     }).join('');
   const paymentStatus = paymentState === 'paid' ? 'Оплачено'
     : (paymentState === 'partial' || (paid > 0.009 && due > 0.009)) ? 'Частично оплачено'
