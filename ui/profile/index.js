@@ -9,6 +9,7 @@ import { collectRepeatedField, initRepeatedFields, repeatedField } from '../repe
 import { select } from '../selectors/index.js';
 import { settingsPanel } from '../settings/index.js';
 import { v2ListEntry, v2ListEntries } from '../lists/list-entry.js';
+import { v2BackIcon } from '../v2/z-affordance.js';
 import { escapeHtml } from '../utils/escape-html.js';
 
 function actionData(id = '') {
@@ -31,7 +32,7 @@ function profileEditorSection(title = '', content = '') {
   return `<section class="profile-editor__section"><h2 class="profile-editor__section-title">${escapeHtml(title)}</h2><div class="profile-editor__section-body">${content}</div></section>`;
 }
 
-export function openSharedPersonalDataEditor({ account = {}, onClose = null } = {}) {
+export function openSharedPersonalDataEditor({ account = {}, onClose = null, headerActions = '' } = {}) {
   const profile = profileData(account);
   const today = new Date();
   const currentYear = today.getFullYear();
@@ -111,9 +112,17 @@ export function openSharedPersonalDataEditor({ account = {}, onClose = null } = 
   const layer = mountModal(document.body, modal(content, {
     variant: 'q',
     className: 'modal--profile-editor',
+    headerActions,
   }));
   if (!layer) return null;
 
+  if (headerActions) {
+    const back = layer.querySelector('[data-v2-z-dismiss]');
+    if (back) {
+      back.setAttribute('aria-label', 'Назад');
+      back.innerHTML = v2BackIcon();
+    }
+  }
   initRepeatedFields(layer);
   initLinks(layer);
   initDatePickers(layer);

@@ -48,7 +48,7 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
 .user-h-identity, .user-h-tools {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
 }
 .user-h-tools { flex-shrink: 0; }
@@ -91,7 +91,7 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   cursor: pointer;
 }
 .user-h-shell { --user-h-icon-ink: #e0d6d6; }
-:is(.user-h-header, .user-h-navigation, .user-h-photo) .user-h-control > svg,
+:is(.user-h-header, .user-h-navigation) .user-h-control > svg,
 .user-h-avatar > svg { color: var(--user-h-icon-ink); }
 .user-h-control:hover, .user-h-control[aria-expanded="true"], .user-h-avatar:hover {
   background: rgba(255,255,255,.14);
@@ -124,8 +124,6 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
   box-shadow: 0 8px 26px rgba(0,0,0,.24);
 }
 .user-h-dropdown[hidden] { display: none; }
-.user-h-photo { display: flex; padding-bottom: 10px; }
-.user-h-photo .user-h-dropdown { inset-inline: 0 auto; }
 .user-h-navigation .user-h-dropdown {
   inset-inline: auto 0;
   inset-block: auto calc(100% + 6px);

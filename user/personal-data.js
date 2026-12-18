@@ -27,9 +27,10 @@ async function syncEmailStatus(layer) {
   }
 }
 
-export function openAccountPersonalDataZ(root, state, { onSaved, onDirtyChange, onClosed } = {}) {
+export function openAccountPersonalDataZ(root, state, { onSaved, onDirtyChange, onClosed, headerActions = '' } = {}) {
   const layer = openSharedPersonalDataEditor({
     account: state.account || {},
+    headerActions,
     onClose: () => {
       onDirtyChange?.(false);
       onClosed?.();

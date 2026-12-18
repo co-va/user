@@ -45,6 +45,7 @@ import {
   openSharedProfileSettingsMenu,
 } from '../ui/user-ui.js';
 import { selectPhotoFile } from '../ui/inputs/index.js';
+import { v2BackIcon } from '../ui/v2/z-affordance.js';
 import { documentTile, documentTiles, openDocumentViewer } from '../ui/documents/index.js';
 
 import { notificationSettings } from '../ui/settings/index.js';
@@ -85,11 +86,11 @@ const ACCOUNT_ICONS = {
   key: '<circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-3-3 3-3"/>',
   exit: '<path d="M11 4H4v16h7m-1-8h11m-4-4 4 4-4 4"/>',
   trash: '<path d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
-  back: '<path d="m10 5-7 7 7 7m-7-7h18"/>',
   search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',
 };
 
 function accountIcon(name) {
+  if (name === 'back') return v2BackIcon();
   return `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">${ACCOUNT_ICONS[name]}</svg>`;
 }
 
@@ -124,7 +125,7 @@ function setJournalEnabled(state, enabled) {
 }
 
 function bindAccountMenus(root, actions) {
-  const shell = root.querySelector('[data-user-h-shell]');
+  const shell = root.matches('[data-v2-layer]') ? root : root.querySelector('[data-user-h-shell]');
   const menus = Array.from(shell.querySelectorAll('[data-user-h-menu]'), (owner) => ({
     owner,
     trigger: owner.querySelector('[data-user-h-menu-toggle]'),
@@ -164,7 +165,7 @@ function renderHShell(root, state, handlers, { title = '', body = '', footer = '
   root.innerHTML = `<section class="v2-app user-h-shell" data-v2-app data-user-h-shell>
     <header class="user-h-header" data-v2-header>
       <div class="user-h-identity">
-        ${home ? avatar : accountControl('back', journalEnabled(state) ? 'Назад в журнал' : 'Назад в меню', 'data-user-h-tab="home"')}
+        ${home ? avatar : accountControl('back', journalEnabled(state) ? 'Назад в журнал' : 'Назад в обзор', 'data-user-h-tab="home"')}
         <h1>${escapeHtml(title || accountName(state))}</h1>
       </div>
       ${tools ? `<div class="user-h-tools">${tools}</div>` : ''}
@@ -349,15 +350,59 @@ async function saveAccountPhoto(state, value) {
   return account;
 }
 
-async function updateAccountPhoto(state, handlers, remove) {
-  try {
-    const file = remove ? '' : await selectPhotoFile();
-    if (!remove && !file) return;
-    await saveAccountPhoto(state, file);
-    await handlers.render?.();
-  } catch (error) {
-    openNotice({ title: 'Фото не сохранено', message: accountErrorMessage(error, 'Не удалось изменить фото'), action: 'Закрыть', variant: 'technical' });
-  }
+
+function accountPhotoOptions(state) {
+  return accountPhoto(state)
+    ? accountOption('photo-pick', 'Заменить фото') + accountOption('photo-delete', 'Удалить фото', { danger: true })
+    : accountOption('photo-pick', 'Загрузить фото');
+}
+
+function openProfileCardEditor(root, state, handlers) {
+  if (document.querySelector('[data-account-personal-form]')) return;
+  let changed = false;
+  let photoPending = false;
+  const editor = openAccountPersonalDataZ(root, state, {
+    headerActions: `<div class="profile-editor__toolbar">${accountMenu('photo', 'Фото', accountPhotoOptions(state))}</div>`,
+    onClosed: () => queueMicrotask(() => { if (changed) void handlers.render?.(); }),
+    onSaved: () => {
+      changed = false;
+      return handlers.render?.();
+    },
+  });
+  if (!editor) return;
+  const form = editor.querySelector('[data-account-personal-form]');
+  const save = editor.querySelector('[data-account-personal-save]');
+  const trigger = editor.querySelector('[data-user-h-menu-toggle]');
+  const panel = editor.querySelector('[data-user-h-dropdown]');
+  form?.addEventListener('submit', (event) => {
+    if (!photoPending) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  const updatePhoto = async (remove) => {
+    if (photoPending || save?.disabled) return;
+    photoPending = true;
+    if (save) save.disabled = true;
+    if (trigger) trigger.disabled = true;
+    try {
+      const file = remove ? '' : await selectPhotoFile();
+      if (!editor.isConnected || (!remove && !file)) return;
+      await saveAccountPhoto(state, file);
+      changed = true;
+      if (panel?.isConnected) panel.innerHTML = accountPhotoOptions(state);
+      else void handlers.render?.();
+    } catch (error) {
+      openNotice({ title: 'Фото не сохранено', message: accountErrorMessage(error, 'Не удалось изменить фото'), action: 'Закрыть', variant: 'technical' });
+    } finally {
+      photoPending = false;
+      if (save) save.disabled = false;
+      if (trigger) trigger.disabled = false;
+    }
+  };
+  bindAccountMenus(editor, {
+    'photo-pick': () => updatePhoto(false),
+    'photo-delete': () => updatePhoto(true),
+  });
 }
 
 async function loadGlobalNotificationState() {
@@ -516,7 +561,6 @@ function confirmDeleteAccount(state, handlers) {
 }
 
 function renderGlobalProfile(root, state, handlers, { settings = false } = {}) {
-  const hasPhoto = Boolean(accountPhoto(state));
   renderHShell(root, state, handlers, {
     title: 'Профиль',
     tools: [
@@ -527,22 +571,15 @@ function renderGlobalProfile(root, state, handlers, { settings = false } = {}) {
         accountOption('delete', 'Удалить профиль', { icon: 'trash', danger: true }),
       ].join('')),
     ].join(''),
-    body: `<div class="user-h-photo">${accountMenu('photo', 'Фото', hasPhoto
-      ? accountOption('photo-pick', 'Заменить фото') + accountOption('photo-delete', 'Удалить фото', { danger: true })
-      : accountOption('photo-pick', 'Загрузить фото'))}</div>${entityCardStack([profileSummary(state)])}`,
+    body: entityCardStack([profileSummary(state)]),
   });
   bindAccountMenus(root, {
     password: () => openAccountPasswordSettings(state),
     logout: () => handlers.onLogout?.(),
     delete: () => confirmDeleteAccount(state, handlers),
-    'photo-pick': () => updateAccountPhoto(state, handlers, false),
-    'photo-delete': () => updateAccountPhoto(state, handlers, true),
   });
   root.querySelector('[data-user-h-notifications]')?.addEventListener('click', () => void openGlobalAccountControls(document.body, state));
-  root.querySelector('[data-account-profile-card]')?.addEventListener('click', () => {
-    if (document.querySelector('[data-account-personal-form]')) return;
-    openAccountPersonalDataZ(root, state, { onSaved: () => handlers.render?.() });
-  });
+  root.querySelector('[data-account-profile-card]')?.addEventListener('click', () => openProfileCardEditor(root, state, handlers));
   if (settings) root.querySelector('.user-h-tools [data-user-h-menu-toggle]')?.click();
 }
 

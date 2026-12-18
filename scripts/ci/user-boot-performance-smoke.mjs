@@ -96,7 +96,7 @@ try {
   assert.ok(profileBox && profileBox.x > 300 && profileBox.y < 160, 'Profile button belongs at top right in D');
   await profileD.click();
   await h.getByRole('heading', { name: 'Профиль' }).waitFor();
-  await h.getByRole('button', { name: 'Назад в меню' }).click();
+  await h.getByRole('button', { name: 'Назад в обзор' }).click();
   const columns = () => h.getByRole('navigation', { name: 'Меню' }).evaluate((nav) =>
     getComputedStyle(nav).gridTemplateColumns.split(/\s+/).length);
   const bottomLabels = () => h.getByRole('navigation', { name: 'Меню' }).locator('.user-h-control').evaluateAll(
@@ -107,17 +107,29 @@ try {
   assert.equal(await h.getByRole('heading', { name: 'Профиль' }).count(), 1);
   await h.getByRole('button', { name: 'Действия профиля' }).click();
   for (const text of ['Изменить пароль', 'Выйти', 'Удалить профиль']) assert.equal(await h.getByRole('button', { name: text, exact: true }).count(), 1);
-  await h.getByRole('button', { name: 'Фото', exact: true }).click();
-  await h.getByRole('button', { name: 'Загрузить фото', exact: true }).waitFor({ state: 'visible', timeout: 5000 }).catch(async (error) => {
-    const expanded = await h.getByRole('button', { name: 'Фото', exact: true }).getAttribute('aria-expanded');
+  assert.equal(await h.getByRole('button', { name: 'Фото', exact: true }).count(), 0, 'No separate Photo control in the H profile');
+  const hBack = h.getByRole('button', { name: 'Назад в обзор' });
+  assert.equal(await hBack.locator('svg path').getAttribute('d'), 'm9 10-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4');
+  await h.locator('[data-account-profile-card]').click();
+  const editor = page.locator('.modal--profile-editor');
+  await editor.waitFor({ state: 'visible' });
+  const toolbar = editor.locator('[data-v2-q-header]');
+  const photo = toolbar.getByRole('button', { name: 'Фото', exact: true });
+  assert.equal(await photo.evaluate((button) => getComputedStyle(button).backgroundColor), 'rgb(255, 255, 255)');
+  await editor.locator('input[name="name"]').fill('Черновик');
+  await photo.click();
+  await toolbar.getByRole('button', { name: 'Загрузить фото', exact: true }).waitFor({ state: 'visible', timeout: 5000 }).catch(async (error) => {
+    const expanded = await photo.getAttribute('aria-expanded');
     const menus = await h.locator('[data-user-h-dropdown]').evaluateAll((nodes) => nodes.map((node) => [node.hidden, node.textContent]));
     throw new Error('Photo menu: ' + JSON.stringify({ expanded, menus }) + '\\n' + error.message);
   });
-  assert.equal(await h.getByRole('button', { name: 'Изменить пароль', exact: true }).count(), 0, 'Only one dropdown may be open');
-  await h.getByRole('button', { name: 'Назад в меню' }).click();
+  assert.equal(await editor.locator('input[name="name"]').inputValue(), 'Черновик', 'Photo menu must not replace the form draft');
+  await editor.getByRole('button', { name: 'Назад', exact: true }).click();
+  await editor.waitFor({ state: 'detached' });
+  await h.getByRole('button', { name: 'Назад в обзор' }).click();
   await h.locator('[data-user-h-tab="contacts"]').click();
   assert.equal(await h.getByRole('heading', { name: 'Контакты' }).count(), 1);
-  await h.getByRole('button', { name: 'Назад в меню' }).click();
+  await h.getByRole('button', { name: 'Назад в обзор' }).click();
   await h.getByRole('button', { name: 'Настройки' }).click();
   const toggle = h.getByRole('checkbox', { name: 'Личный журнал' });
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
