@@ -36,25 +36,15 @@ import {
   field,
   v2ListEntries,
   v2ListEntry,
-  v2CardDeck,
-  v2Header,
-  v2V,
-  setV2V,
-  clearV2V,
   modal,
   openNotice,
   page,
   shortDateTime,
   v2Section,
-  v2Shell,
-  v2ZLayer,
-  mountV2ZLayer,
-  initV2WorkspaceInteraction,
-  setV2DeckOpen,
   mountModal,
-  openSharedPhotoAction,
   openSharedProfileSettingsMenu,
 } from '../ui/user-ui.js';
+import { selectPhotoFile } from '../ui/inputs/index.js';
 import { documentTile, documentTiles, openDocumentViewer } from '../ui/documents/index.js';
 
 import { notificationSettings } from '../ui/settings/index.js';
@@ -80,92 +70,134 @@ function accountPhoto(state) {
   return String(profile.photo || '');
 }
 
-const GLOBAL_ACCOUNT_ROOTS = Object.freeze([
-  { id: 'profile', label: 'Профиль' },
-  { id: 'journal', label: 'Журнал' },
-  { id: 'contacts', label: 'Контакты' },
-  { id: 'integrations', label: 'Интеграции' },
-]);
 
-function accountRootForTab(state) {
-  if (state.accountTab === 'profile' || state.accountTab === 'profile-settings') return 'profile';
-  if (state.accountTab === 'journal') return 'journal';
-  if (state.accountTab === 'contacts' || state.accountTab === 'contact-detail') return 'contacts';
-  if (state.accountTab === 'integrations') return 'integrations';
-  return 'journal';
+const ACCOUNT_ICONS = {
+  profile: '<circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/>',
+  contacts: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m5 9v-2a6 6 0 0 0-4-5"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h4"/>',
+  history: '<path d="M3 11a9 9 0 1 1 2.6 7.4M3 5v6h6m3-4v5l4 2"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8Zm-8 12a2 2 0 0 0 4 0"/>',
+  account: '<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 10-4m1 4h7m-3-3 3 3-3 3"/>',
+  key: '<circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-3-3 3-3"/>',
+  exit: '<path d="M11 4H4v16h7m-1-8h11m-4-4 4 4-4 4"/>',
+  trash: '<path d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
+  back: '<path d="m10 5-7 7 7 7m-7-7h18"/>',
+  search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',
+};
+
+function accountIcon(name) {
+  return `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">${ACCOUNT_ICONS[name]}</svg>`;
 }
 
-function accountDeck(state) {
-  const fallback = accountRootForTab(state);
-  if (!GLOBAL_ACCOUNT_ROOTS.some((item) => item.id === state.accountDeckActive)) state.accountDeckActive = fallback;
-  return v2CardDeck(GLOBAL_ACCOUNT_ROOTS, { axis: 'x', active: state.accountDeckActive, data: 'data-account-deck-item', level: 'f' });
+function accountControl(icon, label, data, { caption = false, menu = false } = {}) {
+  return `<button type="button" class="user-h-control" ${data} aria-label="${label}"${menu ? ' aria-expanded="false"' : ''}>${accountIcon(icon)}${caption ? `<span>${label}</span>` : ''}</button>`;
 }
 
-function renderV2Shell(root, state, { header, body = '', deck = true, className = '', v = null } = {}) {
-  const deckMarkup = deck ? accountDeck(state) : '';
-  const vMarkup = v ? v2V(v) : '';
-  let shell = root.querySelector(':scope > [data-v2-app]');
-  const canReuseScene = Boolean(deck && shell?.querySelector('[data-v2-card-deck][data-v2-deck-level="f"]'));
+function accountMenu(icon, label, items) {
+  return `<div class="user-h-menu" data-user-h-menu>${accountControl(icon, label, 'data-user-h-menu-toggle', { caption: icon === 'more', menu: true })}<div class="user-h-dropdown" data-user-h-dropdown hidden>${items}</div></div>`;
+}
 
-  if (!canReuseScene) {
-    root.v2WorkspaceInteractionDispose?.();
-    root.v2WorkspaceInteractionDispose = null;
-    root.innerHTML = v2Shell({
-      header,
-      body,
-      deck: deckMarkup,
-      deckOpen: Boolean(state.accountDeckOpen && deck),
-      zEnter: Boolean(state.accountZEnter),
-      className,
-      v: vMarkup,
+function accountOption(id, label, { icon = '', danger = false, checked = null } = {}) {
+  return `<button type="button" class="user-h-option${danger ? ' is-danger' : ''}" data-user-h-option="${id}"${checked === null ? '' : ` role="checkbox" aria-checked="${Boolean(checked)}"`}>${icon ? accountIcon(icon) : ''}<span>${label}</span>${checked === null ? '' : `<span class="user-h-check" aria-hidden="true">${checked ? '✓' : ''}</span>`}</button>`;
+}
+
+function journalPreferenceKey(state) {
+  const account = state.account || {};
+  const identity = account.id || account.globalAccountId || account.uuid || account.phone || account.email;
+  return identity ? `user:personal-journal:${encodeURIComponent(identity)}` : '';
+}
+
+function journalEnabled(state) {
+  if (typeof state.personalJournalEnabled === 'boolean') return state.personalJournalEnabled;
+  const key = journalPreferenceKey(state);
+  try { return Boolean(key && localStorage.getItem(key) === '1'); } catch { return false; }
+}
+
+function setJournalEnabled(state, enabled) {
+  state.personalJournalEnabled = enabled;
+  const key = journalPreferenceKey(state);
+  if (key) try { localStorage.setItem(key, enabled ? '1' : '0'); } catch { /* session choice is still kept */ }
+}
+
+function bindAccountMenus(root, actions) {
+  root.querySelectorAll('[data-user-h-menu]').forEach((menu) => {
+    const trigger = menu.querySelector('[data-user-h-menu-toggle]');
+    const panel = menu.querySelector('[data-user-h-dropdown]');
+    const close = () => { panel.hidden = true; trigger.setAttribute('aria-expanded', 'false'); };
+    trigger.addEventListener('click', () => {
+      const open = panel.hidden;
+      root.querySelectorAll('[data-user-h-menu-toggle][aria-expanded="true"]').forEach((other) => {
+        if (other !== trigger) other.click();
+      });
+      panel.hidden = !open;
+      trigger.setAttribute('aria-expanded', String(open));
     });
-    shell = root.querySelector(':scope > [data-v2-app]');
-  } else {
-    const currentHeader = shell.querySelector(':scope > .v2-header');
-    if (currentHeader) currentHeader.outerHTML = header;
-    const z = shell.querySelector('[data-v2-front] > [data-v2-z]');
-    if (z) z.innerHTML = body;
-    const vHost = shell.querySelector(':scope > [data-v2-v-host]');
-    if (vHost) { vHost.innerHTML = vMarkup; vHost.hidden = !vMarkup; }
-
-    setV2DeckOpen(shell, Boolean(state.accountDeckOpen));
-    shell.classList.toggle('is-z-entering', Boolean(state.accountZEnter && !state.accountDeckOpen));
-    const preserved = ['v2-app', 'v2-app--with-deck'];
-    String(className || '').split(/\s+/).filter(Boolean).forEach((name) => preserved.push(name));
-    [...shell.classList].forEach((name) => {
-      if (name.startsWith('v2-app--') && !preserved.includes(name) && name !== 'v2-app--with-deck') shell.classList.remove(name);
+    menu.addEventListener('focusout', (event) => {
+      if (event.relatedTarget && !menu.contains(event.relatedTarget)) close();
     });
-    preserved.forEach((name) => shell.classList.add(name));
-  }
-
-  state.accountZEnter = false;
+    menu.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !panel.hidden) {
+        event.stopPropagation();
+        close();
+        trigger.focus();
+      }
+    });
+    panel.querySelectorAll('[data-user-h-option]').forEach((option) => option.addEventListener('click', () => {
+      close();
+      void actions[option.dataset.userHOption]?.();
+    }));
+    root.querySelector('[data-user-h-shell]').addEventListener('click', (event) => {
+      if (!menu.contains(event.target)) close();
+    });
+  });
 }
 
-function bindWorkspaceInteraction(root, state, handlers, { bindZ = true, onZRight = null, onZLeft = null } = {}) {
-  root.v2WorkspaceInteractionDispose?.();
-  const fallbackF = accountRootForTab(state);
-  const activeF = GLOBAL_ACCOUNT_ROOTS.some((item) => item.id === state.accountDeckActive)
-    ? state.accountDeckActive
-    : fallbackF;
-  state.accountDeckActive = activeF;
-  const dispose = initV2WorkspaceInteraction(root, {
-    activeId: activeF,
-    deckOpen: state.accountDeckOpen,
-    bindZ,
-    onZRight,
-    onZLeft,
-    onDeckOpenChange: (open) => { state.accountDeckOpen = open; },
-    onRootSelect: (id) => {
-      if (!GLOBAL_ACCOUNT_ROOTS.some((item) => item.id === id)) return;
-      state.accountDeckActive = id;
-      state.accountDeckOpen = false;
-      state.accountZEnter = true;
-      state.accountTab = id;
-      void handlers.render();
+function renderHShell(root, state, handlers, { title = '', body = '', tools = '', home = false } = {}) {
+  const photo = accountPhoto(state);
+  const avatar = `<button type="button" class="user-h-avatar" data-user-h-tab="profile" aria-label="Профиль">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : accountIcon('profile')}</button>`;
+  root.innerHTML = `<section class="v2-app user-h-shell" data-v2-app data-user-h-shell>
+    <header class="user-h-header" data-v2-header>
+      <div class="user-h-identity">
+        ${home ? avatar : accountControl('back', 'Назад в меню', 'data-user-h-tab="home"')}
+        <h1>${escapeHtml(title || accountName(state))}</h1>
+      </div>
+      ${tools ? `<div class="user-h-tools">${tools}</div>` : ''}
+    </header>
+    <div class="v2-y-host" data-v2-y-host hidden></div>
+    <main class="user-h-body v2-app__stage">${body}</main>
+  </section>`;
+  root.querySelectorAll('[data-user-h-tab]').forEach((control) => control.addEventListener('click', () => {
+    state.accountTab = control.dataset.userHTab;
+    if (state.accountTab === 'contacts') void handlers.onContacts?.();
+    void handlers.render();
+  }));
+}
+
+function renderAccountMenu(root, state, handlers) {
+  renderHShell(root, state, handlers, {
+    home: true,
+    body: `<nav class="user-h-navigation" aria-label="Меню">
+      ${accountControl('history', 'История', 'data-user-h-tab="history"', { caption: true })}
+      ${accountControl('contacts', 'Контакты', 'data-user-h-tab="contacts"', { caption: true })}
+      ${accountControl('profile', 'Профиль', 'data-user-h-tab="profile"', { caption: true })}
+      ${journalEnabled(state) ? accountControl('calendar', 'Личный журнал', 'data-user-h-tab="journal"', { caption: true }) : ''}
+      ${accountMenu('more', 'Настройки', [
+        accountOption('integrations', 'Интеграции'),
+        accountOption('journal', 'Личный журнал', { checked: journalEnabled(state) }),
+      ].join(''))}
+    </nav>`,
+  });
+  bindAccountMenus(root, {
+    integrations: () => openGlobalIntegrations(),
+    journal: () => {
+      const enabled = !journalEnabled(state);
+      setJournalEnabled(state, enabled);
+      state.accountTab = enabled ? 'journal' : 'home';
+      return handlers.render();
     },
   });
-  root.v2WorkspaceInteractionDispose = dispose;
-  return () => { if (root.v2WorkspaceInteractionDispose === dispose) root.v2WorkspaceInteractionDispose = null; dispose?.(); };
 }
 
 function relationshipProfile(relationship = {}) {
@@ -274,31 +306,8 @@ function bindGlobalRelationships(root, state, handlers) {
     const tenantId = String(node.dataset.globalRelationship || '');
     if (!tenantId) return;
     state.accountSelectedContactTenantId = tenantId;
-    state.accountDeckActive = 'contacts';
-    state.accountDeckOpen = false;
-    void openGlobalContactDetailZ(root, state, handlers);
+    void openGlobalContactDetail(root, state, handlers);
   });
-}
-
-function bindGlobalProfileSettingsEntry(root, state, handlers) {
-  root.querySelector('[data-account-profile-settings]')?.addEventListener('click', () => {
-    if (document.querySelector('[data-account-profile-settings-menu]')) return;
-    openGlobalProfileSettingsMenu(state, handlers);
-  });
-}
-
-function syncGlobalProfileHeader(root, state, handlers) {
-  const current = root.querySelector('[data-v2-header]');
-  if (!current) return;
-  current.outerHTML = v2Header({
-    a: {
-      kind: 'avatar',
-      label: accountName(state),
-      image: accountPhoto(state),
-    },
-    b: accountName(state),
-  });
-  bindGlobalProfileSettingsEntry(root, state, handlers);
 }
 
 function accountProfileData(state) {
@@ -318,24 +327,15 @@ async function saveAccountPhoto(state, value) {
   return account;
 }
 
-function openAccountPhotoSettings(state, handlers) {
-  return openSharedPhotoAction({
-    photo:accountPhoto(state),
-    onReplace:async(src)=>{
-      await saveAccountPhoto(state,src);
-      await handlers.render?.();
-    },
-    onDelete:async()=>{
-      await saveAccountPhoto(state,'');
-      await handlers.render?.();
-    },
-    onError:(error)=>openNotice({
-      title:'Фото не сохранено',
-      message:accountErrorMessage(error,'Не удалось изменить фото'),
-      action:'Закрыть',
-      variant:'technical',
-    }),
-  });
+async function updateAccountPhoto(state, handlers, remove) {
+  try {
+    const file = remove ? '' : await selectPhotoFile();
+    if (!remove && !file) return;
+    await saveAccountPhoto(state, file);
+    await handlers.render?.();
+  } catch (error) {
+    openNotice({ title: 'Фото не сохранено', message: accountErrorMessage(error, 'Не удалось изменить фото'), action: 'Закрыть', variant: 'technical' });
+  }
 }
 
 async function loadGlobalNotificationState() {
@@ -493,65 +493,46 @@ function confirmDeleteAccount(state, handlers) {
   });
 }
 
-function openGlobalProfileSettingsMenu(state, handlers) {
-  return openSharedProfileSettingsMenu({
-    actions:[
-      {id:'photo',label:'Фото',onSelect:()=>openAccountPhotoSettings(state,handlers)},
-      {id:'password',label:'Изменить пароль',onSelect:()=>openAccountPasswordSettings(state)},
-      {id:'controls',label:'Документы / Уведомления',onSelect:()=>void openGlobalAccountControls(document.body,state)},
-      {id:'logout',label:'Выход',variant:'danger',onSelect:()=>handlers.onLogout?.()},
-      {id:'delete',label:'Удалить профиль',variant:'critical',onSelect:()=>confirmDeleteAccount(state,handlers)},
-    ],
-    data:'data-account-profile-settings-menu',
+function renderGlobalProfile(root, state, handlers, { settings = false } = {}) {
+  const hasPhoto = Boolean(accountPhoto(state));
+  renderHShell(root, state, handlers, {
+    title: 'Профиль',
+    tools: [
+      accountControl('bell', 'Документы и уведомления', 'data-user-h-notifications'),
+      accountMenu('account', 'Действия профиля', [
+        accountOption('password', 'Изменить пароль', { icon: 'key' }),
+        accountOption('logout', 'Выйти', { icon: 'exit', danger: true }),
+        accountOption('delete', 'Удалить профиль', { icon: 'trash', danger: true }),
+      ].join('')),
+    ].join(''),
+    body: `<div class="user-h-photo">${accountMenu('photo', 'Фото', hasPhoto
+      ? accountOption('photo-pick', 'Заменить фото') + accountOption('photo-delete', 'Удалить фото', { danger: true })
+      : accountOption('photo-pick', 'Загрузить фото'))}</div>${entityCardStack([profileSummary(state)])}`,
   });
-}
-
-async function renderGlobalProfile(root, state, handlers) {
-  const header = v2Header({
-    a: { kind: 'avatar', label: accountName(state), image: accountPhoto(state) },
-    b: accountName(state),
+  bindAccountMenus(root, {
+    password: () => openAccountPasswordSettings(state),
+    logout: () => handlers.onLogout?.(),
+    delete: () => confirmDeleteAccount(state, handlers),
+    'photo-pick': () => updateAccountPhoto(state, handlers, false),
+    'photo-delete': () => updateAccountPhoto(state, handlers, true),
   });
-  renderV2Shell(root, state, {
-    header,
-    v: { data: 'data-account-profile-settings', aria: 'Настройки профиля' },
-    body: entityCardStack([profileSummary(state)]),
-  });
-  bindWorkspaceInteraction(root, state, handlers);
-  bindGlobalProfileSettingsEntry(root, state, handlers);
-
+  root.querySelector('[data-user-h-notifications]')?.addEventListener('click', () => void openGlobalAccountControls(document.body, state));
   root.querySelector('[data-account-profile-card]')?.addEventListener('click', () => {
-    if (root.querySelector('.account-personal-data-z')) return;
-    const editor = openAccountPersonalDataZ(root, state, {
-      onDirtyChange: (dirty) => {
-        if (editor) editor.dataset.accountDirty = dirty ? 'true' : 'false';
-        syncGlobalProfileHeader(root, state, handlers);
-      },
-      onClosed: () => syncGlobalProfileHeader(root, state, handlers),
-      onSaved: () => handlers.render?.(),
-    });
-    if (editor) editor.dataset.accountDirty = 'false';
-    syncGlobalProfileHeader(root, state, handlers);
+    if (document.querySelector('[data-account-personal-form]')) return;
+    openAccountPersonalDataZ(root, state, { onSaved: () => handlers.render?.() });
   });
+  if (settings) root.querySelector('.user-h-tools [data-user-h-menu-toggle]')?.click();
 }
 
-async function renderGlobalIntegrations(root, state, handlers) {
-  const header = v2Header({
-    a: { kind: 'avatar', label: accountName(state), image: accountPhoto(state) },
-    b: 'Интеграции',
-  });
-  renderV2Shell(root, state, {
-    header,
-    body: '<div data-account-calendar-integrations-root></div>',
-  });
-  bindWorkspaceInteraction(root, state, handlers);
-  const host = root.querySelector('[data-account-calendar-integrations-root]');
+async function openGlobalIntegrations() {
+  const layer = mountModal(document.body, modal('<div data-account-calendar-integrations-root></div>', {
+    title: 'Интеграции',
+    variant: 'q',
+    className: 'user-integrations-q',
+  }));
+  const host = layer?.querySelector('[data-account-calendar-integrations-root]');
   if (host) await renderAccountCalendarIntegrations(host);
-}
-
-async function renderGlobalProfileSettings(root, state, handlers) {
-  state.accountTab = 'profile';
-  await renderGlobalProfile(root, state, handlers);
-  openGlobalProfileSettingsMenu(state, handlers);
+  return layer;
 }
 
 function disposeGlobalAccountJournal(root) {
@@ -559,36 +540,33 @@ function disposeGlobalAccountJournal(root) {
   root.accountJournalDispose = null;
 }
 
-async function renderGlobalJournal(root, state, handlers) {
-  disposeGlobalAccountJournal(root);
-  const header = v2Header({
-    a: { kind: 'avatar', label: accountName(state), image: accountPhoto(state) },
-    b: 'Журнал',
-  });
-  renderV2Shell(root, state, {
-    header,
-    body: '<div data-account-journal-root></div>',
+function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
+  renderHShell(root, state, handlers, {
+    title: history ? 'История' : 'Личный журнал',
+    body: `${history ? '' : '<p class="user-h-journal-note">Это твой календарь, не расписание специалиста.</p>'}
+      <section class="user-h-journal"><div data-user-h-journal-nav></div><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>`,
   });
   const journalRoot = root.querySelector('[data-account-journal-root]');
-  if (journalRoot) {
-    const workplaceNames = new Map((Array.isArray(state.relationships) ? state.relationships : [])
-      .flatMap((relationship) => (Array.isArray(relationship.workplaces) ? relationship.workplaces : [])
-        .map((workplace) => [
-          JSON.stringify([String(relationship.tenantId || ''), String(workplace.key || '')]),
-          String(workplace.name || ''),
-        ])));
-    root.accountJournalDispose = renderJournal(journalRoot, {
-      context: 'account',
-      initialDate: state.accountJournalDate instanceof Date ? state.accountJournalDate : undefined,
-      records: () => (Array.isArray(state.accountRecords) ? state.accountRecords : []).map((record) => ({
-        ...record,
-        workplaceName: String(record.workplaceName || '') || workplaceNames.get(JSON.stringify([
-          String(record.tenantId || ''), String(record.workplaceId || record.workplaceKey || ''),
-        ])) || '',
-      })),
-    }) || null;
-  }
-  bindWorkspaceInteraction(root, state, handlers);
+  const workplaceNames = new Map((Array.isArray(state.relationships) ? state.relationships : [])
+    .flatMap((relationship) => (Array.isArray(relationship.workplaces) ? relationship.workplaces : [])
+      .map((workplace) => [
+        JSON.stringify([String(relationship.tenantId || ''), String(workplace.key || '')]),
+        String(workplace.name || ''),
+      ])));
+  handlers.onRecords?.();
+  root.accountJournalDispose = renderJournal(journalRoot, {
+    context: 'account',
+    historyOnly: history,
+    navigationRoot: root.querySelector('[data-user-h-journal-nav]'),
+    initialView: history ? 'list' : undefined,
+    initialDate: state.accountJournalDate instanceof Date ? state.accountJournalDate : undefined,
+    records: () => (Array.isArray(state.accountRecords) ? state.accountRecords : []).map((record) => ({
+      ...record,
+      workplaceName: String(record.workplaceName || '') || workplaceNames.get(JSON.stringify([
+        String(record.tenantId || ''), String(record.workplaceId || record.workplaceKey || ''),
+      ])) || '',
+    })),
+  }) || null;
 }
 
 function relationshipSearchText(relationship = {}) {
@@ -761,25 +739,14 @@ function openGlobalContactsSettings(state, handlers) {
   return openGlobalSystemSearch(state, handlers);
 }
 
-function bindGlobalContactsV(root, state, handlers) {
-  const control = setV2V(root, { data: 'data-global-contacts-settings', aria: 'Действия контактов' });
-  control?.addEventListener('click', () => openGlobalContactsSettings(state, handlers));
-  return control;
-}
-
 async function renderGlobalContacts(root, state, handlers) {
   const relationships = Array.isArray(state.relationships) ? state.relationships : [];
   const searchable = relationships.length > 15;
-  const header = v2Header({
-    a: { kind: 'avatar', label: accountName(state), image: accountPhoto(state) },
-    b: 'Контакты',
+  renderHShell(root, state, handlers, {
+    title: 'Контакты',
+    tools: accountControl('search', 'Найти специалиста', 'data-global-contacts-settings'),
+    body: `${searchable ? field({ name: 'accountContactSearch', type: 'search', placeholder: 'Поиск по имени', autocomplete: 'off', data: 'data-account-contact-search' }) : ''}<div data-account-contact-list>${state.relationshipsLoaded ? contactsBody(relationships) : '<p role="status">Загрузка…</p>'}</div>`,
   });
-  renderV2Shell(root, state, {
-    header,
-    v: { data: 'data-global-contacts-settings', aria: 'Действия контактов' },
-    body: `${searchable ? field({ name: 'accountContactSearch', type: 'search', placeholder: 'Поиск по имени', autocomplete: 'off', data: 'data-account-contact-search' }) : ''}<div data-account-contact-list>${contactsBody(relationships)}</div>`,
-  });
-  bindWorkspaceInteraction(root, state, handlers);
   bindGlobalRelationships(root, state, handlers);
   root.querySelector('[data-global-contacts-settings]')?.addEventListener('click', () => openGlobalContactsSettings(state, handlers));
   const search = root.querySelector('[data-account-contact-search]');
@@ -1276,8 +1243,7 @@ function confirmDeleteGlobalContact(state, handlers, relationship) {
         .filter((item) => String(item?.tenantId || '') !== tenantId);
       state.accountSelectedContactTenantId = '';
       state.accountTab = 'contacts';
-      state.accountDeckActive = 'contacts';
-      layer.v2Close?.();
+        layer.v2Close?.();
       await handlers.render?.();
     } catch (error) {
       event.currentTarget.disabled = false;
@@ -1300,56 +1266,21 @@ function openGlobalContactSettings(state, handlers, relationship, detailLayer) {
   });
 }
 
-function setContactHeader(root, relationship) {
-  const current = root.querySelector('[data-v2-header]');
-  if (!current) return;
-  const profile = relationshipProfile(relationship);
-  const title = relationshipTitle(relationship);
-  current.outerHTML = v2Header({
-    a: {
-      kind: 'avatar',
-      label: title,
-      image: profile.photo,
-      imagePosition: `${Number(profile.photoCropX || 50)}% ${Number(profile.photoCropY || 50)}%`,
-    },
-    b: {
-      label: title,
-      subtitle: profile.profession,
-    },
-  });
-}
-
-function restoreContactsHeader(root, state) {
-  const current = root.querySelector('[data-v2-header]');
-  if (!current) return;
-  current.outerHTML = v2Header({
-    a: { kind: 'avatar', label: accountName(state), image: accountPhoto(state) },
-    b: 'Контакты',
-  });
-}
-
-async function openGlobalContactDetailZ(root, state, handlers) {
+async function openGlobalContactDetail(root, state, handlers) {
   let relationship = selectedGlobalRelationship(state);
   if (!relationship) return null;
 
-  // Open the approved Shared Z immediately. The remote contact payload must
-  // not block tapping the card; its contents appear on the same Z once ready.
   const title = relationshipTitle(relationship);
-  const layer = mountV2ZLayer(root, v2ZLayer(
+  const layer = mountModal(document.body, modal(
     '<div data-contact-detail-content><div class="muted">Загрузка…</div></div>',
-    { className: 'account-contact-detail-z' },
-  ), {
-    stack: false,
-    dismissible: true,
-    onClose: () => {
-      state.accountSelectedContactTenantId = '';
-      restoreContactsHeader(root, state);
-      bindGlobalContactsV(root, state, handlers);
-    },
-  });
+    { variant: 'q', title, className: 'account-contact-detail-q' },
+  ));
   if (!layer) return null;
-  layer.setAttribute('aria-label', title);
-  setContactHeader(root, relationship);
+  const close = layer.v2Close;
+  layer.v2Close = () => {
+    state.accountSelectedContactTenantId = '';
+    close?.();
+  };
 
   try {
     relationship = await loadGlobalContactDetail(state, relationship);
@@ -1380,11 +1311,9 @@ async function openGlobalContactDetailZ(root, state, handlers) {
     || emptyState('Пока пусто', 'Данные взаимодействия появятся здесь.');
   const host = layer.querySelector('[data-contact-detail-content]');
   if (!host) return layer;
-  host.innerHTML = `<div data-global-contact-record-action></div>${relationshipBody}`;
+  host.innerHTML = `<div class="user-h-contact-actions">${accountControl('more', 'Настройки контакта', 'data-global-contact-settings')}</div><div data-global-contact-record-action></div>${relationshipBody}`;
   layer.setAttribute('aria-label', relationshipTitle(relationship));
-  setContactHeader(root, relationship);
-
-  const contactV = setV2V(root, { data: 'data-global-contact-settings', aria: 'Настройки контакта' });
+  const contactV = host.querySelector('[data-global-contact-settings]');
   contactV?.addEventListener('click', () => openGlobalContactSettings(state, handlers, relationship, layer));
 
   layer.querySelectorAll('[data-global-contact-workplace]').forEach((node) => node.addEventListener('click', () => {
@@ -1416,30 +1345,39 @@ async function openGlobalContactDetailZ(root, state, handlers) {
 }
 async function renderGlobalContactDetail(root, state, handlers) {
   state.accountTab = 'contacts';
-  state.accountDeckActive = 'contacts';
   await renderGlobalContacts(root, state, handlers);
-  return openGlobalContactDetailZ(root, state, handlers);
+  return openGlobalContactDetail(root, state, handlers);
 }
 
 export async function renderGlobalAccount(root, state, callbacks = {}) {
   state.globalAccount = true;
-  state.accountTab ||= 'journal';
-  state.accountDeckOpen = Boolean(state.accountDeckOpen);
-  state.accountZEnter = Boolean(state.accountZEnter);
-  if (!GLOBAL_ACCOUNT_ROOTS.some((item) => item.id === state.accountDeckActive)) state.accountDeckActive = accountRootForTab(state);
-  if (state.accountTab !== 'journal') disposeGlobalAccountJournal(root);
+  state.accountTab ||= 'home';
+  disposeGlobalAccountJournal(root);
 
   const handlers = {
     render: () => renderGlobalAccount(root, state, callbacks),
     onStartRecord: callbacks.onStartRecord,
     onLogout: callbacks.onLogout,
+    onContacts: callbacks.onContacts,
+    onRecords: callbacks.onRecords,
   };
 
-  if (state.accountTab === 'profile-settings') return renderGlobalProfileSettings(root, state, handlers);
-  if (state.accountTab === 'profile') return renderGlobalProfile(root, state, handlers);
-  if (state.accountTab === 'integrations') return renderGlobalIntegrations(root, state, handlers);
-  if (state.accountTab === 'journal') return renderGlobalJournal(root, state, handlers);
+  if (state.accountTab === 'profile-settings' || state.accountTab === 'profile') {
+    const settings = state.accountTab === 'profile-settings';
+    state.accountTab = 'profile';
+    return renderGlobalProfile(root, state, handlers, { settings });
+  }
+  if (state.accountTab === 'integrations') {
+    state.accountTab = 'home';
+    renderAccountMenu(root, state, handlers);
+    return openGlobalIntegrations();
+  }
+  if (state.accountTab === 'journal' && journalEnabled(state)) return renderGlobalJournal(root, state, handlers);
+  if (state.accountTab === 'history' || state.accountTab === 'journal') {
+    state.accountTab = 'history';
+    return renderGlobalJournal(root, state, handlers, { history: true });
+  }
   if (state.accountTab === 'contact-detail') return renderGlobalContactDetail(root, state, handlers);
   if (state.accountTab === 'contacts') return renderGlobalContacts(root, state, handlers);
-  return renderGlobalJournal(root, state, handlers);
+  return renderAccountMenu(root, state, handlers);
 }

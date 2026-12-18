@@ -5,7 +5,7 @@ import { resolve, extname, sep } from 'node:path';
 import { chromium } from 'playwright';
 
 // Real User module graph, but an intentionally blocked /account/records reply.
-// A usable Journal must render before history arrives; it must not remount
+// The H menu must render before personal history is requested; navigation must not remount
 // the whole shell after the response. No live customer data is involved.
 const baseDir = process.cwd();
 let releaseHistory;
@@ -62,7 +62,28 @@ try {
     window.__perfRender = import('/user/app.js').then(({ renderUser }) =>
       renderUser(document.querySelector('#user-content')));
   });
+  const h = page.locator('[data-user-h-shell]');
+  await h.waitFor({ state: 'attached', timeout: 12000 });
+  assert.equal(await h.locator('[data-v2-z], [data-v2-card-deck]').count(), 0, 'H menu needs neither Z nor cards');
+  assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 0, 'Personal Journal is opt-in');
+  assert.equal(recordsRequested, 0, 'H menu must not fetch private records before the user opens a relevant destination');
+  await h.locator('.user-h-avatar').click();
+  assert.equal(await h.getByRole('heading', { name: 'Профиль' }).count(), 1);
+  await h.getByRole('button', { name: 'Действия профиля' }).click();
+  for (const text of ['Изменить пароль', 'Выйти', 'Удалить профиль']) assert.equal(await h.getByRole('button', { name: text, exact: true }).count(), 1);
+  await h.getByRole('button', { name: 'Фото', exact: true }).click();
+  assert.equal(await h.getByRole('button', { name: 'Загрузить фото' }).count(), 1);
+  await h.getByRole('button', { name: 'Назад в меню' }).click();
+  await h.locator('[data-user-h-tab="contacts"]').click();
+  assert.equal(await h.getByRole('heading', { name: 'Контакты' }).count(), 1);
+  await h.getByRole('button', { name: 'Назад в меню' }).click();
+  await h.getByRole('button', { name: 'Настройки' }).click();
+  const toggle = h.getByRole('checkbox', { name: 'Личный журнал' });
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  await toggle.click();
+  await h.getByRole('heading', { name: 'Личный журнал' }).waitFor();
   await page.locator('[data-account-journal-root]').waitFor({ state: 'attached', timeout: 12000 });
+  for (let attempt = 0; recordsRequested === 0 && attempt < 20; attempt++) await new Promise((resolve) => setTimeout(resolve, 25));
   const wasUnblocked = await page.evaluate(() =>
     Promise.race([
       window.__perfRender.then(() => true),
@@ -83,6 +104,15 @@ try {
   assert.equal(await page.evaluate(() => window.__journalSurface.isConnected), true,
     'History hydration must not rebuild the whole Journal shell');
   assert.equal(recordsRequested, 1, 'History must be fetched only once');
+  await h.getByRole('button', { name: 'Назад в меню' }).click();
+  assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 1);
+  await h.getByRole('button', { name: 'Настройки' }).click();
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+  await toggle.click();
+  assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 0);
+  await h.getByRole('button', { name: 'История' }).click();
+  assert.equal(await h.getByRole('heading', { name: 'История' }).count(), 1);
+  assert.equal(await h.locator('[data-view="day"], [data-view="month"]').count(), 0, 'History must not look like the appointment calendar');
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
   await page.close();

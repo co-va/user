@@ -53,6 +53,7 @@ export function activeV2ModalSurface(root = null) {
   if (topLayer) return topLayer;
   if (explicit) return explicit;
   return app?.querySelector?.('[data-v2-front] > [data-v2-z]')
+    || (app?.hasAttribute('data-user-h-shell') ? app : null)
     || document.querySelector('.app-content')
     || document.querySelector('#app');
 }

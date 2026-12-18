@@ -60,9 +60,8 @@ try{
         phone:'+79999999999',profileData:{}},accountTab:'profile',accountDeckActive:'profile'};
       const root=document.querySelector('#app');
       await renderGlobalAccount(root,state,{});
-      root.querySelector('[data-account-profile-settings]')?.click();
     });
-    await page.locator('[data-shared-profile-action="controls"]').click();
+    await page.locator('[data-user-h-notifications]').click();
     const q=page.locator('.modal--account-controls');
     await q.waitFor({state:'visible'});
     const email=q.locator('[data-account-notification-email-status]');

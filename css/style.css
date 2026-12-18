@@ -5,3 +5,156 @@ html:has([data-v2-app]),body:has([data-v2-app]){height:100%;overflow:hidden;over
 /* Exactly one fixed application root. Safari's visual viewport pan is
    compensated here, never on individual Z/Q surfaces or form controls. */
 .app-shell:has([data-v2-app]){position:fixed;top:var(--ui-visual-top,0px);left:0;right:0;transform:translateX(var(--ui-visual-left,0px));height:var(--app-stable-vh,100dvh);min-height:0;padding-top:0;overflow:hidden;background:var(--surface-dark)}
+
+/* User root H screen: compact actions are separate from forms and records. */
+.app-shell:has([data-user-h-shell]) { width: 100%; }
+.user-h-shell.v2-app {
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  height: var(--app-stable-vh, 100dvh);
+  padding-top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: hidden;
+  color: #fff;
+  background: var(--surface-dark);
+}
+.user-h-header, .user-h-body {
+  box-sizing: border-box;
+  width: min(100%, 54rem);
+  margin-inline: auto;
+  padding-inline: clamp(14px, 4vw, 28px);
+}
+.user-h-header {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: max(14px, env(safe-area-inset-top));
+  padding-bottom: 12px;
+}
+.user-h-header h1 {
+  margin: 0;
+  color: inherit;
+  font-size: clamp(20px, 5vw, 28px);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.user-h-identity, .user-h-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.user-h-tools { flex-shrink: 0; }
+.user-h-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: transparent;
+  padding-bottom: max(18px, env(safe-area-inset-bottom));
+}
+.user-h-navigation {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 5px;
+  padding-block: 4px 6px;
+}
+.user-h-control, .user-h-avatar {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.user-h-control:hover, .user-h-control[aria-expanded="true"], .user-h-avatar:hover {
+  background: rgba(255,255,255,.14);
+}
+.user-h-control:focus-visible, .user-h-avatar:focus-visible, .user-h-option:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.user-h-navigation .user-h-control { width: 100%; flex-direction: column; font-size: 12px; text-align: center; padding-inline: 3px; }
+.user-h-avatar {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid rgba(255,255,255,.55);
+  border-radius: 50%;
+  overflow: hidden;
+}
+.user-h-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.user-h-menu { position: relative; }
+.user-h-dropdown {
+  position: absolute;
+  z-index: 4;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+  min-width: 210px;
+  padding: 5px;
+  border-radius: 14px;
+  background: #fff;
+  color: #272b30;
+  box-shadow: 0 8px 26px rgba(0,0,0,.24);
+}
+.user-h-dropdown[hidden] { display: none; }
+.user-h-photo { display: flex; padding-bottom: 10px; }
+.user-h-photo .user-h-dropdown { inset-inline: 0 auto; }
+.user-h-navigation .user-h-dropdown { inset-inline: auto 0; }
+.user-h-option {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+  font: inherit;
+  cursor: pointer;
+}
+.user-h-option:hover, .user-h-option:focus-visible { background: #f3f1ef; }
+.user-h-option.is-danger { color: #a32027; }
+.user-h-check {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  margin-inline-start: auto;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+}
+.user-h-journal {
+  color: #25272a;
+  background: #f5f5f3;
+  border-radius: 14px;
+  padding: 10px;
+}
+.user-h-journal-note { margin: 0 0 10px; }
+.user-h-contact-actions { display: flex; justify-content: flex-end; color: #25272a; }
+@media (max-width: 375px) {
+  .user-h-navigation { gap: 3px; }
+  .user-h-navigation .user-h-control { padding-inline: 4px; }
+}

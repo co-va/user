@@ -74,7 +74,7 @@ function openPlatformDocument(document = {}) {
 
 function createState(initial = {}) {
   const journalDate = String(initial.journalDate || '').trim();
-  const tab = String(initial.tab || 'journal');
+  const tab = String(initial.tab || 'home');
   return {
     accountDraft: {},
     contactErrors: {},
@@ -91,10 +91,6 @@ function createState(initial = {}) {
       ? new Date(`${journalDate}T12:00:00`)
       : null,
     accountTab: tab,
-    accountDeckOpen: false,
-    accountDeckActive: tab === 'profile'
-      ? 'profile'
-      : (tab === 'contacts' || tab === 'contact-detail' ? 'contacts' : tab === 'integrations' ? 'integrations' : 'journal'),
     accountSelectedContactTenantId: tab === 'contact-detail' ? String(initial.tenantId || '') : '',
   };
 }
@@ -149,6 +145,8 @@ async function loadRelationships(state) {
 function shellCallbacks(root, state) {
   return {
     onStartRecord: startRecord,
+    onContacts: () => loadAccountContacts(root, state),
+    onRecords: () => loadAccountRecords(root, state),
     onLogout: () => {
       window.dispatchEvent(new Event('user:auth-logout'));
       clearAccount();
@@ -158,29 +156,44 @@ function shellCallbacks(root, state) {
       state.relationshipsPromise = null;
       state.accountRecords = [];
       state.accountRecordsLoaded = false;
+      state.accountTab = 'home';
+      delete state.personalJournalEnabled;
+      state.recordsPromise = null;
+      root.accountJournalDispose?.();
+      root.accountJournalDispose = null;
       state.error = '';
       renderEntry(root, state);
     },
   };
 }
 
-function installRelationshipLoading(root, state) {
-  root.userRelationshipState = state;
-  if (root.userRelationshipLoaderBound) return;
-  root.userRelationshipLoaderBound = true;
-  root.addEventListener('click', (event) => {
-    const target = event.target?.closest?.('[data-account-deck-item="contacts"]');
-    if (!target || !root.contains(target)) return;
-    const current = root.userRelationshipState;
-    if (!current || current.relationshipsLoaded) return;
-    void loadRelationships(current)
-      .then(() => {
-        if (!root.isConnected || root.userRelationshipState !== current) return;
-        if (current.accountTab !== 'contacts' && current.accountTab !== 'contact-detail') return;
-        return renderShell(root, current, shellCallbacks(root, current));
-      })
-      .catch(() => {});
-  }, true);
+function loadAccountContacts(root, state) {
+  if (state.relationshipsLoaded || state.relationshipsPromise) return;
+  void loadRelationships(state).then(() => {
+    if (!root.isConnected || root.userRelationshipState !== state || !state.account) return;
+    if (state.accountTab === 'contacts' && !state.accountSelectedContactTenantId) {
+      return renderShell(root, state, shellCallbacks(root, state));
+    }
+  }).catch(() => {});
+}
+
+function loadAccountRecords(root, state) {
+  if (state.accountRecordsLoaded || state.recordsPromise) return;
+  const account = state.account;
+  const pending = getGlobalAccountRecords().then((records) => {
+    if (!root.isConnected || root.userRelationshipState !== state || state.account !== account) return;
+    state.accountRecords = Array.isArray(records) ? records : [];
+    state.accountRecordsLoaded = true;
+    root.querySelector('[data-account-journal-root]')?.userJournalRefresh?.();
+  }).catch(() => {
+    if (root.userRelationshipState === state && state.account === account) {
+      const status = root.querySelector('[data-user-h-record-status]');
+      if (status) { status.hidden = false; status.textContent = 'Не удалось загрузить записи.'; }
+    }
+  }).finally(() => {
+    if (state.recordsPromise === pending) state.recordsPromise = null;
+  });
+  state.recordsPromise = pending;
 }
 
 async function renderHome(root, state) {
@@ -190,46 +203,13 @@ async function renderHome(root, state) {
     return;
   }
   state.account = account;
-  installRelationshipLoading(root, state);
-
-  const callbacks = shellCallbacks(root, state);
-  const tab = String(state.accountTab || 'journal');
-  if (tab === 'contacts' || tab === 'contact-detail') {
+  root.userRelationshipState = state;
+  if (state.accountTab === 'contacts' || state.accountTab === 'contact-detail') {
     await loadRelationships(state).catch(() => []);
   }
+  await renderShell(root, state, shellCallbacks(root, state));
 
-  // The Journal must be usable as soon as its shell exists; records are
-  // applied when Core answers, without blocking the first interactive frame.
-  const recordsPromise = tab === 'journal'
-    ? getGlobalAccountRecords()
-      .then((records) => ({ records, loaded: true }))
-      .catch(() => ({ records: [], loaded: false }))
-    : null;
-  await renderShell(root, state, callbacks);
-
-  if (tab === 'journal' && recordsPromise) {
-    void recordsPromise.then(({ records, loaded }) => {
-      if (!root.isConnected || root.userRelationshipState !== state || !state.account) return;
-      state.accountRecords = Array.isArray(records) ? records : [];
-      state.accountRecordsLoaded = loaded;
-      root.querySelector('[data-account-journal-root]')?.userJournalRefresh?.();
-      // Delay the expensive Contacts prefetch until Journal data is present.
-      // A tap on Contacts already starts/reuses loadRelationships immediately.
-      const warmContacts = () => {
-        if (root.isConnected && root.userRelationshipState === state
-            && !state.relationshipsLoaded && !state.relationshipsPromise) {
-          void loadRelationships(state).catch(() => []);
-        }
-      };
-      if (typeof window.requestIdleCallback === 'function') {
-        window.requestIdleCallback(warmContacts, { timeout: 2500 });
-      } else {
-        window.setTimeout(warmContacts, 500);
-      }
-    });
-  }
-
-  // Verification never blocks Journal or Contacts initial interaction.
+  // Verification never blocks the menu or its pages.
   if (root.isConnected && root.userRelationshipState === state) {
     void import('./email-verification-reminder.js')
       .then(({ offerAccountEmailVerificationReminder }) => offerAccountEmailVerificationReminder(root, state))

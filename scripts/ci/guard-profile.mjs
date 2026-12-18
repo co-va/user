@@ -4,9 +4,10 @@ const shell = read('user/account-shell.js');
 const personal = read('user/personal-data.js');
 const presentation = read('core/profile/card-presentation.js');
 
-assert(count(shell, "{ id: 'profile', label: 'Профиль' }") === 1, 'Profile root must exist exactly once');
-assert(shell.includes("return 'journal';"), 'Journal must remain the default User root');
-assert(count(shell, 'async function renderGlobalProfile(') === 1, 'Profile renderer must have one owner');
+assert(count(shell, "accountControl('profile', 'Профиль'") === 1, 'Profile menu entry must exist exactly once');
+assert(read('user/app.js').includes("initial.tab || 'home'"), 'H menu must be the default User root');
+assert(!shell.includes('v2CardDeck'), 'User H menu must not keep the old card deck');
+assert(count(shell, 'function renderGlobalProfile(') === 1, 'Profile renderer must have one owner');
 assert(count(shell, 'const ACCOUNT_PROFILE_CARD_APPEARANCE') === 1, 'Profile summary appearance must have one owner');
 assert(shell.includes("data: 'data-account-profile-card'"), 'Approved profile card entry is missing');
 assert(shell.includes('openAccountPersonalDataZ(root, state'), 'Profile card must open the canonical personal-data editor');

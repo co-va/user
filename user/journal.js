@@ -264,7 +264,7 @@ function openDayAction({ root, day, from, targetSource, rerender }) {
   const layer = mountModal(document.body, modal(`<div class="modal-actions">
     ${button('Событие', { variant: 'secondary', data: 'data-user-day-event' })}
     ${button('Заметка', { variant: 'secondary', data: 'data-user-day-note' })}
-    ${button('Записаться', { data: 'data-user-day-record' })}
+    ${button('Выбрать специалиста', { data: 'data-user-day-record' })}
   </div>`, {
     variant: 'x',
     xRole: 'action',
@@ -774,7 +774,14 @@ export function renderJournal(root, options = {}) {
     const views = VIEWS.map((view) => view.id === 'list'
       ? { ...view, notification: getServiceUnseenState().total > 0 }
       : view);
-    const rows = setV2ZHeaderRows(root, [viewNavigation({ views, activeView }), secondary]);
+    const primary = options.historyOnly ? '' : viewNavigation({ views, activeView });
+    let rows;
+    if (options.navigationRoot) {
+      options.navigationRoot.innerHTML = `<div>${primary}</div><div>${secondary}</div>`;
+      rows = Array.from(options.navigationRoot.children);
+    } else {
+      rows = setV2ZHeaderRows(root, [primary, secondary]);
+    }
     const primaryRoot = rows[0] || null;
     const secondaryRoot = rows[1] || null;
     root.innerHTML = '<div data-user-journal-view></div>';
@@ -819,7 +826,7 @@ export function renderJournal(root, options = {}) {
       });
     }
 
-    if (primaryRoot) initViewNavigation(primaryRoot, {
+    if (primaryRoot && !options.historyOnly) initViewNavigation(primaryRoot, {
       views: VIEWS,
       activeView,
       onChange: (nextView) => {

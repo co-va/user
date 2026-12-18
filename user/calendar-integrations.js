@@ -185,7 +185,7 @@ async function openProvider(root, provider, initialState = {}) {
 
 export async function renderAccountCalendarIntegrations(root) {
   if (!root) return;
-  root.innerHTML = `${workspaceHeaderContext({ title: 'Интеграции' })}<div data-account-calendar-list>${emptyState('Загрузка', 'Проверяем интеграции.')}</div>`;
+  root.innerHTML = `${root.closest('.user-integrations-q') ? '' : workspaceHeaderContext({ title: 'Интеграции' })}<div data-account-calendar-list>${emptyState('Загрузка', 'Проверяем интеграции.')}</div>`;
   try {
     const status = await getAccountCalendarStatus();
     const providers = [];
