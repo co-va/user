@@ -1455,7 +1455,8 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
   const creatorId = String(actor.accountId || recordedActor.accountId || '');
   const self = actor.type === 'self' || Boolean(creatorId && creatorId === String(state.account?.id || ''));
   const historicalName = String(record.historicalCreatorName || '').trim();
-  const creator = self ? '' : receiptProfessionalName(actor, state, record.tenantId)
+  const selfName = [state.account?.name, state.account?.surname].map((value) => String(value || '').trim()).filter(Boolean).join(' ');
+  const creator = self ? (overview ? selfName : '') : receiptProfessionalName(actor, state, record.tenantId)
     || receiptProfessionalName(recordedActor, state, record.tenantId)
     || receiptProfessionalName({ displayName: historicalName, type: actor.type || recordedActor.type }, state, record.tenantId);
   const removedBy = record.deleted ? receiptProfessionalName(record.deletedBy, state, record.tenantId) : '';

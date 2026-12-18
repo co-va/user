@@ -161,6 +161,7 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-overview-actions .user-h-control > svg { flex: none; width: 26px; height: 26px; fill: currentColor; stroke-width: 3px; }
 .user-overview-actions .user-h-option { justify-content: center; text-align: center; }
 [data-user-overview-bookings] .mini-card__record-stat--duration { visibility: hidden; }
+[data-user-overview-bookings] .mini-card--record-person .mini-card__record-moment { font-size: 16px; line-height: 18px; font-weight: 800; color: #111; }
 [data-history-receipt] .overview-receipt__place .overview-receipt__place-name { white-space: nowrap; }
 .overview-receipt__place-address { text-align: right; }
 .user-h-navigation .user-h-dropdown {
