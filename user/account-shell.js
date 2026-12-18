@@ -1481,10 +1481,17 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
   const debt = due > 0.009 && record.completed === true && !record.deleted
     && !cancelled && statuses.action !== 'cancelled'
     && record.attendance !== 'no-show' && statuses.visit !== 'no-show';
-  const arrival = overview ? String(record.from || '') : [record.from, record.to].filter(Boolean).join('–');
+  const arrival = String(record.from || '');
   const visit = [formatDate(record.date), arrival].filter(Boolean).join(' – ');
   const place = visitPlace(record, venue);
   const row = (label, value, extra = []) => `<div class="record-confirmation-notice__row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}${extra.filter(Boolean).map((part) => `<br><span>${escapeHtml(part)}</span>`).join('')}</strong></div>`;
+  const changes = events.filter((event) => ['rescheduled', 'cancelled'].includes(event?.type) && Number.isFinite(Date.parse(event?.at)));
+  if ((cancelled || statuses.action === 'cancelled') && !changes.some((event) => event.type === 'cancelled')
+      && Number.isFinite(Date.parse(record.cancelledAt))) {
+    changes.push({ type: 'cancelled', at: record.cancelledAt });
+  }
+  const changeRows = changes.sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
+    .map((event) => row(event.type === 'rescheduled' ? 'Перенос записи' : 'Отмена записи', receiptMoment(event.at))).join('');
   const serviceRows = [...requestProcedures(record), ...(Array.isArray(record.products) ? record.products : [])]
     .map((item) => {
       const title = String(item?.name || item?.title || '').trim();
@@ -1503,7 +1510,7 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
     : ['unpaid', 'partial', 'due', 'debt'].includes(paymentState) || due > 0.009 ? 'Не оплачено'
     : '—';
   return `<section class="record-confirmation-notice">
-    <h2 class="record-confirmation-notice__headline">Чек записи</h2>
+    <h2 class="record-confirmation-notice__headline">Запись</h2>
     ${row('Запись создана', creator || createdLabel || '—', creator ? [createdLabel] : [])}
     ${row('Время визита', visit || '—')}
     ${overview ? `<div class="overview-receipt__place">
@@ -1511,6 +1518,7 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
       ${place.address ? `<div class="overview-receipt__place-address history-receipt__service-name" title="${escapeHtml(place.address)}">${escapeHtml(place.address)}</div>` : ''}
     </div>` : ''}
     ${recordStatus ? row(record.deleted ? 'Статус записи' : 'Статус визита', recordStatus, record.deleted ? [removedBy, removedAt || '—'] : []) : ''}
+    ${changeRows}
     ${serviceRows ? `<div class="record-confirmation-notice__procedures">${serviceRows}</div>` : ''}
     ${total == null ? '' : row('Итого', money(total))}
     ${row('Статус оплаты', paymentStatus)}
@@ -1522,7 +1530,7 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
 async function openHistoryReceiptS(record, state, { overview = false, venue = null } = {}) {
   const layer = mountModal(document.body, modal(
     `<div data-history-receipt>${historyReceiptContent(record, state, { overview, venue })}</div>`,
-    { variant: 's', surface: 'app', title: 'Чек записи' },
+    { variant: 's', surface: 'app', title: 'Запись' },
   ));
   const host = layer?.querySelector('[data-history-receipt]');
   const id = record.id || record.sourceId || record.recordId;
