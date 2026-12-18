@@ -374,23 +374,6 @@ function renderDay(root, { date, records, navigationRoot, onChange }) {
     ...events.map(eventUsage),
   ]);
   const recordById = new Map(visible.map((record) => [recordId(record), record]).filter(([id]) => Boolean(id)));
-  root.querySelectorAll('[data-user-history-record-open]').forEach((card) => {
-    const open = () => {
-      const row = card.closest('[data-user-history-record]');
-      const record = recordById.get(row?.dataset.userHistoryRecord);
-      if (!record) return;
-      if (onOpenHistoryReceipt) void onOpenHistoryReceipt(record);
-      else openUserRecord(record);
-    };
-    card.addEventListener('click', (event) => {
-      if (!event.target.closest('button')) open();
-    });
-    card.addEventListener('keydown', (event) => {
-      if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
-      event.preventDefault();
-      open();
-    });
-  });
   const eventById = new Map(events.map((event) => [String(event?.id || ''), event]).filter(([id]) => Boolean(id)));
   const timeline = root.querySelector('[data-user-journal-timeline]');
   if (!timeline) return dispose;
@@ -685,6 +668,23 @@ function bindListItems(root, records, events, deletedNotices, rerender, onOpenHi
     if (record) openUserRecord(record);
   }));
 
+  root.querySelectorAll('[data-user-history-record-open]').forEach((card) => {
+    const open = () => {
+      const row = card.closest('[data-user-history-record]');
+      const record = recordById.get(row?.dataset.userHistoryRecord);
+      if (!record) return;
+      if (onOpenHistoryReceipt) void onOpenHistoryReceipt(record);
+      else openUserRecord(record);
+    };
+    card.addEventListener('click', (event) => {
+      if (!event.target.closest('button')) open();
+    });
+    card.addEventListener('keydown', (event) => {
+      if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+      open();
+    });
+  });
   const eventById = new Map(events.map((event) => [eventId(event), event]).filter(([id]) => Boolean(id)));
   root.querySelectorAll('[data-user-journal-event]').forEach((node) => node.addEventListener('click', () => {
     const event = eventById.get(String(node.dataset.userJournalEvent || ''));
