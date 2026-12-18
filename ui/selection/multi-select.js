@@ -3,6 +3,7 @@ import { escapeHtml } from '../utils/escape-html.js';
 export function selectionCheckbox({ value, label }) {
   return `<label class="ui-selection-checkbox" data-selection-action>
     <input type="checkbox" data-selection-value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}">
+    <span class="ui-selection-checkbox__mark" aria-hidden="true"></span>
   </label>`;
 }
 

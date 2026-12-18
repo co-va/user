@@ -253,10 +253,14 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-history-selection{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;margin-bottom:8px;color:#fff}
 .user-history-selection__counts{display:flex;align-items:center;gap:6px;min-width:0;font-size:14px;font-variant-numeric:tabular-nums}
 .user-history-selection__counts [data-history-count]{white-space:nowrap}
-.user-history-selection__counts .ui-selection-checkbox input{color-scheme:dark;accent-color:var(--user-h-icon-ink)}
 .user-history-selection [data-history-remove-selected][hidden]{display:none}
-.ui-selection-checkbox{display:inline-grid;place-items:center;align-self:center;justify-self:center;width:36px;height:36px;cursor:pointer}
-.ui-selection-checkbox input{margin:0;width:19px;height:19px;cursor:inherit;accent-color:var(--surface-dark)}
+.ui-selection-checkbox{position:relative;display:inline-grid;place-items:center;align-self:center;justify-self:center;width:36px;height:36px;cursor:pointer}
+.ui-selection-checkbox input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:inherit}
+.ui-selection-checkbox__mark{pointer-events:none;box-sizing:border-box;width:28px;height:28px;border:1px solid var(--border);border-radius:8px;display:grid;place-items:center;background:var(--white)}
+.ui-selection-checkbox input:is(:checked,:indeterminate)+.ui-selection-checkbox__mark{border-color:var(--text)}
+.ui-selection-checkbox input:checked+.ui-selection-checkbox__mark::after{content:'✓';color:var(--text);font-size:19px;font-weight:800;line-height:1}
+.ui-selection-checkbox input:indeterminate+.ui-selection-checkbox__mark::after{content:'−';color:var(--text);font-size:19px;font-weight:800;line-height:1}
+.ui-selection-checkbox input:focus-visible+.ui-selection-checkbox__mark{outline:2px solid var(--text-secondary);outline-offset:2px}
 .user-history-event .ui-selection-checkbox{position:absolute;inset-block-start:10px;inset-inline-start:8px;z-index:1}
 .user-history-event .note-sticker--event:has(.ui-selection-checkbox) .note-sticker__title{padding-inline-start:32px}
 .user-history-record .mini-card__record-main :is(.mini-card__record-identity,.mini-card__record-status){text-align:left}
