@@ -31,7 +31,7 @@ export function v2BackIcon() {
 }
 
 export function v2ZDismissAffordance() {
-  return `<button type="button" data-v2-z-dismiss aria-label="Смахнуть экран вправо" style="${Z_DISMISS_STYLE}"><svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))"><path d="M7 4l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+  return `<button type="button" data-v2-z-dismiss aria-label="Назад" style="${Z_DISMISS_STYLE}">${v2BackIcon()}</button>`;
 }
 
 export function bindV2ZDismissAffordance(surface, { onDismiss = null, isEnabled = null } = {}) {

@@ -114,6 +114,20 @@ try {
   const editor = page.locator('.modal--profile-editor');
   await editor.waitFor({ state: 'visible' });
   const toolbar = editor.locator('[data-v2-q-header]');
+  const backShapes = await page.evaluate(async () => {
+    const { v2QHeader, v2ZHeader } = await import('/ui/v2/z-layout.js');
+    const parse = (html) => {
+      const probe = document.createElement('template');
+      probe.innerHTML = html;
+      const back = probe.content.querySelector('[data-v2-z-dismiss]');
+      return [back.getAttribute('aria-label'), back.querySelector('path').getAttribute('d')];
+    };
+    return [parse(v2QHeader()), parse(v2ZHeader())];
+  });
+  assert.deepEqual(backShapes, [
+    ['Назад', 'm9 10-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4'],
+    ['Назад', 'm9 10-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4'],
+  ], 'All standard Q and Z headers use the single common back icon');
   const photo = toolbar.getByRole('button', { name: 'Фото', exact: true });
   assert.equal(await photo.evaluate((button) => getComputedStyle(button).backgroundColor), 'rgb(255, 255, 255)');
   await editor.locator('input[name="name"]').fill('Черновик');
