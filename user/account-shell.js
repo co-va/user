@@ -1494,7 +1494,10 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
     <h2 class="record-confirmation-notice__headline">Чек записи</h2>
     ${row('Запись создана', creator || createdLabel || '—', creator ? [createdLabel] : [])}
     ${row('Время визита', visit || '—')}
-    ${overview ? row('Место визита', place.name || place.address || '—', place.name ? [place.address] : []) : ''}
+    ${overview ? `<div class="overview-receipt__place">
+      <div class="record-confirmation-notice__row"><span>Место визита</span><strong class="overview-receipt__place-name history-receipt__service-name" title="${escapeHtml(place.name)}">${escapeHtml(place.name || (place.address ? '' : '—'))}</strong></div>
+      ${place.address ? `<div class="overview-receipt__place-address history-receipt__service-name" title="${escapeHtml(place.address)}">${escapeHtml(place.address)}</div>` : ''}
+    </div>` : ''}
     ${recordStatus ? row('Статус записи', recordStatus, record.deleted ? [removedBy, removedAt || '—'] : []) : ''}
     ${serviceRows ? `<div class="record-confirmation-notice__procedures">${serviceRows}</div>` : ''}
     ${total == null ? '' : row('Итого', money(total))}
