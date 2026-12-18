@@ -8,6 +8,8 @@ import { chromium } from 'playwright';
 // The H menu must render before personal history is requested; navigation must not remount
 // the whole shell after the response. No live customer data is involved.
 const baseDir = process.cwd();
+const index = await readFile(resolve(baseDir, 'index.html'), 'utf8');
+const styles = [...index.matchAll(/<link\s+rel="stylesheet"\s+href="[^"]+"[^>]*>/g)].map(([link]) => link).join('');
 let releaseHistory;
 let recordsRequested = 0;
 const pendingHistory = new Promise((resolve) => { releaseHistory = resolve; });
@@ -19,7 +21,7 @@ const server = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://127.0.0.1').pathname;
   if (path === '/__performance__') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"><main id="user-content"></main></div></body></html>');
+    res.end(`<!doctype html><html><head><base href="/"><meta name="viewport" content="width=device-width,initial-scale=1">${styles}</head><body><div id="app" class="app-shell"><main id="user-content" class="app-content"></main></div></body></html>`);
     return;
   }
   if (path === '/account/me') return send(res, { id: 'perf-account', name: 'Тест', surname: 'Скорость', email: 'fixture@example.com' });
@@ -56,7 +58,7 @@ try {
     window.__USER_API_BASE__ = location.origin;
     localStorage.setItem('user.account.token', 'perf-only-token');
   });
-  await page.goto(pageUrl, { waitUntil: 'domcontentloaded' });
+  await page.goto(pageUrl, { waitUntil: 'load' });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.evaluate(() => {
@@ -73,7 +75,11 @@ try {
   await h.getByRole('button', { name: 'Действия профиля' }).click();
   for (const text of ['Изменить пароль', 'Выйти', 'Удалить профиль']) assert.equal(await h.getByRole('button', { name: text, exact: true }).count(), 1);
   await h.getByRole('button', { name: 'Фото', exact: true }).click();
-  await h.getByRole('button', { name: 'Загрузить фото', exact: true }).waitFor({ state: 'visible', timeout: 5000 });
+  await h.getByRole('button', { name: 'Загрузить фото', exact: true }).waitFor({ state: 'visible', timeout: 5000 }).catch(async (error) => {
+    const expanded = await h.getByRole('button', { name: 'Фото', exact: true }).getAttribute('aria-expanded');
+    const menus = await h.locator('[data-user-h-dropdown]').evaluateAll((nodes) => nodes.map((node) => [node.hidden, node.textContent]));
+    throw new Error('Photo menu: ' + JSON.stringify({ expanded, menus }) + '\\n' + error.message);
+  });
   assert.equal(await h.getByRole('button', { name: 'Изменить пароль', exact: true }).count(), 0, 'Only one dropdown may be open');
   await h.getByRole('button', { name: 'Назад в меню' }).click();
   await h.locator('[data-user-h-tab="contacts"]').click();
