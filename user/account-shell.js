@@ -681,9 +681,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     context: 'account',
     historyOnly: history,
     historyQuery,
-    onOpenHistoryReceipt: history ? (record) => openGlobalContactRecordQ(
-      { tenantId: record.tenantId }, { name: record.workplaceName }, { id: record.id || record.sourceId || record.recordId },
-    ) : null,
+    onOpenHistoryReceipt: history ? openHistoryReceiptS : null,
     navigationRoot: root.querySelector('[data-user-h-journal-nav]'),
     initialView: history ? 'list' : undefined,
     initialDate: state.accountJournalDate instanceof Date ? state.accountJournalDate : undefined,
@@ -1271,6 +1269,79 @@ function contactHistoryMiniCard(workplace, request, index, { canRepeat = false, 
     data: `data-global-contact-history="${index}"${current ? ' data-v2-rail-current' : ''}`,
     aria: `Открыть запись ${formatDate(request.date)}`,
   });
+}
+
+function receiptAmount(value) {
+  if (value == null || value === '') return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
+}
+
+function historyReceiptContent(record) {
+  const events = Array.isArray(record.history) ? record.history : [];
+  const created = events.filter((event) => event?.type === 'created' && Number.isFinite(Date.parse(event?.at)))
+    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))[0];
+  const createdAt = created?.at || record.createdAt;
+  const cancelled = ['cancelled', 'canceled'].includes(String(record.status || '').toLowerCase());
+  const ended = record.completed === true || events.some((event) => event?.type === 'completed');
+  const workStatus = record.deleted ? 'Запись удалена' : cancelled ? 'Запись отменена'
+    : record.attendance === 'no-show' ? 'Неявка'
+    : ended ? 'Работа закрыта'
+    : record.completed === false ? 'Работа не закрыта' : 'Статус не указан';
+  const payment = record.payment || {};
+  const paid = receiptAmount(payment.paid);
+  const due = receiptAmount(payment.due);
+  const total = receiptAmount(record.finance?.planTotal);
+  const state = String(payment.state || '').toLowerCase();
+  const debt = due > 0.009 && (state === 'debt' || ended || record.attendance === 'arrived');
+  const length = [record.from, record.to].filter(Boolean).join('–');
+  const visit = [formatDate(record.date), length].filter(Boolean).join(' – ');
+  const row = (label, value) => `<div class="record-confirmation-notice__row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
+  const serviceRows = [...requestProcedures(record), ...(Array.isArray(record.products) ? record.products : [])]
+    .map((item) => {
+      const title = String(item?.name || item?.title || '').trim();
+      const price = item?.cost ?? item?.price;
+      const amount = receiptAmount(typeof price === 'object' && price !== null ? price.minimum ?? price.amount ?? price.from : price);
+      const text = String(item?.priceText || item?.costText || item?.displayPrice || '').trim();
+      return title ? row(title, text || (amount == null ? '' : money(amount))) : '';
+    }).join('');
+  const paymentStatus = state === 'paid' ? 'Оплачено'
+    : (state === 'partial' || (paid > 0.009 && due > 0.009)) ? 'Частично оплачено'
+    : state === 'unpaid' || (paid === 0 && due > 0.009) ? 'Не оплачено'
+    : paid > 0.009 ? 'Оплата проведена' : 'Нет данных об оплате';
+  return `<section class="record-confirmation-notice">
+    <h2 class="record-confirmation-notice__headline">Чек записи</h2>
+    ${row('Запись создана', shortDateTime(createdAt, 'Не указано'))}
+    ${row('Время визита', visit || 'Не указано')}
+    ${row('Работа', workStatus)}
+    ${serviceRows ? `<div class="record-confirmation-notice__procedures">${serviceRows}</div>` : ''}
+    ${total == null ? '' : row('Итого', money(total))}
+    ${row('Оплата', paymentStatus)}
+    ${paid == null ? '' : row('Внесено', money(paid))}
+    ${due == null ? '' : row(debt ? 'Задолженность' : 'Остаток к оплате', money(due))}
+    ${debt ? '<p class="muted">Часть суммы по визиту ещё не оплачена.</p>' : ''}
+    ${paid > 0.009 ? '<p class="muted">Разбивка по способам оплаты недоступна.</p>' : ''}
+  </section>`;
+}
+
+async function openHistoryReceiptS(record) {
+  const layer = mountModal(document.body, modal(
+    `<div data-history-receipt>${historyReceiptContent(record)}</div>`,
+    { variant: 's', surface: 'app', title: 'Чек записи' },
+  ));
+  const host = layer?.querySelector('[data-history-receipt]');
+  const id = record.id || record.sourceId || record.recordId;
+  if (!host || record.deleted || !record.tenantId || !id) return layer;
+  try {
+    const detail = await getGlobalContactRecord(record.tenantId, id);
+    if (host.isConnected && detail && typeof detail === 'object') {
+      host.innerHTML = historyReceiptContent({ ...record, ...detail });
+    }
+  } catch {
+    // The contact receipt endpoint exposes only completed bookings. The authorized
+    // History response is still a valid read-only source for the open booking.
+  }
+  return layer;
 }
 
 function contactReceiptBody(workplace, request) {

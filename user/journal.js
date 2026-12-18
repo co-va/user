@@ -379,8 +379,8 @@ function renderDay(root, { date, records, navigationRoot, onChange }) {
       const row = card.closest('[data-user-history-record]');
       const record = recordById.get(row?.dataset.userHistoryRecord);
       if (!record) return;
-      if (record.deleted === true || !record.tenantId || !onOpenHistoryReceipt) openUserRecord(record);
-      else void onOpenHistoryReceipt(record);
+      if (onOpenHistoryReceipt) void onOpenHistoryReceipt(record);
+      else openUserRecord(record);
     };
     card.addEventListener('click', (event) => {
       if (!event.target.closest('button')) open();
