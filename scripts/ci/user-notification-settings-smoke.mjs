@@ -62,7 +62,7 @@ try{
       await renderGlobalAccount(root,state,{});
     });
     await page.locator('[data-user-h-notifications]').click();
-    const sheet=page.locator('.modal--account-controls[data-v2-x-role]');
+    const sheet=page.locator('[data-v2-x-role] > .modal--account-controls');
     await sheet.waitFor({state:'visible'});
     assert.equal(await sheet.locator('[data-v2-q-header]').count(),0,'Profile bell opens X, not Q');
     await sheet.getByRole('button',{name:'Открыть Условия использования',exact:true}).waitFor();
