@@ -739,7 +739,10 @@ async function openUserRecordReminder(record) {
         if (getAccountToken() !== token) throw new Error('Войди снова, чтобы сохранить напоминание.');
         const result = await accountRequest(path, {
           auth: true, method: 'PUT',
-          body: JSON.stringify({ reminder: { enabled: reminder.enabled, offsetsMinutes: reminder.offsetsMinutes } }),
+          body: JSON.stringify({ reminder: {
+            enabled: reminder.enabled, offsetsMinutes: reminder.offsetsMinutes,
+            disabledOffsetsMinutes: reminder.disabledOffsetsMinutes,
+          } }),
         }, 'Не удалось сохранить напоминание.');
         return result?.reminder;
       },

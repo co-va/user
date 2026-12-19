@@ -169,7 +169,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
 `}
       ${field({ label: 'Наименование', name: 'title', value: current.title, required: true })}
       ${textareaField({ label: 'Описание', name: 'description', value: current.description, rows: 6 })}
-      ${personalReminderMarkup(current.reminder, { kind: 'event' })}
+      ${personalReminderMarkup(current.reminder, { kind: 'event', date: current.date, from: current.from })}
     </form>${editImmediately ? '<div data-user-event-edit-notes></div>' + removalAction() : ''}${xActions}`;
     if (editImmediately) {
       bindRemoval(root);

@@ -29,7 +29,7 @@ export function userNoteEditorMarkup(note = {}, {
     })}
     ${field({ label: 'Наименование', name: 'title', value: note.title || '' })}
     ${textareaField({ label: 'Текст', name: 'text', value: note.text || '', rows: 8, placeholder: 'Текст заметки' })}
-    ${personalReminderMarkup(note.reminder, { kind: 'note', noteTime: note.from })}
+    ${personalReminderMarkup(note.reminder, { kind: 'note', date: note.date, from: note.from })}
   </form>`;
 }
 

@@ -44,7 +44,7 @@ export function createUserEventFlow({ owner, date, chooseDate = false, timeHint 
 `}
         ${field({ label: 'Наименование', name: 'title', value: state.title, required: true })}
         ${textareaField({ label: 'Описание', name: 'description', value: state.description, rows: 6 })}
-        ${personalReminderMarkup(state.reminder, { kind: 'event' })}
+        ${personalReminderMarkup(state.reminder, { kind: 'event', date: state.date, from: state.from })}
       </form>`,
       action: { label: 'Создать', data: 'data-user-event-create-submit' },
     });
