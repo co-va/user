@@ -62,9 +62,9 @@ import {
   workplaceCardAppearance,
   workplaceCardFields,
 } from '../core/profile/card-presentation.js';
-import { renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
+import { openUserRecordActions, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
 import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
-import { getServiceUnseenState, markRecordsSeen } from '../core/notifications/service-unseen.js';
+import { getServiceUnseenState, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { v2HorizontalRail } from '../ui/v2/index.js';
 import { initNoteReels, noteReels } from '../ui/note/index.js';
 import { openUserNoteView } from './note-view.js';
@@ -233,24 +233,37 @@ function accountProfileControl() {
   return accountControl('profile', 'Профиль', 'data-user-h-tab="profile" data-user-h-d');
 }
 
-export function overviewBookings(records, now = Date.now()) {
+function overviewBookingRows(records) {
   return (Array.isArray(records) ? records : []).map((record) => {
     const date = String(record?.date || '').slice(0, 10);
-    const from = String(record?.from || '').slice(0, 5);
+    const from = String(record?.from || '00:00').slice(0, 5);
     const to = String(record?.to || '').slice(0, 5);
     const starts = Date.parse(`${date}T${from}:00`);
     let ends = Date.parse(`${date}T${to}:00`);
+    if (!Number.isFinite(ends)) ends = starts;
     if (Number.isFinite(starts) && ends < starts) {
       const overnight = new Date(ends);
       overnight.setDate(overnight.getDate() + 1);
       ends = overnight.getTime();
     }
     return { record, starts, ends };
-  }).filter(({ record, starts, ends }) => {
-    const status = String(record?.status || '').toLowerCase();
-    return Number.isFinite(starts) && ends > now && !record.deleted && !record.completed
-      && record.attendance !== 'no-show' && !['cancelled', 'canceled', 'deleted', 'completed', 'no-show'].includes(status);
-  }).sort((a, b) => a.starts - b.starts);
+  }).filter(({ record, starts }) => Number.isFinite(starts) && !record.deleted
+    && String(record.status || '').toLowerCase() !== 'deleted')
+    .sort((a, b) => a.starts - b.starts);
+}
+
+function activeOverviewBooking({ record, ends }, now) {
+  const state = String(record.status || '').toLowerCase();
+  return ends > now && !record.completed && record.attendance !== 'no-show'
+    && !['cancelled', 'canceled', 'completed', 'no-show'].includes(state);
+}
+
+export function overviewBookings(records, now = Date.now()) {
+  const rows = overviewBookingRows(records);
+  const active = rows.filter((entry) => activeOverviewBooking(entry, now));
+  if (active.length) return active;
+  const last = rows.at(-1);
+  return last ? [{ ...last, past: true }] : [];
 }
 
 function overviewProgramTime(program = {}) {
@@ -263,7 +276,7 @@ function overviewProgramId(program = {}) {
 }
 
 function projectOverviewProgramSnapshot(programs, previous, now = Date.now()) {
-  const rows = programs.filter((program) => program?.type === 'deposit' && overviewProgramId(program));
+  const rows = programs.filter((program) => program?.type === 'deposit' && String(program.status || '').toLowerCase() === 'active' && overviewProgramId(program));
   const known = new Set((previous?.rows || []).map(overviewProgramId));
   const firstSeen = new Map(previous?.firstSeen || []);
   if (previous?.rows) rows.forEach((program) => {
@@ -294,21 +307,38 @@ function overviewDayKey(time = Date.now()) {
     .map((value, index) => String(value).padStart(index ? 2 : 4, '0')).join('-');
 }
 
-function overviewNotes(notes, now = Date.now()) {
-  const day = overviewDayKey(now);
-  return notes.filter((note) => !note.date || note.date === day)
-    .sort((a, b) => Number(Boolean(b.date)) - Number(Boolean(a.date))
-      || String(b.createdAt).localeCompare(String(a.createdAt)));
+function overviewNotes(notes) {
+  return notes.filter((note) => !note.date)
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+function historyNotesTime(note) {
+  const time = Date.parse(note.date ? note.date.slice(0, 10) + 'T00:00:00' : (note.updatedAt || note.createdAt || ''));
+  return Number.isFinite(time) ? time : 0;
 }
 
 function overviewEvents(events, now = Date.now()) {
-  return events.map((event) => {
+  const rows = events.map((event) => {
     const start = Date.parse(`${event.date}T${event.from || '00:00'}`);
     const end = new Date(`${event.date}T${event.to || '00:00'}`);
-    if (!event.to || end.getTime() <= start) end.setDate(end.getDate() + 1);
+    if (!event.to || end.getTime() < start) end.setDate(end.getDate() + 1);
     return { event, start, end: end.getTime() };
-  }).filter(({ event, start, end }) => !event.deleted && !['cancelled', 'canceled'].includes(event.status)
-    && Number.isFinite(start) && end > now).sort((a, b) => a.start - b.start);
+  }).filter(({ event, start }) => !event.deleted
+    && !['deleted', 'cancelled', 'canceled'].includes(String(event.status || '').toLowerCase())
+    && Number.isFinite(start)).sort((a, b) => a.start - b.start);
+  const active = rows.filter(({ end }) => end > now);
+  const last = rows.at(-1);
+  return active.length ? active : last ? [last] : [];
+}
+
+function overviewVisitStatus(record, past) {
+  const status = String(record.status || '').toLowerCase();
+  if (['cancelled', 'canceled'].includes(status)) return { label: 'Отмена записи', key: 'cancelled' };
+  if (record.attendance === 'no-show' || status === 'no-show') return { label: 'Неявка', key: 'cancelled' };
+  if (record.completed || status === 'completed') return { label: 'Визит завершён', key: 'completed' };
+  if (past) return { label: 'Прошедшая запись', key: 'past' };
+  if (record.confirmed) return { label: 'Подтверждённый визит', key: 'confirmed' };
+  return { label: 'Ожидание визита', key: 'waiting' };
 }
 
 function renderAccountMenu(root, state, handlers) {
@@ -366,6 +396,8 @@ function renderAccountMenu(root, state, handlers) {
   let requests = Promise.resolve();
   let programLoad = null;
   let shown = [];
+  const hiddenBookings = new Set();
+  const bookingKey = (tenantId, id) => JSON.stringify([String(tenantId || ''), String(id || '')]);
   let expiry = null;
   let calendarExpiry = null;
   let leadKey = '';
@@ -384,6 +416,13 @@ function renderAccountMenu(root, state, handlers) {
       event.preventDefault();
     }
     const record = shown[Number(card.dataset.userOverviewReceipt)]?.record;
+    const control = event.target.closest('[data-user-overview-record-menu]');
+    if (control) {
+      if (event.type === 'click' && record) openUserRecordActions(control, record, {
+        canRemove: true, clipRoot: host.closest('.user-h-body'),
+      });
+      return;
+    }
     if (record) {
       void openHistoryReceiptS(record, state, { overview: true, venue: venues.get(venueKey(record)) });
       if (remindersFor(record).length) void markRecordsSeen([recordId(record)]);
@@ -391,6 +430,16 @@ function renderAccountMenu(root, state, handlers) {
   };
   host.addEventListener('click', openReceipt);
   host.addEventListener('keydown', openReceipt);
+  window.addEventListener('cova:user-record-hidden', ({ detail }) => {
+    if (!detail?.tenantId || !detail?.recordId) return;
+    hiddenBookings.add(bookingKey(detail.tenantId, detail.recordId));
+    renderBookings();
+  }, { signal: listener.signal });
+  void loadJournalHiddenRecords().then((items) => {
+    if (!alive()) return;
+    for (const item of items) hiddenBookings.add(bookingKey(item.tenantId, item.recordId));
+    renderBookings();
+  }).catch(() => {});
 
   function renderNotes() {
     if (!alive()) return;
@@ -402,8 +451,9 @@ function renderAccountMenu(root, state, handlers) {
     notesHost.overviewMarkup = markup;
     notesHost.innerHTML = markup;
     const rail = notesHost.querySelector('[data-v2-horizontal-rail]');
-    if (rail && notesHost.overviewDate === overviewDayKey()) rail.scrollLeft = offset;
-    notesHost.overviewDate = overviewDayKey();
+    const lead = String(notes[0]?.id || '');
+    if (rail && notesHost.overviewLead === lead) rail.scrollLeft = offset;
+    notesHost.overviewLead = lead;
     initNoteReels(notesHost, {
       onOpen: ({ noteId }) => openUserNoteView(noteId, {
         noteActions: accountNoteActions, targetSource: source, fromOverview: true, onSaved: renderNotes, onDeleted: renderNotes,
@@ -430,7 +480,7 @@ function renderAccountMenu(root, state, handlers) {
     }
     const tomorrow = new Date(now);
     tomorrow.setHours(24, 0, 0, 0);
-    const next = Math.min(tomorrow.getTime(), ...events.map(({ end }) => end));
+    const next = Math.min(tomorrow.getTime(), ...events.map(({ end }) => end).filter((end) => end > now));
     calendarExpiry = setTimeout(() => { renderNotes(); renderEvents(); }, next - now + 1);
     if (typeof createdId === 'string' && createdId) {
       const rail = eventsHost.querySelector('[data-v2-horizontal-rail]');
@@ -513,17 +563,18 @@ function renderAccountMenu(root, state, handlers) {
     const now = Date.now();
     const rail = host.querySelector('[data-v2-horizontal-rail]');
     const offset = rail?.scrollLeft || 0;
-    shown = overviewBookings(records(), now);
+    shown = overviewBookings((records() || []).filter((record) =>
+      !hiddenBookings.has(bookingKey(record.tenantId, recordId(record)))), now);
     const lead = shown[0]?.record;
     const newLead = lead ? JSON.stringify([lead.tenantId, recordId(lead)]) : '';
-    const cards = shown.map(({ record }, index) => {
+    const cards = shown.map(({ record, past }, index) => {
       const venue = visitPlace(record, venues.get(venueKey(record)));
       const provider = bookingProfessionalName(record, state);
       const reminders = remindersFor(record);
       const reminder = reminders.length ? ' data-user-overview-reminder' : '';
       return userRecordMiniCard(record, {
-        showActions: false,
-        overview: { place: venue.name || venue.address, provider, data: `data-user-overview-receipt="${index}"${reminder}` },
+        showActions: Boolean(past),
+        overview: { place: venue.name || venue.address, provider, visitStatus: overviewVisitStatus(record, past), data: `data-user-overview-receipt="${index}"${reminder}` },
       });
     });
     const markup = cards.length ? `<section class="user-overview-section"><h2 class="user-overview-section__title">Запись</h2>${cards.length > 1 ? miniCardRail(cards, { className: 'user-overview-records-rail' }) : miniCardStack(cards)}</section>` : '';
@@ -563,7 +614,8 @@ function renderAccountMenu(root, state, handlers) {
   host.userOverviewRefresh = refresh;
   window.addEventListener('va-tools:service-unseen', renderBookings, { signal: listener.signal });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); }, { signal: listener.signal });
-  root.accountOverviewDispose = () => { clearTimeout(expiry); clearTimeout(calendarExpiry); listener.abort(); };
+  const programRefresh = setInterval(() => { if (!document.hidden) loadPrograms(); }, 60_000);
+  root.accountOverviewDispose = () => { clearTimeout(expiry); clearTimeout(calendarExpiry); clearInterval(programRefresh); listener.abort(); };
   refresh();
   void loadAccountNotes().then(renderNotes).catch(() => {});
   void loadAccountEvents().then(renderEvents).catch(() => {});
@@ -1052,11 +1104,14 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     const drawNotes = () => {
       if (!historyNotes.isConnected || !state.account) return;
       const records = targetSourceFor(() => state.accountRecords);
-      const notes = getAccountNotes().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      const notes = getAccountNotes().sort((a, b) => historyNotesTime(b) - historyNotesTime(a)
+        || String(b.createdAt).localeCompare(String(a.createdAt)));
       const scroll = historyNotes.querySelector('[data-v2-horizontal-rail]')?.scrollLeft || 0;
       historyNotes.innerHTML = noteReels(notes, { showDate: true, targetLabel: (note) => noteTargetLabel(note, { source: records }) });
       const rail = historyNotes.querySelector('[data-v2-horizontal-rail]');
-      if (rail) rail.scrollLeft = scroll;
+      const lead = String(notes[0]?.id || '');
+      if (rail && historyNotes.leadNote === lead) rail.scrollLeft = scroll;
+      historyNotes.leadNote = lead;
       initNoteReels(historyNotes, { onOpen: ({ noteId }) => openUserNoteView(noteId, {
         noteActions: accountNoteActions, targetSource: records, fromOverview: true, onSaved: drawNotes, onDeleted: drawNotes,
       }) });
@@ -1735,13 +1790,13 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
   const removedAt = record.deleted ? receiptMoment(record.deletedAt) : '';
   const statuses = requestStatuses(record);
   const cancelled = ['cancelled', 'canceled'].includes(String(record.status || '').toLowerCase());
-  const expectedVisit = overview || overviewBookings([record]).length > 0;
+  const expectedVisit = overviewBookingRows([record]).some((entry) => activeOverviewBooking(entry, Date.now()));
   const recordStatus = record.deleted ? 'Удалена'
     : cancelled || statuses.action === 'cancelled' ? 'Отмена записи'
     : record.attendance === 'no-show' || statuses.visit === 'no-show' ? 'Неявка'
     : record.completed === true ? 'Визит завершён'
     : record.confirmed === true ? 'Подтверждённый визит'
-    : expectedVisit ? 'Ожидание визита' : '';
+    : expectedVisit ? 'Ожидание визита' : overview ? 'Прошедшая запись' : '';
   const payment = record.payment || {};
   const paid = receiptAmount(payment.paid);
   const due = receiptAmount(payment.due);

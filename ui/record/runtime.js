@@ -195,6 +195,7 @@ export function recordTimeRows(items = [], {
 export function recordMiniCard({
   confirmation = false,
   viewer = false,
+  viewerSubtitle = '',
   workplace = '',
   status = '',
   statusTone = '',
@@ -227,7 +228,7 @@ export function recordMiniCard({
       headerMode: viewer ? 'person' : '',
       moment: [date, to && from && to !== from ? `${from}–${to}` : from].filter(Boolean).join(' · '),
       identity: viewer ? (workplace || 'Рабочее пространство') : identity,
-      phone: viewer ? (statusTone ? '' : status) : phone,
+      phone: viewer ? (viewerSubtitle || (statusTone ? '' : status)) : phone,
       status: viewer && statusTone ? status : '',
       statusTone: viewer ? statusTone : '',
       services: serviceLines,

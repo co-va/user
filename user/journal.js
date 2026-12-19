@@ -174,11 +174,12 @@ export function userRecordMiniCard(record, { history = false, showActions = true
     confirmation: true,
     viewer: true,
     workplace: overview?.place || workplace || 'Запись',
-    status: overview?.provider || (historyStatus?.label ?? status),
-    statusTone: historyStatus?.key,
+    status: overview?.visitStatus?.label || (historyStatus?.label ?? status),
+    statusTone: overview?.visitStatus?.key || historyStatus?.key,
+    viewerSubtitle: overview?.provider || '',
     date: shortDate(record?.date, ''),
     from: String(record?.from || ''),
-    to: overview ? '' : String(record?.to || ''),
+    to: '',
     identity: [person.uei, person.name, person.surname].map((part) => String(part || '').trim()).filter(Boolean).join(' '),
     phone: String(person.phone || ''),
     procedures,
@@ -190,9 +191,9 @@ export function userRecordMiniCard(record, { history = false, showActions = true
     selectionAction: history && deleted && canRepeat ? { value: 'r' + recordKey(record), label: 'Выбрать удалённую запись' } : null,
     data: overview?.data || (history ? 'data-user-history-record-open' : ''),
     aria: overview ? 'Открыть запись' : history ? (deleted ? 'Открыть удалённую запись' : 'Открыть запись') : '',
-    compactAction: showActions && canRepeat ? (history ? {
+    compactAction: showActions && canRepeat ? ((history || overview) ? {
       label: '⋯',
-      data: 'data-user-history-menu="record" aria-expanded="false"',
+      data: overview ? 'data-user-overview-record-menu aria-expanded="false"' : 'data-user-history-menu="record" aria-expanded="false"',
       aria: 'Действия записи',
       headerAction: true,
     } : { label: '↻', data: 'data-user-record-repeat', aria: 'Повторить запись' }) : null,
@@ -704,31 +705,31 @@ function bindListItems(root, records, events, deletedNotices, rerender, onOpenHi
       if (isEvent) return openUserEventActions(control, item, {
         eventActions: accountEventActions, onChanged: rerender, clipRoot: control.closest('.user-h-history'),
       });
-      const option = (id, label, icon = '', danger = false) =>
-        `<button type="button" class="user-h-option${danger ? ' is-danger' : ''}" data-history-action="${id}">${icon}<span>${label}</span></button>`;
-      const primary = option('repeat', 'Повторить запись', '<span class="user-history-menu-icon" aria-hidden="true">↻</span>');
-      const canRemove = item.deleted === true;
-      const panel = openAnchoredPicker(control, primary + (canRemove ? option('delete', 'Удалить', '', true) : ''), {
-        minWidth: 188, list: true, clipRoot: control.closest('.user-h-history'),
-      });
-      if (!panel) return;
-      panel.querySelector('button').focus({ preventScroll: true });
-      panel.addEventListener('click', (click) => {
-        const action = click.target.closest('[data-history-action]')?.dataset.historyAction;
-        if (!action) return;
-        panel.closePicker();
-        if (action === 'repeat') return repeatUserRecord(item);
-        if (action === 'delete' && canRemove) {
-          const tenantId = String(item.tenantId || '');
-          const id = recordId(item);
-          return confirmRemoval({
-            title: 'Убрать запись из истории?',
-            message: 'Запись больше не будет показываться в твоей истории. У специалиста ничего не изменится.',
-            onConfirm: () => hideJournalRecord(tenantId, id),
-            onRemoved: () => window.dispatchEvent(new CustomEvent('cova:user-record-hidden', { detail: { tenantId, recordId: id } })),
-          });
-        }
-      });
+      openUserRecordActions(control, item, { canRemove: item.deleted === true });
+    });
+  });
+}
+
+export function openUserRecordActions(control, item, { canRemove = false, clipRoot = control.closest('.user-h-history') } = {}) {
+  const panel = openAnchoredPicker(control, `
+    <button type="button" class="user-h-option" data-history-action="repeat"><span class="user-history-menu-icon" aria-hidden="true">↻</span><span>Повторить запись</span></button>
+    ${canRemove ? '<button type="button" class="user-h-option is-danger" data-history-action="delete">Убрать из списка</button>' : ''}
+  `, { minWidth: 188, list: true, clipRoot });
+  if (!panel) return;
+  panel.querySelector('button')?.focus({ preventScroll: true });
+  panel.addEventListener('click', (click) => {
+    const action = click.target.closest('[data-history-action]')?.dataset.historyAction;
+    if (!action) return;
+    panel.closePicker();
+    if (action === 'repeat') return repeatUserRecord(item);
+    if (action !== 'delete' || !canRemove) return;
+    const tenantId = String(item.tenantId || '');
+    const id = recordId(item);
+    return confirmRemoval({
+      title: 'Убрать запись из списка?',
+      message: 'Запись исчезнет из твоего списка. У специалиста ничего не изменится.',
+      onConfirm: () => hideJournalRecord(tenantId, id),
+      onRemoved: () => window.dispatchEvent(new CustomEvent('cova:user-record-hidden', { detail: { tenantId, recordId: id } })),
     });
   });
 }

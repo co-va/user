@@ -188,7 +188,6 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   0%, 100% { outline-color: var(--active); }
   50% { outline-color: var(--surface-dark); }
 }
-[data-user-overview-bookings] .mini-card__record-stat--duration { visibility: hidden; }
 [data-user-overview-bookings] .mini-card--record-person .mini-card__record-moment { font-size: 16px; line-height: 18px; font-weight: 800; color: #111; }
 [data-history-receipt] .overview-receipt__place .overview-receipt__place-name { white-space: nowrap; }
 .overview-receipt__place-address { text-align: right; }
