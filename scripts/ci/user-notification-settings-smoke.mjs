@@ -214,15 +214,25 @@ try{
     await page.goto(base);
     await page.evaluate(()=>localStorage.setItem('user.account.token','test-session'));
     const photo='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    const contact={tenantId:'fixture',profile:{name:'Александр',surname:'Волоковых'},workplaces:[{key:'space',name:workplaceTitle}],
+    const contact={tenantId:'fixture',profile:{name:'Александр',surname:'Волоковых'},workplaces:[{key:'space',name:workplaceTitle,address:'Тверская 12'}],
       programs:[{type:'personal-account',title:'Личный счёт',card:{photo}},
         {type:'deposit',depositId:'dep',title:'Депозит',card:{photo}}]};
     const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
     await page.route('**/account/contacts/fixture',route=>json(route,contact));
     await page.route('**/account/record-targets',route=>json(route,[{tenantId:'fixture'}]));
     await page.route('**/account/contacts/fixture/workplaces/space/history',route=>json(route,[
-      {id:'visit',date:'2026-12-19',from:'19:15',procedures:[{name:'Стрижка',price:5600}]},
+      {id:'visit',date:'2026-12-19',from:'19:15',to:'20:15',
+        procedures:[{name:'Стрижка',price:7000,variable:true}],
+        finance:{serviceTotal:7000,planTotal:5600}},
     ]));
+    let receiptReads=0;
+    await page.route('**/account/contacts/fixture/records/visit',async route=>{
+      receiptReads++;
+      if (viewport.width===320) {
+        return route.fulfill({status:404,contentType:'application/json',body:'{"message":"Запись не найдена"}'});
+      }
+      return json(route,{createdBy:{role:'professional',displayName:'Александр Волоковых'},createdAt:'2026-12-18T18:49:00Z'});
+    });
     await page.route('**/account/contacts/fixture/personal-account',route=>json(route,{balance:0}));
     await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{programName:'Депозит',balance:42}));
     await page.evaluate(async contact=>{
@@ -273,6 +283,11 @@ try{
         assert.equal(await mini.locator('.mini-card__record-identity').textContent(),'Александр Волоковых');
         assert.ok(!(await mini.textContent()).includes(workplaceTitle),'The workplace name is not repeated on the card');
         assert.equal(await mini.getByRole('button',{name:'Повторить запись'}).count(),1);
+        const footer=await mini.locator('.mini-card__record-stat').evaluateAll(stats=>Object.fromEntries(stats.map(stat=>[
+          stat.querySelector('.mini-card__record-stat-label').textContent.trim(),
+          stat.querySelector('.mini-card__record-stat-value').textContent.trim(),
+        ])));
+        assert.deepEqual(footer,{'Время':'1 ч','Скидка':'1 400 ₽','Итого':'5 600 ₽'});
         const booking=sheet.getByRole('button',{name:'Записаться',exact:true});
         await booking.waitFor({state:'visible'});
         const line=await sheet.evaluate(q=>{
@@ -294,6 +309,20 @@ try{
         assert.equal(line.font,'18px');
         assert.ok(line.noWrap && line.ellipsis);
         assert.equal(line.clipped,viewport.width===320,'The longer title trims without moving Book');
+        const [detail]=await Promise.all([
+          page.waitForResponse(response=>response.url().endsWith('/account/contacts/fixture/records/visit')),
+          mini.locator('.mini-card__record-identity').click(),
+        ]);
+        assert.equal(detail.status(),viewport.width===320?404:200);
+        const receipt=page.locator('.modal--top [data-history-receipt]');
+        await receipt.getByRole('heading',{name:'Запись',exact:true}).waitFor();
+        await receipt.getByText('Тверская 12',{exact:true}).waitFor();
+        await receipt.getByText('5 600 ₽',{exact:true}).waitFor();
+        if (viewport.width===430) await receipt.getByText('Александр Волоковых',{exact:false}).waitFor();
+        assert.equal(receiptReads,1);
+        assert.equal(await page.locator('[data-contact-record-q]').count(),0,'No duplicate receipt Q');
+        assert.equal(await sheet.count(),1,'The workplace stays open beneath the receipt');
+        await receipt.evaluate(node=>node.closest('[data-modal]').v2Close());
       }
       await sheet.locator('[data-v2-z-dismiss]').click();
       await sheet.waitFor({state:'detached'});

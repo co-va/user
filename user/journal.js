@@ -94,16 +94,18 @@ function recordKey(record = {}) {
   return JSON.stringify([String(record?.tenantId || ''), recordId(record)]);
 }
 
-function recordDurationLabel(record = {}) {
+export function recordDurationLabel(record = {}) {
   const start = usageMinutes(record?.from);
   const end = usageMinutes(record?.to);
   const elapsed = start != null && end != null && end !== start
     ? (end - start + 1440) % 1440
     : (Array.isArray(record?.procedures) ? record.procedures : [])
       .reduce((sum, p) => sum + Math.max(0, Number(p?.duration) || 0), 0);
-  if (!elapsed) return '';
-  const hours = Math.floor(elapsed / 60);
-  const minutes = elapsed % 60;
+  const durationMinutes = Number(record?.durationMinutes);
+  const duration = elapsed || (Number.isFinite(durationMinutes) && durationMinutes > 0 ? Math.round(durationMinutes) : 0);
+  if (!duration) return String(record?.durationText || '').trim();
+  const hours = Math.floor(duration / 60);
+  const minutes = duration % 60;
   return [hours ? `${hours} ч` : '', minutes ? `${minutes} мин` : ''].filter(Boolean).join(' ');
 }
 
@@ -159,6 +161,14 @@ function userHistoryRecordStatus(record) {
   return recordPaymentLabel(record, paymentFor(record));
 }
 
+export function recordDiscountLabel(record = {}) {
+  const { discountTotal, serviceTotal, planTotal } = record?.finance || {};
+  const exists = value => value != null && value !== '' && Number.isFinite(Number(value));
+  const amount = exists(discountTotal) ? Number(discountTotal)
+    : exists(serviceTotal) && exists(planTotal) ? Number(serviceTotal) - Number(planTotal) : 0;
+  return amount > 0.009 ? money(amount) : '';
+}
+
 export function userRecordMiniCard(record, { history = false, showActions = true, overview = null } = {}) {
   const presentation = overview || (history ? record?.historyPresentation : null);
   const deleted = record?.deleted === true;
@@ -172,8 +182,6 @@ export function userRecordMiniCard(record, { history = false, showActions = true
     priceText: deleted ? '' : journalRecordPriceText(item),
   }));
   const person = record?.person && typeof record.person === 'object' ? record.person : {};
-  const finance = record?.finance && typeof record.finance === 'object' ? record.finance : {};
-  const shownDiscount = Number(finance.serviceTotal) - Number(finance.planTotal);
   return recordMiniCard({
     confirmation: true,
     viewer: true,
@@ -189,7 +197,7 @@ export function userRecordMiniCard(record, { history = false, showActions = true
     procedures,
     duration: recordDurationLabel(record),
     // The shared three-column footer already owns the caption «Скидка».
-    discount: !deleted && Number.isFinite(shownDiscount) && shownDiscount > 0.009 ? money(shownDiscount) : '',
+    discount: deleted ? '' : recordDiscountLabel(record),
     total: deleted ? '' : money(amountDue(record)),
     interactive: history || Boolean(overview),
     selectionAction: history && deleted && canRepeat ? { value: 'r' + recordKey(record), label: 'Выбрать удалённую запись' } : null,

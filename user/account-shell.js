@@ -55,7 +55,7 @@ import { notificationSettings } from '../ui/settings/index.js';
 import { openAccountConsentSettings } from './consent-settings.js';
 import { openAccountPasswordSettings } from './password-settings.js';
 import { openAccountPersonalDataZ } from './personal-data.js';
-import { canSetUserRecordReminder, openUserRecordActions, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
+import { canSetUserRecordReminder, openUserRecordActions, recordDiscountLabel, recordDurationLabel, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
 import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
 import { getServiceUnseenState, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import {
@@ -1603,7 +1603,6 @@ function requestPricing(request = {}) {
   const finance = request.finance && typeof request.finance === 'object' ? request.finance : {};
   return {
     subtotal: Math.max(0, Number(finance.serviceTotal || 0)),
-    discountAmount: Math.max(0, Number(finance.discountTotal || 0)),
     total: Math.max(0, Number(finance.planTotal || 0)),
   };
 }
@@ -1621,12 +1620,6 @@ const ACTION_STATUS_LABELS = Object.freeze({
   booked: 'Записался',
   rescheduled: 'Перенёс',
   cancelled: 'Отменил',
-});
-
-const PAYMENT_STATUS_LABELS = Object.freeze({
-  due: 'К оплате',
-  paid: 'Оплачено',
-  debt: 'Задолженность',
 });
 
 function requestStatuses(request = {}) {
@@ -1727,10 +1720,9 @@ function preferredHistoryIndex(records = []) {
 // only in data/actions, never in geometry or rendering.
 function contactRecordMiniCard(workplace, request, {
   compactAction = null, interactive = false, data = '', aria = '',
-  showPaymentDetails = false, viewerIdentity = null,
+  viewerIdentity = null,
 } = {}) {
   const pricing = requestPricing(request);
-  const payment = requestPayment(request);
   const statuses = requestStatuses(request);
   const services = requestProcedures(request).map((item) => {
     const storedText = String(item?.priceText || item?.costText || item?.displayPrice || '').trim();
@@ -1748,13 +1740,6 @@ function contactRecordMiniCard(workplace, request, {
   });
   const finance = request?.finance && typeof request.finance === 'object' ? request.finance : {};
   const total = finance.planTotal != null ? pricing.total : pricing.subtotal;
-  const duration = String(request?.durationText || '').trim()
-    || (Number(request?.durationMinutes) > 0 ? `${Number(request.durationMinutes)} мин` : '');
-  const details = showPaymentDetails ? [
-    { value: 'Оплачено', rightValue: money(payment.paid) },
-    ...((statuses.payment === 'due' || statuses.payment === 'debt') && payment.due > 0.009
-      ? [{ value: PAYMENT_STATUS_LABELS[statuses.payment] || 'К оплате', rightValue: money(payment.due) }] : []),
-  ] : [];
   return recordMiniCard({
     confirmation: true,
     viewer: true,
@@ -1764,9 +1749,8 @@ function contactRecordMiniCard(workplace, request, {
     date: formatDate(request?.date),
     from: String(request?.from || ''),
     procedures: services,
-    details,
-    duration,
-    discount: pricing.discountAmount > 0.009 ? money(pricing.discountAmount) : '',
+    duration: recordDurationLabel(request),
+    discount: recordDiscountLabel(request),
     total: money(total),
     compactAction,
     interactive,
@@ -1887,7 +1871,7 @@ function historyReceiptCreator(record, state, created) {
     || journalReceiptProfileName(record, state, created);
 }
 
-function historyReceiptContent(record, state, { overview = false, venue = null } = {}) {
+function historyReceiptContent(record, state, { showVenue = false, venue = null } = {}) {
   const events = Array.isArray(record.history) ? record.history : [];
   const created = bookingCreationEvent(record);
   const createdAt = created?.at || record.createdAt;
@@ -1943,7 +1927,7 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
     <h2 class="record-confirmation-notice__headline">Запись</h2>
     ${row('Запись создана', creator || createdLabel || '—', creator ? [createdLabel] : [])}
     ${row('Время визита', visit || '—')}
-    ${overview ? `<div class="overview-receipt__place">
+    ${showVenue ? `<div class="overview-receipt__place">
       <div class="record-confirmation-notice__row"><span>Место визита</span><strong class="overview-receipt__place-name history-receipt__service-name" title="${escapeHtml(place.name)}">${escapeHtml(place.name || (place.address ? '' : '—'))}</strong></div>
       ${place.address ? `<div class="overview-receipt__place-address history-receipt__service-name" title="${escapeHtml(place.address)}">${escapeHtml(place.address)}</div>` : ''}
     </div>` : ''}
@@ -1958,15 +1942,16 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
 }
 
 async function openHistoryReceiptS(record, state, { overview = false, venue = null } = {}) {
+  const showVenue = overview || Boolean(venue);
   const layer = mountModal(document.body, modal(
-    `<div data-history-receipt>${historyReceiptContent(record, state, { overview, venue })}</div>`,
+    `<div data-history-receipt>${historyReceiptContent(record, state, { showVenue, venue })}</div>`,
     { variant: 's', surface: 'app', title: 'Запись' },
   ));
   const host = layer?.querySelector('[data-history-receipt]');
   let activeRecord = record;
   let activeVenue = venue;
   const refresh = () => {
-    if (host?.isConnected) host.innerHTML = historyReceiptContent(activeRecord, state, { overview, venue: activeVenue });
+    if (host?.isConnected) host.innerHTML = historyReceiptContent(activeRecord, state, { showVenue, venue: activeVenue });
   };
   const initialCreation = bookingCreationEvent(record);
   if (host && journalReceiptProfileTenant(record, initialCreation) && !historyReceiptCreator(record, state, initialCreation)) {
@@ -1974,11 +1959,13 @@ async function openHistoryReceiptS(record, state, { overview = false, venue = nu
   }
   const id = record.id || record.sourceId || record.recordId;
   if (!host || record.deleted || !record.tenantId || !id) return layer;
-  if (overview) {
-    if (!visitPlace(record, venue).address) {
-      const place = await loadVisitPlace(record).catch(() => null);
+  const venueReady = showVenue && !visitPlace(record, venue).address
+    ? loadVisitPlace(record).then(place => {
       if (place) { activeVenue = place; refresh(); }
-    }
+    }).catch(() => {})
+    : null;
+  if (overview) {
+    await venueReady;
     return layer;
   }
   try {
@@ -1994,31 +1981,7 @@ async function openHistoryReceiptS(record, state, { overview = false, venue = nu
   return layer;
 }
 
-function contactReceiptBody(workplace, request) {
-  return `<div class="record-confirmation-view__card">${contactRecordMiniCard(workplace, request, {
-    showPaymentDetails: true,
-  })}</div>`;
-}
-
-async function openGlobalContactRecordQ(relationship, workplace, request) {
-  const tenantId = String(relationship?.tenantId || '');
-  const recordId = String(request?.id || '');
-  if (!tenantId || !recordId) return null;
-  const layer = mountModal(document.body, modal('<div data-contact-record-q><div class="muted">Загрузка…</div></div>', {
-    variant: 'q',
-    title: '',
-  }));
-  const host = layer?.querySelector('[data-contact-record-q]');
-  try {
-    const detail = await getGlobalContactRecord(tenantId, recordId);
-    if (host) host.innerHTML = contactReceiptBody(workplace, detail);
-  } catch (error) {
-    if (host) host.innerHTML = emptyState('Чек не открыт', accountErrorMessage(error, 'Не удалось открыть чек'));
-  }
-  return layer;
-}
-
-async function openGlobalContactWorkplaceQ(relationship, workplace, handlers, accountRecords = null) {
+async function openGlobalContactWorkplaceQ(relationship, workplace, state, handlers) {
   const tenantId = String(relationship?.tenantId || '');
   const workplaceKey = String(workplace?.key || '');
   if (!tenantId || !workplaceKey) return null;
@@ -2030,7 +1993,7 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, handlers, ac
   const host = layer?.querySelector('[data-contact-workplace-q]');
   try {
     const [rows, recordAllowed] = await Promise.all([
-      getGlobalContactWorkplaceHistory(tenantId, workplaceKey, accountRecords),
+      getGlobalContactWorkplaceHistory(tenantId, workplaceKey, state.accountRecordsLoaded ? state.accountRecords : null),
       getContactRecordAllowed(tenantId),
     ]);
     const records = Array.isArray(rows) ? rows : [];
@@ -2065,7 +2028,7 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, handlers, ac
       host.querySelectorAll('[data-global-contact-history]').forEach((node) => {
         const open = () => {
           const request = records[Number(node.dataset.globalContactHistory)];
-          if (request) void openGlobalContactRecordQ(relationship, workplace, request);
+          if (request) void openHistoryReceiptS({ ...request, tenantId, workplaceKey }, state, { venue: workplace });
         };
         node.addEventListener('click', (event) => {
           if (event.target.closest?.('[data-global-contact-repeat]')) return;
@@ -2322,8 +2285,7 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
 
   host.querySelectorAll('[data-global-contact-workplace]').forEach((node) => node.addEventListener('click', () => {
     const workplace = workplaces.find((item) => String(item?.key || '') === String(node.dataset.globalContactWorkplace || ''));
-    if (workplace) void openGlobalContactWorkplaceQ(relationship, workplace, handlers,
-      state.accountRecordsLoaded ? state.accountRecords : null);
+    if (workplace) void openGlobalContactWorkplaceQ(relationship, workplace, state, handlers);
   }));
   host.querySelector('[data-global-contact-personal-account]')?.addEventListener('click', () => {
     void openGlobalContactPersonalAccountQ(relationship);
