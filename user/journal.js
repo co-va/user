@@ -177,6 +177,7 @@ export function userRecordMiniCard(record, { history = false, showActions = true
     status: overview?.visitStatus?.label || (historyStatus?.label ?? status),
     statusTone: overview?.visitStatus?.key || historyStatus?.key,
     viewerSubtitle: overview?.provider || '',
+    momentStatus: overview?.visitStatus || (history && deleted ? historyStatus : null),
     date: shortDate(record?.date, ''),
     from: String(record?.from || ''),
     to: '',

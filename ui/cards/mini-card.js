@@ -96,7 +96,12 @@ function recordMarkup(layout = {}, { className = '', aria = '', interactive = fa
         </div>
         ${recordActionMarkup(layout.rightAction, 'right')}
       </div>
-      ${personHeader && layout.momentParts?.date && layout.momentParts?.start
+      ${personHeader && layout.momentStatus?.label
+        ? `<div class="mini-card__record-moment mini-card__record-moment--with-status">
+            <span class="user-record-moment-text">${escapeHtml(layout.moment || '')}</span>
+            <span class="user-record-status-badge" data-status="${escapeHtml(layout.momentStatus.key || '')}" title="${escapeHtml(layout.momentStatus.label)}">${escapeHtml(layout.momentStatus.label)}</span>
+          </div>`
+        : personHeader && layout.momentParts?.date && layout.momentParts?.start
         ? `<div class="mini-card__record-moment mini-card__record-moment--parts" aria-label="${escapeHtml(layout.moment || '')}">
             <span class="mini-card__record-date">${escapeHtml(layout.momentParts.date)}</span>
             <span class="mini-card__record-time-start">${escapeHtml(layout.momentParts.start)}</span>

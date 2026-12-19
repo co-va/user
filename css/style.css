@@ -189,6 +189,22 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   50% { outline-color: var(--surface-dark); }
 }
 [data-user-overview-bookings] .mini-card--record-person .mini-card__record-moment { font-size: 16px; line-height: 18px; font-weight: 800; color: #111; }
+.mini-card--record-person .mini-card__record-moment--with-status {
+  display: flex; align-items: center; justify-content: flex-start; gap: 6px; min-inline-size: 0;
+}
+[data-user-overview-bookings] .mini-card__record-main :is(.mini-card__record-identity, .mini-card__record-phone) {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.user-record-moment-text { flex: 0 0 auto; }
+.user-record-status-badge {
+  display: block; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  padding-inline: 5px; border-radius: 999px;
+  background: #e9ebed; color: #35404b; font-size: 11px; font-weight: 650; line-height: 17px;
+}
+.user-record-status-badge[data-status="waiting"] { background: #e3f3e5; color: #24583a; }
+.user-record-status-badge[data-status="confirmed"] { background: #ccebd3; color: #18512f; }
+.user-record-status-badge[data-status="completed"] { background: #e0edf7; color: #254c66; }
+.user-record-status-badge:is([data-status="deleted"], [data-status="cancelled"]) { background: #f7e3e8; color: #852e47; }
 [data-history-receipt] .overview-receipt__place .overview-receipt__place-name { white-space: nowrap; }
 .overview-receipt__place-address { text-align: right; }
 .v2-layer.v2-layer--top,
