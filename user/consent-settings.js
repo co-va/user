@@ -18,6 +18,7 @@ import {
   v2Section,
 } from '../ui/user-ui.js';
 
+import { getWebPushState, webPushOptedOut } from '../core/notifications/web-push.js';
 import { notificationSettings } from '../ui/settings/index.js';
 import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
 
@@ -92,10 +93,12 @@ export async function openAccountConsentSettings(state, {
 
   let consentState;
   let delivery = null;
+  let pushState = null;
   try {
-    [consentState, delivery] = await Promise.all([
+    [consentState, delivery, pushState] = await Promise.all([
       getAccountConsentState(scopeTenantId),
       contactControls ? getContactNotificationChannels(scopeTenantId).catch(() => null) : null,
+      contactControls ? getWebPushState().catch(() => null) : null,
     ]);
   } catch (error) {
     return openNotice({
@@ -115,6 +118,7 @@ export async function openAccountConsentSettings(state, {
   const host = layer?.querySelector('[data-account-consent-content]');
   if (!layer || !host) return layer;
 
+  const pushAvailable = Boolean(pushState?.supported && pushState?.enabled && pushState?.subscribed && !webPushOptedOut());
   const pendingChannels = new Set();
   const refresh = async (documentId = '') => {
     consentState = await getAccountConsentState(scopeTenantId);
@@ -162,7 +166,7 @@ export async function openAccountConsentSettings(state, {
       control.addEventListener('change', async () => {
         const channel = control.dataset.contactNotificationChannel;
         const key = channel.toLowerCase();
-        if (pendingChannels.has(channel) || typeof delivery?.[key] !== 'boolean') return;
+        if (pendingChannels.has(channel) || typeof delivery?.[key] !== 'boolean' || (channel === 'PUSH' && !pushAvailable)) return;
         pendingChannels.add(channel);
         const previous = delivery[key];
         const requested = control.checked;
@@ -204,8 +208,14 @@ export async function openAccountConsentSettings(state, {
     const documents = consentCards(consents, { contactControls });
     const deliveryAvailable = typeof delivery?.push === 'boolean' && typeof delivery?.email === 'boolean';
     const rows = deliveryAvailable ? [
-      { label: 'Push', description: 'На устройствах, где включён Push.', checked: delivery.push, disabled: pendingChannels.has('PUSH'), data: 'data-contact-notification-channel="PUSH"' },
-      { label: 'Email', description: 'Письма от этого профессионала.', checked: delivery.email, disabled: pendingChannels.has('EMAIL'), data: 'data-contact-notification-channel="EMAIL"' },
+      {
+        label: 'Push',
+        description: pushAvailable ? 'Push от этого профессионала.' : 'Сначала включите Push приложения в личном профиле на этом устройстве.',
+        checked: pushAvailable && delivery.push,
+        disabled: !pushAvailable || pendingChannels.has('PUSH'),
+        data: 'data-contact-notification-channel="PUSH"',
+      },
+      { label: 'Email', description: 'Письма от этого профессионала. Не влияет на письма платформы.', checked: delivery.email, disabled: pendingChannels.has('EMAIL'), data: 'data-contact-notification-channel="EMAIL"' },
     ] : [];
     if (messages) rows.push({
       label: 'Согласие на уведомления',

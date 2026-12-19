@@ -16,6 +16,7 @@ let recordsRequested = 0;
 const directoryQueries = [];
 const contactDelivery = { push:true, email:true };
 const channelWrites = [];
+let platformPushSubscribed = true;
 const localProfessional = { tenantId: 'own-pro', profile: { name: 'Свой специалист', profession: 'Парикмахер', phone: '+79951112233' }, connected: true };
 const secondProfessional = { tenantId: 'second-pro', profile: { name: 'Другой специалист', profession: 'Барбер', phone: '+79951112244' }, connected: true };
 const directoryProfessional = { tenantId: 'directory-pro', profile: { name: 'Новый специалист', phone: '+79101112233' }, connected: false };
@@ -41,6 +42,8 @@ const server = createServer(async (req, res) => {
   if (path === '/account/me') return send(res, { id: 'perf-account', name: 'Тест', surname: 'Скорость', email: 'fixture@example.com' });
   if (path === '/account/email-verification/status') return send(res, { verified: true, email: 'fixture@example.com' });
   if (path === '/account/platform-state') return send(res, { accepted: true, document: {} });
+  if (path === '/account/push/config') return send(res, { enabled: true, publicKey: 'fixture-key' });
+  if (path === '/account/push/subscription' && req.method === 'GET') return send(res, { subscribed: platformPushSubscribed });
   if (path === '/account/records') {
     recordsRequested++;
     await pendingHistory;
@@ -342,6 +345,12 @@ try {
   await contactDropdown.getByRole('button', {name:'Удалить профиль'}).click();
   await page.locator('[data-confirm-delete-contact]').waitFor();
   await page.locator('[data-cancel-delete-contact]').click();
+  await page.evaluate(() => {
+    Object.defineProperty(Notification, 'permission', { configurable: true, value: 'granted' });
+    Object.defineProperty(navigator.serviceWorker, 'getRegistration', { configurable: true,
+      value: async () => ({ pushManager: { getSubscription: async () => ({ endpoint: 'https://push.invalid/test' }) } }),
+    });
+  });
   await contactHeader.getByRole('button', {name:'Уведомления и документы', exact:true}).click();
   const contactControls = page.locator('[data-account-consent-content]');
   await contactControls.getByRole('heading', {name:'Уведомления', exact:true}).waitFor();
@@ -370,6 +379,13 @@ try {
   await contactHeader.getByRole('button', {name:'Уведомления и документы', exact:true}).click();
   await contactControls.locator('[data-contact-notification-channel="PUSH"]:checked').waitFor();
   await contactControls.locator('[data-contact-notification-channel="EMAIL"]:not(:checked)').waitFor();
+  await contactControls.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  platformPushSubscribed = false;
+  await contactHeader.getByRole('button', {name:'Уведомления и документы', exact:true}).click();
+  await contactControls.locator('[data-contact-notification-channel="PUSH"]:disabled:not(:checked)').waitFor();
+  assert.equal(await email.isDisabled(),false,'Platform Push being off must not affect Email');
+  assert.equal(contactDelivery.push,true,'Disabling platform Push leaves the professional preference untouched');
+  assert.equal(channelWrites.length,3,'Opening preferences must never change notification settings');
   await contactControls.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
   await contactHeader.getByRole('button', {name:'Назад в контакты'}).click();
   await search.waitFor();
