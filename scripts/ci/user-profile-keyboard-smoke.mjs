@@ -271,11 +271,37 @@ assert.deepEqual(blankProgram.fields,[]);
 assert.equal(blankProgram.image,'');
 console.log('PASS: User follows Professional program card presentation without shifting fields or photos');
 
-// An active granted program stays in Overview; its presentation remains unchanged.
-const project = runInNewContext(accountShell.slice(accountShell.indexOf('function overviewProgramId('), accountShell.indexOf('\nfunction overviewIssuedPrograms(')) + '\nprojectOverviewProgramSnapshot');
-const granted = {type:'deposit',status:'active',depositId:'dep-scope',card:{appearance:{lines:[{field:'title'}]},fields:[{value:'title',text:'Published'}]}};
-assert.equal(project([granted], null).rows[0], granted);
-assert.equal(project([{...granted,status:'expired'}], null).rows.length, 0);
+// Visibility does not mutate or replace the authored card.
+const visibilityStart = accountShell.indexOf('function hasClientDepositCardContent(');
+const visibilityEnd = accountShell.indexOf('\nfunction programBelongsToWorkplace(', visibilityStart);
+const visibleDeposit = runInNewContext(accountShell.slice(visibilityStart, visibilityEnd) + '\n' + 'hasClientDepositCardContent', {
+  normalizeEntityCardAppearance: (value) => ({ lines: value.lines.map((line) => ({
+    cells: line.cells || { left: line },
+  })) }),
+});
+const depositWithCard = (appearance, fields, photo) => ({ type:'deposit', card:{appearance,fields,photo} });
+assert.equal(visibleDeposit({type:'deposit'}), false);
+assert.equal(visibleDeposit(depositWithCard({lines:[]}, [{value:'title',text:'not configured'}], '')), false);
+assert.equal(visibleDeposit(depositWithCard({lines:[{field:'title'}]}, [{value:'title',text:'   '}], '')), false);
+assert.equal(visibleDeposit(depositWithCard({lines:[{field:'title'}]}, [{value:'title',text:'Published'}], '')), true);
+assert.equal(visibleDeposit(depositWithCard({lines:[]}, [], '/published.jpg')), true);
+assert.equal(visibleDeposit({type:'personal-account'}), true);
+console.log('PASS: no empty deposit placeholder in Overview, contact, or workplace');
+
+
+const nameStart = accountShell.indexOf('function receiptProfessionalName(');
+const nameEnd = accountShell.indexOf('\nfunction visitPlace(', nameStart);
+const creatorStart = accountShell.indexOf('function historyReceiptCreator(');
+const creatorEnd = accountShell.indexOf('\nfunction historyReceiptContent(', creatorStart);
+const receiptCreator = runInNewContext(accountShell.slice(nameStart, nameEnd) + '\n' +
+  accountShell.slice(creatorStart, creatorEnd) + '\nhistoryReceiptCreator', {relationshipProfile: (link) => link.profile});
+const receiptState = {account:{id:'client'}, relationships:[{tenantId:'tenant',profile:{id:'scheduled',name:'Scheduled',surname:'Provider'}}]};
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',professionalName:'Scheduled Provider'}, receiptState), 'Профессионал');
+assert.equal(receiptCreator({tenantId:'tenant',source:'manual',createdBy:{type:'profile',displayName:'Actual Creator'}}, receiptState), 'Actual Creator');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal'}, receiptState, {source:'journal',actor:{type:'profile',displayName:'Actual Creator'}}), 'Actual Creator');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',createdBy:{role:'account',accountId:'client'}}, receiptState), '');
+assert.equal(receiptCreator({tenantId:'tenant',source:'online-booking'}, receiptState), '');
+console.log('PASS: receipt distinguishes self-booking, a known creator and an unnamed Professional without guessing');
 
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 

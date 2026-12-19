@@ -273,7 +273,7 @@ function overviewProgramId(program = {}) {
 }
 
 function projectOverviewProgramSnapshot(programs, previous, now = Date.now()) {
-  const rows = programs.filter((program) => program?.type === 'deposit' && String(program.status || '').toLowerCase() === 'active' && overviewProgramId(program));
+  const rows = programs.filter((program) => program?.type === 'deposit' && String(program.status || '').toLowerCase() === 'active' && overviewProgramId(program) && hasClientDepositCardContent(program));
   const known = new Set((previous?.rows || []).map(overviewProgramId));
   const firstSeen = new Map(previous?.firstSeen || []);
   if (previous?.rows) rows.forEach((program) => {
@@ -1675,17 +1675,30 @@ function programWorkplaceKeys(program = {}) {
   return [...new Set([...direct, ...grouped].map((value) => String(value || '').trim()).filter(Boolean))];
 }
 
+// A deposit can exist without a renderable published card. Its financial
+// record and details stay intact, but a client never sees a placeholder card.
+function hasClientDepositCardContent(program = {}) {
+  if (program?.type !== 'deposit') return true;
+  const card = program.card;
+  if (String(card?.photo ?? '').trim()) return true;
+  if (!Array.isArray(card?.fields) || !Array.isArray(card?.appearance?.lines)) return false;
+  const values = new Set(card.fields.filter((item) => String(item?.text ?? '').trim()).map((item) => item.value));
+  return normalizeEntityCardAppearance(card.appearance).lines.some((row) =>
+    Object.values(row.cells).some((cell) => values.has(cell.field)),
+  );
+}
+
 function programBelongsToWorkplace(program, workplaceKey) {
   const key = String(workplaceKey || '').trim();
   return Boolean(key && programWorkplaceKeys(program).includes(key));
 }
 
 function contactProfessionalPrograms(programs = []) {
-  return (Array.isArray(programs) ? programs : []).filter((program) => programWorkplaceKeys(program).length === 0);
+  return (Array.isArray(programs) ? programs : []).filter((program) => programWorkplaceKeys(program).length === 0 && hasClientDepositCardContent(program));
 }
 
 function contactWorkplacePrograms(programs = [], workplaceKey = '') {
-  return (Array.isArray(programs) ? programs : []).filter((program) => programBelongsToWorkplace(program, workplaceKey));
+  return (Array.isArray(programs) ? programs : []).filter((program) => programBelongsToWorkplace(program, workplaceKey) && hasClientDepositCardContent(program));
 }
 
 function requestTimestamp(request = {}) {
@@ -1845,12 +1858,21 @@ function bookingCreationEvent(record) {
     .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))[0];
 }
 
-function professionalJournalCreation(record, created) {
+function historyReceiptCreator(record, state, created) {
   const actor = record.createdBy || {};
   const recordedActor = created?.actor || {};
-  const source = String(record.source || created?.source || '').trim().toLowerCase();
-  const role = String(actor.type || actor.kind || actor.role || recordedActor.type || recordedActor.kind || recordedActor.role || '').trim().toLowerCase();
-  return source === 'journal' && ['profile', 'professional', 'owner'].includes(role);
+  const actorRole = String(actor.role || actor.kind || actor.type || recordedActor.role || recordedActor.kind || recordedActor.type || '').trim().toLowerCase();
+  const actorProfileId = String(actor.profileId || recordedActor.profileId || '').trim();
+  const creatorId = String(actor.platformAccountId || actor.accountId || recordedActor.platformAccountId || recordedActor.accountId || '').trim();
+  const self = ['self', 'account', 'user', 'client', 'customer', 'online', 'booking'].includes(actorRole)
+    || (!actorRole && !actorProfileId && Boolean(creatorId && creatorId === String(state.account?.id || '')));
+  const historicalName = String(record.historicalCreatorName || '').trim();
+  return self ? '' : receiptProfessionalName(actor, state, record.tenantId)
+    || receiptProfessionalName(recordedActor, state, record.tenantId)
+    || receiptProfessionalName({ displayName: historicalName, type: actorRole }, state, record.tenantId)
+    || ((['administrator', 'admin', 'professional', 'profile', 'owner', 'staff', 'employee', 'member'].includes(actorRole)
+      || (!actorRole && ['journal', 'manual'].includes(String(created?.source || record.source || '').trim().toLowerCase())))
+      ? 'Профессионал' : '');
 }
 
 function historyReceiptContent(record, state, { overview = false, venue = null } = {}) {
@@ -1861,18 +1883,7 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
     ? [formatDate(record.historicalCreatedDate), record.historicalCreatedTime].filter(Boolean).join(' ')
     : '';
   const createdLabel = historicalCreation || receiptMoment(createdAt);
-  const actor = record.createdBy || {};
-  const recordedActor = created?.actor || {};
-  const actorRole = String(actor.role || actor.kind || actor.type || recordedActor.role || recordedActor.kind || recordedActor.type || '').trim().toLowerCase();
-  const actorProfileId = String(actor.profileId || recordedActor.profileId || '').trim();
-  const creatorId = String(actor.accountId || recordedActor.accountId || '').trim();
-  const self = ['self', 'account', 'user', 'client', 'customer', 'online', 'booking'].includes(actorRole)
-    || (!actorRole && !actorProfileId && Boolean(creatorId && creatorId === String(state.account?.id || '')));
-  const historicalName = String(record.historicalCreatorName || '').trim();
-  const creator = self ? '' : receiptProfessionalName(actor, state, record.tenantId)
-    || receiptProfessionalName(recordedActor, state, record.tenantId)
-    || receiptProfessionalName({ displayName: historicalName, type: actorRole }, state, record.tenantId)
-    || (professionalJournalCreation(record, created) ? bookingProfessionalName(record, state) : '');
+  const creator = historyReceiptCreator(record, state, created);
   const removedBy = record.deleted ? receiptProfessionalName(record.deletedBy, state, record.tenantId) : '';
   const removedAt = record.deleted ? receiptMoment(record.deletedAt) : '';
   const statuses = requestStatuses(record);
@@ -1945,10 +1956,6 @@ async function openHistoryReceiptS(record, state, { overview = false, venue = nu
   const refresh = () => {
     if (host?.isConnected) host.innerHTML = historyReceiptContent(activeRecord, state, { overview, venue: activeVenue });
   };
-  if (host && !state.relationshipsLoaded && professionalJournalCreation(record, bookingCreationEvent(record))
-      && !bookingProfessionalName(record, state)) {
-    void refreshRelationships(state).then(refresh).catch(() => {});
-  }
   const id = record.id || record.sourceId || record.recordId;
   if (!host || record.deleted || !record.tenantId || !id) return layer;
   if (overview) {
