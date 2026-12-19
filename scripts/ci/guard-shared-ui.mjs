@@ -125,11 +125,12 @@ assert(miniMarkup.includes('function recordMarkup(layout = {}, { className = \'\
 assert(miniMarkup.includes('return recordMarkup(recordLayout, { className, aria, interactive, data });'),
   'Record MiniCard must forward consumer interaction instead of dropping it');
 assert(userHistory.includes('function contactRecordMiniCard(') &&
-       userHistory.includes('showPaymentDetails: true') &&
+       userHistory.includes('openHistoryReceiptS({ ...request, tenantId, workplaceKey }, state, { venue: workplace })') &&
+       !userHistory.includes('data-contact-record-q') &&
        userHistory.includes('event.stopPropagation()') &&
        !userHistory.includes('readOnlyReceipt(') &&
        !userHistory.includes('.slice(0, 4)'),
-  'Contact History and its Q details must reuse one complete Record MiniCard and preserve repeat separately');
+  'Workplace History must use the shared MiniCard and shared S receipt, with repeat separate');
 assert(userRecordRuntime.includes('return miniCard({') &&
        userJournal.includes('function userRecordMiniCard(record,') &&
        userJournal.includes('userRecordMiniCard(record, { history: true })') &&
