@@ -1858,6 +1858,29 @@ function bookingCreationEvent(record) {
     .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))[0];
 }
 
+function journalReceiptProfileTenant(record, created) {
+  const source = String(created?.source || record.source || '').trim().toLowerCase();
+  if (source !== 'journal') return '';
+  const saved = record.createdBy || {};
+  const authored = created?.actor || {};
+  const role = String(saved.role || saved.kind || saved.type || authored.role || authored.kind || authored.type || '').trim().toLowerCase();
+  const profileId = String(saved.profileId || authored.profileId || '').trim();
+  const accountId = String(saved.platformAccountId || saved.accountId || authored.platformAccountId || authored.accountId || '').trim();
+  // Journal is owned by its linked Professional. Do not replace an explicitly
+  // identified creator or label a client booking with the profile name.
+  if (!['', 'profile', 'professional', 'owner'].includes(role) || accountId || (profileId && profileId !== 'profile')) return '';
+  return String(record.tenantId || '').trim();
+}
+
+function journalReceiptProfileName(record, state, created) {
+  const tenantId = journalReceiptProfileTenant(record, created);
+  if (!tenantId) return '';
+  const matches = (state.relationships || []).filter((link) => String(link?.tenantId || '').trim() === tenantId);
+  if (matches.length !== 1) return '';
+  const profile = relationshipProfile(matches[0]);
+  return [profile.name, profile.surname].filter(Boolean).join(' ');
+}
+
 function historyReceiptCreator(record, state, created) {
   const actor = record.createdBy || {};
   const recordedActor = created?.actor || {};
@@ -1869,8 +1892,8 @@ function historyReceiptCreator(record, state, created) {
   const historicalName = String(record.historicalCreatorName || '').trim();
   return self ? '' : receiptProfessionalName(actor, state, record.tenantId)
     || receiptProfessionalName(recordedActor, state, record.tenantId)
-    || receiptProfessionalName({ displayName: historicalName, type: actorRole }, state, record.tenantId);
-
+    || receiptProfessionalName({ displayName: historicalName, type: actorRole }, state, record.tenantId)
+    || journalReceiptProfileName(record, state, created);
 }
 
 function historyReceiptContent(record, state, { overview = false, venue = null } = {}) {
@@ -1954,6 +1977,10 @@ async function openHistoryReceiptS(record, state, { overview = false, venue = nu
   const refresh = () => {
     if (host?.isConnected) host.innerHTML = historyReceiptContent(activeRecord, state, { overview, venue: activeVenue });
   };
+  const initialCreation = bookingCreationEvent(record);
+  if (host && journalReceiptProfileTenant(record, initialCreation) && !historyReceiptCreator(record, state, initialCreation)) {
+    void refreshRelationships(state).then(refresh).catch(() => {});
+  }
   const id = record.id || record.sourceId || record.recordId;
   if (!host || record.deleted || !record.tenantId || !id) return layer;
   if (overview) {

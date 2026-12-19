@@ -291,17 +291,22 @@ console.log('PASS: no empty deposit placeholder in Overview, contact, or workpla
 
 const nameStart = accountShell.indexOf('function receiptProfessionalName(');
 const nameEnd = accountShell.indexOf('\nfunction visitPlace(', nameStart);
-const creatorStart = accountShell.indexOf('function historyReceiptCreator(');
+const creatorStart = accountShell.indexOf('function journalReceiptProfileTenant(');
 const creatorEnd = accountShell.indexOf('\nfunction historyReceiptContent(', creatorStart);
 const receiptCreator = runInNewContext(accountShell.slice(nameStart, nameEnd) + '\n' +
   accountShell.slice(creatorStart, creatorEnd) + '\nhistoryReceiptCreator', {relationshipProfile: (link) => link.profile});
 const receiptState = {account:{id:'client'}, relationships:[{tenantId:'tenant',profile:{id:'scheduled',name:'Scheduled',surname:'Provider'}}]};
-assert.equal(receiptCreator({tenantId:'tenant',source:'journal',professionalName:'Scheduled Provider'}, receiptState), '');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',professionalName:'Different appointment provider'}, receiptState), 'Scheduled Provider');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal'}, {relationships:[]}), '');
+assert.equal(receiptCreator({tenantId:'other',source:'journal'}, receiptState), '');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',createdBy:{type:'staff',platformAccountId:'other-staff'}},receiptState), '');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',createdBy:{type:'profile',profileId:'profile'}}, receiptState), 'Scheduled Provider');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal'}, {...receiptState, relationships:[...receiptState.relationships,...receiptState.relationships]}), '');
 assert.equal(receiptCreator({tenantId:'tenant',source:'manual',createdBy:{type:'profile',displayName:'Actual Creator'}}, receiptState), 'Actual Creator');
 assert.equal(receiptCreator({tenantId:'tenant',source:'journal'}, receiptState, {source:'journal',actor:{type:'profile',displayName:'Actual Creator'}}), 'Actual Creator');
 assert.equal(receiptCreator({tenantId:'tenant',source:'journal',createdBy:{role:'account',accountId:'client'}}, receiptState), '');
 assert.equal(receiptCreator({tenantId:'tenant',source:'online-booking'}, receiptState), '');
-console.log('PASS: receipt shows a confirmed name only, never a placeholder or the assigned provider');
+console.log('PASS: receipt uses the actual actor or the unique linked Professional profile for Journal, never a placeholder');
 
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 
