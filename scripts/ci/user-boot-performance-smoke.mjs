@@ -362,6 +362,8 @@ try {
   await contactDropdown.getByRole('button', {name:'Удалить профиль'}).click();
   await page.locator('[data-confirm-delete-contact]').waitFor();
   await page.locator('[data-cancel-delete-contact]').click();
+  const originalContactViewport = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 640 });
   await page.evaluate(() => {
     Object.defineProperty(Notification, 'permission', { configurable: true, value: 'granted' });
     Object.defineProperty(navigator.serviceWorker, 'getRegistration', { configurable: true,
@@ -376,6 +378,15 @@ try {
   assert.equal(await contactControls.locator('.app-notification-list').getByRole('checkbox').count(),2,'Only Push and Email in Notifications');
   const contactSheet = page.locator('.modal--bottom.modal--consent-sheet');
   assert.equal(await contactSheet.evaluate(node => getComputedStyle(node).overflowY),'auto','The X sheet can scroll vertically when documents exceed the viewport');
+  await page.waitForFunction(() => {
+    const sheet = document.querySelector('.modal--bottom.modal--consent-sheet');
+    const card = sheet?.querySelector('[data-document-tiles] .document-tile');
+    if (!card || sheet.scrollTop !== 0) return false;
+    const frame = sheet.getBoundingClientRect();
+    const tile = card.getBoundingClientRect();
+    return tile.top >= frame.top && tile.bottom <= Math.min(frame.bottom, innerHeight) + 1;
+  });
+  await page.setViewportSize(originalContactViewport);
   await contactControls.getByRole('button', {name:'Открыть документ Согласие на уведомления', exact:true}).click();
   const scopedDocument = page.locator('.document-viewer__content').last();
   await scopedDocument.getByRole('heading', {name:'Согласие на уведомления',exact:true}).waitFor();

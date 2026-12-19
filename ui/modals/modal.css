@@ -56,7 +56,7 @@
 .modal-sheet.modal--top > .document-tiles:has(+ .entity-details){display:none}
 .modal-sheet.modal--top > .document-tiles:has(+ .entity-details) + .entity-details{margin-top:0}
 
-.modal-sheet.modal--bottom.modal--consent-sheet{height:auto;min-height:210px;max-height:62%;padding:max(18px,var(--v2-layer-gesture-size)) 18px calc(18px + env(safe-area-inset-bottom));background:var(--v2-inner-surface,#F5F5F3);overflow-x:hidden;overflow-y:auto}
+.modal-sheet.modal--bottom.modal--consent-sheet{height:auto;min-height:210px;max-height:84%;padding:max(18px,var(--v2-layer-gesture-size)) 18px calc(18px + env(safe-area-inset-bottom));background:var(--v2-inner-surface,#F5F5F3);overflow-x:hidden;overflow-y:auto}
 .modal--consent-sheet .account-consent-sheet{min-width:0;overflow:hidden}
 .modal--consent-sheet .document-tiles--rail{margin:0;padding-bottom:6px}
 
