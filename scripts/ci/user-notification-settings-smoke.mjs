@@ -223,7 +223,8 @@ try{
     await page.route('**/account/contacts/fixture/workplaces/space/history',route=>json(route,[
       {id:'visit',date:'2026-12-19',from:'19:15',to:'20:15',
         procedures:[{name:'Стрижка',price:7000,variable:true}],
-        finance:{serviceTotal:7000,planTotal:5600}},
+        finance:{serviceTotal:7000,planTotal:5600},
+        payment:viewport.width===320?{state:'unpaid',paid:0,due:5600}:{state:'paid',paid:5600,due:0}},
     ]));
     let receiptReads=0;
     await page.route('**/account/contacts/fixture/records/visit',async route=>{
@@ -236,14 +237,16 @@ try{
     const payment={direction:'IN',amount:2000,occurredAt:'2026-12-09T15:40:00Z',balanceAfter:2000,
       walletId:'internal-wallet-id',walletName:'Закрытый кошелёк Professional'};
     await page.route('**/account/contacts/fixture/personal-account',route=>json(route,{
-      balance:2000,movements:[{...payment,kind:'funding',...(viewport.width===320?{}:{paymentMethod:'transfer',paymentDestination:'Мой Сбер'})}],
+      balance:2000,movements:[{...payment,kind:'funding',...(viewport.width===320?{}:{paymentMethod:'transfer',paymentDestination:'Мой Сбер'})},
+        {...payment,kind:'withdrawal',amount:500,direction:'OUT',occurredAt:'2026-12-08T15:40:00Z',paymentMethod:'cash'}],
       debts:[{status:'open',outstandingAmount:1500,occurredAt:'2026-12-10T12:00:00Z'}],
     }));
     await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{
       programName:'Зима 2026',balance:2000,fundedAmount:2000,
       status:viewport.width===320?'expired':'active',benefitMode:'discount',discountPercent:viewport.width===320?0:20,
       terms:{benefit:'На обслуживание 20%'},
-      history:[{...payment,kind:'deposit-funding',status:'completed'}],
+      history:[{...payment,kind:'deposit-funding',status:'completed'},
+        {...payment,kind:'payment',amount:500,direction:'OUT',status:'completed',occurredAt:'2026-12-08T15:40:00Z'}],
     }));
     await page.evaluate(async contact=>{
       const {renderGlobalAccount}=await import('/user/account-shell.js');
@@ -327,7 +330,8 @@ try{
         const receipt=page.locator('.modal--top [data-history-receipt]');
         await receipt.getByRole('heading',{name:'Запись',exact:true}).waitFor();
         await receipt.getByText('Тверская 12',{exact:true}).waitFor();
-        await receipt.getByText('5 600 ₽',{exact:true}).waitFor();
+        await receipt.getByText('5 600 ₽',{exact:true}).first().waitFor();
+        await receipt.getByText(viewport.width===320?'Не оплачено':'Оплачено',{exact:true}).waitFor();
         if (viewport.width===430) await receipt.getByText('Александр Волоковых',{exact:false}).waitFor();
         assert.equal(receiptReads,1);
         assert.equal(await page.locator('[data-contact-record-q]').count(),0,'No duplicate receipt Q');
@@ -335,7 +339,7 @@ try{
         await receipt.evaluate(node=>node.closest('[data-modal]').v2Close());
       } else {
         const card=sheet.locator('[data-contact-finance-summary]');
-        const movement=sheet.locator('[data-contact-finance-movement]');
+        const movement=sheet.locator('[data-contact-finance-movement="0"]');
         await card.waitFor();
         await movement.waitFor();
         assert.equal(await sheet.getByRole('heading',{name:'История',exact:true}).count(),1);
@@ -361,6 +365,17 @@ try{
         assert.match(await financeReceipt.textContent(),/09\.12\.26/);
         assert.doesNotMatch(await financeReceipt.textContent(),/Кошелёк|Закрытый|internal-wallet-id/);
         assert.equal(await financeReceipt.getByRole('button').count(),0);
+        await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
+        await sheet.locator('[data-contact-finance-movement="1"]').click();
+        await financeReceipt.getByText('−500 ₽',{exact:true}).waitFor();
+        if (name==='Депозит') {
+          await financeReceipt.getByRole('heading',{name:'Списание',exact:true}).waitFor();
+          await financeReceipt.getByText('Оплачено',{exact:true}).waitFor();
+        } else {
+          await financeReceipt.getByRole('heading',{name:'Возврат денег',exact:true}).waitFor();
+          await financeReceipt.getByText('Наличными',{exact:true}).waitFor();
+          assert.equal(await financeReceipt.getByText('Оплачено',{exact:true}).count(),0);
+        }
         await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
         if (name!=='Депозит') {
           await sheet.locator('[data-contact-finance-debt]').click();

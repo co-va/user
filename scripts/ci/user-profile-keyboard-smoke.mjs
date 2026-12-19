@@ -38,10 +38,9 @@ const server = createServer(async (req, res) => {
 });
 await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
 const base = `http://127.0.0.1:${server.address().port}/__profile_smoke__`;
-// The Core deposit contract already carries benefit terms and discountPercent.
-// User must show them for the current person and never invent a discount after expiry.
+// Show the saved benefit once and retain the original terms after expiry.
 const accountShell = await readFile(resolve(root, 'user/account-shell.js'), 'utf8');
-const depositDetailsStart = accountShell.indexOf('function contactDepositDetails(');
+const depositDetailsStart = accountShell.indexOf('function depositStatus(');
 const depositDetailsEnd = accountShell.indexOf('\nasync function openGlobalContactDepositQ(', depositDetailsStart);
 assert.ok(depositDetailsStart > -1 && depositDetailsEnd > depositDetailsStart,
   'User must expose one deposit-details projection of the Core payload');
@@ -50,7 +49,6 @@ const depositDetails = runInNewContext(
   {
     shortDateTime: (value) => String(value).slice(0, 16),
     money: (value) => String(Number(value || 0)) + ' ₽',
-    depositStatus: (value) => value === 'expired' ? 'Срок завершён' : 'Активен',
   },
 );
 const demoDeposit = {
@@ -70,7 +68,8 @@ const demoDeposit = {
 };
 const labelled = (value) => Object.fromEntries(depositDetails(value).map(({label, value: text}) => [label, text]));
 const activeDetails = labelled(demoDeposit);
-assert.equal(activeDetails['Действующая скидка'], '20%', 'Current Core discount must be visible');
+assert.equal(activeDetails['Действующая скидка'], undefined, 'Do not repeat the discount');
+assert.equal(activeDetails['Состояние'], 'Активен');
 assert.equal(activeDetails['Условие выгоды'], 'На обслуживание 20%', 'Program benefit retained');
 assert.equal(activeDetails['Условия программы'], 'Все услуги по программе', 'Program description retained');
 assert.equal(activeDetails['Срок'], '01.12.25 — 30.11.26', 'Program dates use DD.MM.YY');
@@ -79,6 +78,7 @@ assert.equal(endedDetails['Действующая скидка'], undefined,
   'Expired program cannot show an invented current discount');
 assert.equal(endedDetails['Условие выгоды'], 'На обслуживание 20%',
   'Historical program terms remain visible after expiry');
+assert.equal(endedDetails['Состояние'], 'Неактивен');
 const accrualDetails = labelled({
   ...demoDeposit, benefitMode:'accrual', discountPercent:0,
   terms: { benefitType:'accrual', benefitValue:10 },
@@ -87,7 +87,7 @@ assert.equal(accrualDetails['Условие выгоды'], 'Начислени�
   'Non-discount program benefit must still be displayed');
 assert.equal(accrualDetails['Действующая скидка'], undefined,
   'Accrual is not a discount');
-console.log('PASS: User deposit details show program terms and only Core-authorized active discount');
+console.log('PASS: User deposit details show saved benefit once and keep expired terms');
 
 // The User does not own program-card positions. It consumes a safe projection
 // of Professional's canonical nine-line card and sends it to Shared UI intact.
