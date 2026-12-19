@@ -1587,9 +1587,9 @@ function selectedGlobalRelationship(state) {
 }
 
 async function loadGlobalContactDetail(state, relationship) {
-  if (!relationship?.tenantId || relationship.__contactDetailLoaded) return relationship;
+  if (!relationship?.tenantId) return relationship;
   const detail = await getGlobalAccountContact(relationship.tenantId);
-  const merged = { ...relationship, ...detail, __contactDetailLoaded: true };
+  const merged = { ...relationship, ...detail };
   const index = (Array.isArray(state.relationships) ? state.relationships : [])
     .findIndex((item) => String(item?.tenantId || '') === String(relationship.tenantId || ''));
   if (index >= 0) state.relationships.splice(index, 1, merged);

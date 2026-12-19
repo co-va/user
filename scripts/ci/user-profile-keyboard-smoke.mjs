@@ -308,6 +308,28 @@ assert.equal(receiptCreator({tenantId:'tenant',source:'journal',createdBy:{role:
 assert.equal(receiptCreator({tenantId:'tenant',source:'online-booking'}, receiptState), '');
 console.log('PASS: receipt uses the actual actor or the unique linked Professional profile for Journal, never a placeholder');
 
+const detailStart = accountShell.indexOf('async function loadGlobalContactDetail(');
+const detailEnd = accountShell.indexOf('\nfunction money(', detailStart);
+const visibleAccount = { type: 'personal-account', card: { appearance: { lines: [{ field: 'title' }] }, fields: [{ value: 'title', text: 'Personal account' }] } };
+const assignedProgram = { type: 'deposit', depositId: 'original-assignment' };
+const staleAccount = { ...visibleAccount, card: { appearance: {}, fields: [] } };
+const contactReads = [];
+const loadContact = runInNewContext(accountShell.slice(detailStart, detailEnd) + '\nloadGlobalContactDetail', {
+  getGlobalAccountContact: async (tenantId) => {
+    contactReads.push(tenantId);
+    return { tenantId, programs: contactReads.length === 2 ? [assignedProgram, visibleAccount] : contactReads.length === 1 ? [assignedProgram, staleAccount] : [assignedProgram] };
+  },
+});
+const contactState = { relationships: [{ tenantId: 'profile' }, { tenantId: 'other' }] };
+const previousDetail = await loadContact(contactState, contactState.relationships[0]);
+assert.deepEqual([...previousDetail.programs], [assignedProgram, staleAccount]);
+const currentDetail = await loadContact(contactState, previousDetail);
+assert.deepEqual([...currentDetail.programs], [assignedProgram, visibleAccount]);
+assert.deepEqual(contactReads, ['profile', 'profile']);
+assert.equal(contactState.relationships[1].tenantId, 'other');
+assert.deepEqual([...(await loadContact(contactState, currentDetail)).programs], [assignedProgram]);
+console.log('PASS: reopening a professional reads the current personal-account card and respects later visibility changes');
+
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 
 try {
