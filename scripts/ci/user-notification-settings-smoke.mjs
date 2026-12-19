@@ -353,7 +353,8 @@ try{
           assert.equal(await color(financeReceipt.getByText('35 000 ₽',{exact:true})),'rgb(24, 113, 61)');
           assert.equal(await color(financeReceipt.getByText('40 000 ₽',{exact:true})),'rgb(179, 36, 43)');
           assert.equal(await color(financeReceipt.getByText('29 400 ₽',{exact:true})),'rgb(23, 105, 174)');
-          await financeReceipt.getByText('Потрачено по депозиту',{exact:true}).waitFor();
+          const labels=await financeReceipt.locator('.record-confirmation-notice__row > span').allTextContents();
+          assert.deepEqual(labels, ['Депозит','Номинал','Внесено','Задолженность','Остаток','Списано','Срок действия','Условия выгоды','Состояние']);
           assert.equal(await color(financeReceipt.getByText('5 600 ₽',{exact:true})),'rgb(179, 36, 43)');
           assert.equal(await financeReceipt.getByText('+35 000 ₽',{exact:true}).count(),0);
           assert.equal(await financeReceipt.getByText('73 000 ₽',{exact:true}).count(),0);

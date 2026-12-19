@@ -81,23 +81,23 @@ const spending = [
   {kind:'deposit-benefit-reversal',direction:'OUT',amount:300},
   {kind:'deposit-funding',direction:'IN',amount:35000},
 ];
-assert.equal(labelled({...demoDeposit, history:spending})['Потрачено по депозиту'], '16200 ₽');
-assert.equal(labelled({...demoDeposit, history:[...spending,{kind:'payment',direction:'IN',amount:200}]})['Потрачено по депозиту'], '16000 ₽');
-assert.equal(labelled({...demoDeposit, history:[]})['Потрачено по депозиту'], '0 ₽');
-assert.equal(activeDetails['Условие выгоды'], 'На обслуживание 20%', 'Program benefit retained');
+assert.equal(labelled({...demoDeposit, history:spending})['Списано'], '16200 ₽');
+assert.equal(labelled({...demoDeposit, history:[...spending,{kind:'payment',direction:'IN',amount:200}]})['Списано'], '16000 ₽');
+assert.equal(labelled({...demoDeposit, history:[]})['Списано'], '0 ₽');
+assert.equal(activeDetails['Условия выгоды'], 'На обслуживание 20%', 'Program benefit retained');
 assert.equal(activeDetails['Условия программы'], 'Все услуги по программе', 'Program description retained');
-assert.equal(activeDetails['Срок'], '01.12.25 — 30.11.26', 'Program dates use DD.MM.YY');
+assert.equal(activeDetails['Срок действия'], '01.12.25 — 30.11.26', 'Program dates use DD.MM.YY');
 const endedDetails = labelled({ ...demoDeposit, status:'expired', discountPercent:0 });
 assert.equal(endedDetails['Действующая скидка'], undefined,
   'Expired program cannot show an invented current discount');
-assert.equal(endedDetails['Условие выгоды'], 'На обслуживание 20%',
+assert.equal(endedDetails['Условия выгоды'], 'На обслуживание 20%',
   'Historical program terms remain visible after expiry');
 assert.equal(endedDetails['Состояние'], 'Неактивен');
 const accrualDetails = labelled({
   ...demoDeposit, benefitMode:'accrual', discountPercent:0,
   terms: { benefitType:'accrual', benefitValue:10 },
 });
-assert.equal(accrualDetails['Условие выгоды'], 'Начисление 10%',
+assert.equal(accrualDetails['Условия выгоды'], 'Начисление 10%',
   'Non-discount program benefit must still be displayed');
 assert.equal(accrualDetails['Действующая скидка'], undefined,
   'Accrual is not a discount');
