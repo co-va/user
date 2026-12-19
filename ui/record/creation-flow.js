@@ -66,8 +66,10 @@ export function openRecordCreationOwner({
   onCancel = () => {},
   surfaceRoot = null,
   bodyRoot = null,
+  variant = 'q',
 } = {}) {
   const inline = Boolean(surfaceRoot && bodyRoot);
+  const bottom = !inline && variant === 'x';
   let layer = null;
   let savedHeader = null;
   let savedBody = null;
@@ -87,10 +89,10 @@ export function openRecordCreationOwner({
     layer = bodyRoot;
   } else {
     layer = mountModal(document.body, modal(flowMarkup(), {
-      variant: 'q',
+      variant: bottom ? 'x' : 'q',
       surface: 'app',
-      title: '',
-      className: 'record-creation-q',
+      title: bottom ? 'Событие' : '',
+      className: bottom ? 'user-overview-event-x' : 'record-creation-q',
     }));
   }
   if (!layer) return null;
@@ -155,7 +157,7 @@ export function openRecordCreationOwner({
   const titleWrap = titleHost?.closest('.record-creation-flow__title') || null;
   const bodyHost = layer.querySelector('[data-record-creation-body]');
   const actionHost = layer.querySelector('[data-record-creation-action]');
-  const inlineStepHeaderHost = inline ? layer.querySelector('[data-record-creation-step-header]') : null;
+  const inlineStepHeaderHost = inline || bottom ? layer.querySelector('[data-record-creation-step-header]') : null;
   if (headerHost) {
     headerHost.innerHTML = '<div data-record-creation-shell-header></div><h2 class="v2-q-title" data-record-creation-header-title hidden></h2><div data-record-creation-step-header></div>';
   }
@@ -196,10 +198,10 @@ export function openRecordCreationOwner({
       className: 'ui-button--header-action',
     });
     const headerRow = setSurfaceHeaderActions(inline ? surfaceRoot : layer,
-      items.filter((item) => !destructive(item)).map(renderButton).join(''));
-    const footer = items.filter(destructive).map(renderButton).join('');
-    actionHost.innerHTML = footer ? actionBlock(footer, { className: 'ui-surface-destructive-actions' }) : '';
-    const actionRoot = destructive(action || {}) ? actionHost : headerRow;
+      bottom ? '' : items.filter((item) => !destructive(item)).map(renderButton).join(''));
+    const footer = (bottom ? items : items.filter(destructive)).map(renderButton).join('');
+    actionHost.innerHTML = footer ? actionBlock(footer, { className: bottom ? 'user-event-x-actions' : 'ui-surface-destructive-actions' }) : '';
+    const actionRoot = bottom || destructive(action || {}) ? actionHost : headerRow;
     return {
       layer,
       header: stepHeaderHost,

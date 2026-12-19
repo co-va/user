@@ -313,7 +313,7 @@ function overviewEvents(events, now = Date.now()) {
 function renderAccountMenu(root, state, handlers) {
   const records = () => state.accountRecords;
   const create = (kind) => {
-    const owner = openRecordCreationOwner();
+    const owner = openRecordCreationOwner({ variant: kind === 'event' ? 'x' : 'q' });
     if (!owner) return;
     const today = new Date();
     const date = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');

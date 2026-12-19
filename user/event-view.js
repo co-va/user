@@ -63,9 +63,9 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
   if (!current) return null;
 
   const layer = mountModal(document.body, modal('<div data-user-event-view></div>', {
-    variant: 'q',
+    variant: chooseDate ? 'x' : 'q',
     surface: 'app',
-    className: `user-event-detail-q${chooseDate ? ' user-overview-event-q' : ''}`,
+    className: chooseDate ? 'user-overview-event-x' : 'user-event-detail-q',
   }));
   if (!layer) return null;
   layer.setAttribute('aria-label', 'Событие');
@@ -73,15 +73,14 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
   if (close) layer.v2Close = () => { if (layer.isConnected) { close(); onClose(); } };
   const host = () => layer.querySelector('[data-user-event-view]');
   const formId = `user-event-edit-${++nextEventEditor}`;
-  const header = layer.querySelector('[data-v2-q-header-content]');
-  if (chooseDate && header) header.innerHTML = '<h2 class="v2-q-title">Событие</h2>';
-  let editing = false;
-  layer.querySelector('[data-v2-q-header] [data-v2-z-dismiss]')?.addEventListener('click', (event) => {
-    if (!chooseDate || !editing || editImmediately) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    renderRead();
-  }, true);
+  const actionsFor = (root, content) => {
+    if (!chooseDate) return setSurfaceHeaderActions(layer, content);
+    const footer = root.querySelector('[data-user-event-x-actions]');
+    if (footer) footer.innerHTML = content;
+    return footer;
+  };
+  const xActions = chooseDate ? '<div class="user-event-x-actions" data-user-event-x-actions></div>' : '';
+  const xTitle = chooseDate ? '<div class="modal-title"><h2>Событие</h2></div>' : '';
 
   const removalAction = () => actionBlock(button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-user-event-delete' }), { className: 'ui-surface-destructive-actions' });
   const bindRemoval = (root) => {
@@ -103,28 +102,26 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
   };
 
   const renderRead = () => {
-    editing = false;
     current = eventActions.read(eventId);
     const root = host();
     if (!root || !current) return;
     const attachedNotes = notesForEvent(eventId);
-    root.innerHTML = `<section class="note-detail event-detail">
+    root.innerHTML = `${xTitle}<section class="note-detail event-detail">
       ${userEventSticker(current)}
       ${noteAttachmentStickers(attachedNotes)}
     </section>
-    ${removalAction()}`;
-    const actions = setSurfaceHeaderActions(layer, button('Изменить', { className: 'ui-button--header-action', data: 'data-user-event-edit' }));
+    ${removalAction()}${xActions}`;
+    const actions = actionsFor(root, button('Изменить', { className: 'ui-button--header-action', data: 'data-user-event-edit' }));
     actions?.querySelector('[data-user-event-edit]')?.addEventListener('click', renderEdit);
     bindAttachedNotes(root, attachedNotes, renderRead);
     bindRemoval(root);
   };
 
   const renderEdit = () => {
-    editing = true;
     current = eventActions.read(eventId);
     const root = host();
     if (!root || !current) return;
-    root.innerHTML = `<form class="form-grid" id="${formId}" data-user-event-edit-form>
+    root.innerHTML = `${xTitle}<form class="form-grid" id="${formId}" data-user-event-edit-form>
       <div class="${chooseDate ? 'user-event-date-color' : 'user-event-fixed-date'}">
         ${chooseDate ? datePicker({ label: 'Дата', name: 'date', value: current.date, required: true, allowClear: false }) : ''}
         <div class="user-event-color-picker">${colorPicker({ name: 'color', value: current.color || '#777A7D' })}</div>
@@ -134,8 +131,8 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
         ${timePicker({ label: 'До', name: 'to', value: current.to, minuteStep: 1 })}
       </div>
       ${field({ label: 'Наименование', name: 'title', value: current.title, required: true })}
-      ${textareaField({ label: 'Описание', name: 'description', value: current.description, rows: 6 })}
-    </form>${editImmediately ? '<div data-user-event-edit-notes></div>' + removalAction() : ''}`;
+      ${textareaField({ label: 'Описание', name: 'description', value: current.description, rows: chooseDate ? 3 : 6 })}
+    </form>${editImmediately ? '<div data-user-event-edit-notes></div>' + removalAction() : ''}${xActions}`;
     if (editImmediately) {
       bindRemoval(root);
       const noteHost = root.querySelector('[data-user-event-edit-notes]');
@@ -150,7 +147,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
     initDatePickers(root);
     initTimePickers(root);
     initColorPickers(root);
-    const actions = setSurfaceHeaderActions(layer, [
+    const actions = actionsFor(root, [
       chooseDate ? '' : button('Отмена', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-event-cancel' }),
       button('Сохранить', { type: 'submit', className: 'ui-button--header-action', data: `form="${formId}" data-user-event-save` }),
     ].join(''));
@@ -182,7 +179,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
           to,
           color: String(data.get('color') || '#777A7D'),
         });
-        if (editImmediately) layer.v2Close?.();
+        if (editImmediately || chooseDate) layer.v2Close?.();
         else renderRead();
       } catch (error) {
         openNotice({ title: 'Не удалось сохранить событие', message: String(error?.message || 'Сервер не подтвердил изменения.') });

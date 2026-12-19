@@ -41,7 +41,7 @@ export function createUserEventFlow({ owner, date, chooseDate = false, timeHint 
           ${timePicker({ label: 'До', name: 'to', value: state.to, minuteStep: 1 })}
         </div>
         ${field({ label: 'Наименование', name: 'title', value: state.title, required: true })}
-        ${textareaField({ label: 'Описание', name: 'description', value: state.description, rows: 6 })}
+        ${textareaField({ label: 'Описание', name: 'description', value: state.description, rows: chooseDate ? 3 : 6 })}
       </form>`,
       action: { label: 'Создать', data: 'data-user-event-create-submit' },
     });

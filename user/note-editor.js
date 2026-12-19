@@ -15,9 +15,11 @@ export function userNoteEditorMarkup(note = {}, {
   includeNote = null,
   formData = 'data-user-note-editor',
 } = {}) {
-  return `<form class="form-grid" ${formData}>
-    <div class="user-note-color-picker">${colorPicker({ name: 'color', value: note.color || NOTE_DEFAULT_COLOR })}</div>
-    ${datePicker({ label: 'Дата', name: 'date', value: note.date || '', required: false, allowClear: true })}
+  return `<form class="form-grid user-note-editor" ${formData}>
+    <div class="user-note-date-color">
+      ${datePicker({ label: 'Дата', name: 'date', value: note.date || '', required: false, allowClear: true })}
+      <div class="user-note-color-picker">${colorPicker({ name: 'color', value: note.color || NOTE_DEFAULT_COLOR })}</div>
+    </div>
     ${select({
       label: 'Прикрепить к',
       name: 'target',
@@ -26,7 +28,7 @@ export function userNoteEditorMarkup(note = {}, {
       aria: 'Прикрепить заметку',
     })}
     ${field({ label: 'Наименование', name: 'title', value: note.title || '' })}
-    ${textareaField({ label: 'Текст', name: 'text', value: note.text || '', rows: 8, placeholder: 'Текст заметки' })}
+    ${textareaField({ label: 'Текст', name: 'text', value: note.text || '', rows: 3, placeholder: 'Текст заметки' })}
   </form>`;
 }
 
