@@ -14,6 +14,10 @@ const styles = [...index.matchAll(/<link\s+rel="stylesheet"\s+href="[^"]+"[^>]*>
 let releaseHistory;
 let recordsRequested = 0;
 const directoryQueries = [];
+const contactDelivery = { push:true, email:true };
+const channelWrites = [];
+let platformPushSubscribed = true;
+let secondContactCards = true;
 const localProfessional = { tenantId: 'own-pro', profile: { name: 'Свой специалист', profession: 'Парикмахер', phone: '+79951112233' }, connected: true };
 const secondProfessional = { tenantId: 'second-pro', profile: { name: 'Другой специалист', profession: 'Барбер', phone: '+79951112244' }, connected: true };
 const directoryProfessional = { tenantId: 'directory-pro', profile: { name: 'Новый специалист', phone: '+79101112233' }, connected: false };
@@ -39,6 +43,8 @@ const server = createServer(async (req, res) => {
   if (path === '/account/me') return send(res, { id: 'perf-account', name: 'Тест', surname: 'Скорость', email: 'fixture@example.com' });
   if (path === '/account/email-verification/status') return send(res, { verified: true, email: 'fixture@example.com' });
   if (path === '/account/platform-state') return send(res, { accepted: true, document: {} });
+  if (path === '/account/push/config') return send(res, { enabled: true, publicKey: 'fixture-key' });
+  if (path === '/account/push/subscription' && req.method === 'GET') return send(res, { subscribed: platformPushSubscribed });
   if (path === '/account/records') {
     recordsRequested++;
     await pendingHistory;
@@ -62,12 +68,39 @@ const server = createServer(async (req, res) => {
   });
   if (path === '/account/contacts') return send(res, accepted
     ? [localProfessional, secondProfessional, { ...directoryProfessional, connected: true }] : [localProfessional, secondProfessional]);
+  if (path === '/account/contacts/own-pro') {
+    const card = (title) => ({ appearance: { lines: [{ field: 'title' }] }, fields: [{ value: 'title', text: title }] });
+    return send(res, { ...localProfessional,
+      workplaces: [
+        { key:'space', name:'Пространство H', card:card('Пространство H') },
+        ...(secondContactCards ? [{ key:'space-two', name:'Второе пространство H', card:card('Второе пространство H') }] : []),
+      ],
+      programs: [
+        { type:'personal-account', card:card('Личный счёт H') },
+        ...(secondContactCards ? [{ type:'deposit', depositId:'deposit-h', title:'Вторая программа H', card:card('Вторая программа H') }] : []),
+      ],
+    });
+  }
+  if (path === '/account/contacts/own-pro/notification-channels') return send(res, contactDelivery);
+  if (path.startsWith('/account/contacts/own-pro/notification-channels/') && req.method === 'PUT') {
+    const channel = path.split('/').at(-1);
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const { enabled } = JSON.parse(body);
+    channelWrites.push({ channel, enabled });
+    contactDelivery[channel.toLowerCase()] = enabled;
+    return send(res, { enabled });
+  }
+  if (path === '/account/contacts/own-pro/consents') return send(res, { pdnActive: true, consents: [
+    { documentId: 'messages-consent', title: 'Согласие на уведомления', documentVersion: 1, accepted: true, documentText:'Текст согласия на уведомления от специалиста.' },
+    { documentId: 'pdn-consent', title: 'Согласие на обработку данных', documentVersion: 1, accepted: true },
+  ] });
   if (path === '/account/contacts/search') {
     const phone = new URL(req.url, 'http://127.0.0.1').searchParams.get('phone');
     directoryQueries.push(phone);
     return send(res, phone === '+79101112233' ? [directoryProfessional] : []);
   }
-  if (path === '/account/record-targets') return send(res, accepted ? [{ tenantId: 'directory-pro' }] : []);
+  if (path === '/account/record-targets') return send(res, [{ tenantId: 'own-pro' }, ...(accepted ? [{ tenantId: 'directory-pro' }] : [])]);
   if (path === '/account/contacts/directory-pro/consents') {
     if (req.method === 'POST') { consentWrites++; accepted = true; }
     return send(res, consentState());
@@ -296,11 +329,115 @@ try {
   await cancelButton.click();
   await bottomMenu.getByRole('button', { name: 'Контакты' }).click();
   assert.equal(await h.getByRole('heading', { name: 'Контакты' }).count(), 1);
+  assert.equal(await h.locator('.user-h-header [data-user-h-tab="home"]').count(), 0, 'Root Contacts has no Back arrow');
   assert.equal(await bottomMenu.getByRole('button', { name: 'Контакты' }).getAttribute('aria-current'), 'page');
   assert.deepEqual(await bottomMenu.boundingBox(), profileNavBox, 'Profile and Contacts keep the bar in exactly the same place');
   const search = h.getByRole('searchbox');
   await search.waitFor();
   await h.getByRole('button', { name: 'Открыть Свой специалист' }).waitFor();
+  await h.getByRole('button', { name: 'Открыть Свой специалист' }).click();
+  const contactHeader = h.locator('.user-h-header');
+  await contactHeader.getByRole('heading', { name: 'Свой специалист' }).waitFor();
+  const contactDetail = h.locator('.user-h-body [data-contact-detail-content]');
+  await contactDetail.getByText('Личный счёт H', {exact:true}).waitFor();
+  const contactRail = (title) => contactDetail.locator('.v2-section').filter({
+    has: page.locator('.v2-section__title').filter({ hasText: new RegExp('^' + title + '$') }),
+  });
+  for (const title of ['Программы', 'Пространства']) {
+    const section = contactRail(title);
+    assert.ok(await section.evaluate(node => node.classList.contains('has-v2-horizontal-rail')), title + ': two available cards need a shared arrow');
+    assert.equal(await section.locator('.v2-section__title').evaluate(el => getComputedStyle(el,'::after').content), '"→"');
+    assert.ok(await section.locator('[data-entity-card-rail]').evaluate(rail => rail.scrollWidth > rail.clientWidth && rail.children.length === 2));
+  }
+  assert.equal(await page.locator('.account-contact-detail-q').count(), 0, 'Opening a saved contact does not create Z/Q');
+  assert.equal(await bottomMenu.getByRole('button', { name: 'Контакты' }).getAttribute('aria-current'), 'page');
+  const contactBook = contactHeader.getByRole('button', {name:'Записаться', exact:true});
+  await contactBook.waitFor();
+  const contactMenu = contactHeader.getByRole('button', {name:'Настройки контакта', exact:true});
+  assert.deepEqual(await contactMenu.evaluate((node) => [node.offsetWidth,node.offsetHeight,getComputedStyle(node).backgroundColor]), [36,36,'rgb(255, 255, 255)']);
+  assert.equal(await contactBook.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(216, 211, 207)');
+  await contactMenu.click();
+  const contactDropdown = contactHeader.locator('.user-contact-profile-actions [data-user-h-dropdown]');
+  assert.deepEqual(await contactDropdown.getByRole('button').allTextContents(), ['Удалить профиль']);
+  await contactDropdown.getByRole('button', {name:'Удалить профиль'}).click();
+  await page.locator('[data-confirm-delete-contact]').waitFor();
+  await page.locator('[data-cancel-delete-contact]').click();
+  const originalContactViewport = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.evaluate(() => {
+    Object.defineProperty(Notification, 'permission', { configurable: true, value: 'granted' });
+    Object.defineProperty(navigator.serviceWorker, 'getRegistration', { configurable: true,
+      value: async () => ({ pushManager: { getSubscription: async () => ({ endpoint: 'https://push.invalid/test' }) } }),
+    });
+  });
+  await contactHeader.getByRole('button', {name:'Уведомления и документы', exact:true}).click();
+  const contactControls = page.locator('[data-account-consent-content]');
+  await contactControls.getByRole('heading', {name:'Уведомления', exact:true}).waitFor();
+  assert.ok(await contactControls.evaluate((node) => node.closest('[data-v2-x-role]')), 'The bell uses the existing X modal');
+  await contactControls.locator('h2.v2-section__title').filter({hasText:/^Документы$/}).waitFor();
+  assert.equal(await contactControls.locator('.app-notification-list').getByRole('checkbox').count(),2,'Only Push and Email in Notifications');
+  const contactSheet = page.locator('.modal--bottom.modal--consent-sheet');
+  assert.equal(await contactSheet.evaluate(node => getComputedStyle(node).overflowY),'auto','The X sheet can scroll vertically when documents exceed the viewport');
+  await page.waitForFunction(() => {
+    const sheet = document.querySelector('.modal--bottom.modal--consent-sheet');
+    const card = sheet?.querySelector('[data-document-tiles] .document-tile');
+    if (!card || sheet.scrollTop !== 0) return false;
+    const frame = sheet.getBoundingClientRect();
+    const tile = card.getBoundingClientRect();
+    return tile.top >= frame.top && tile.bottom <= Math.min(frame.bottom, innerHeight) + 1;
+  });
+  await page.setViewportSize(originalContactViewport);
+  await contactControls.getByRole('button', {name:'Открыть документ Согласие на уведомления', exact:true}).click();
+  const scopedDocument = page.locator('.document-viewer__content').last();
+  await scopedDocument.getByRole('heading', {name:'Согласие на уведомления',exact:true}).waitFor();
+  await scopedDocument.getByText('Текст согласия на уведомления от специалиста.').waitFor();
+  await scopedDocument.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  const messageConsent = contactControls.getByRole('button', { name:'Отозвать согласие: Согласие на уведомления', exact:true });
+  assert.equal(await messageConsent.getAttribute('aria-pressed'),'true');
+  await messageConsent.click();
+  await page.locator('[data-confirm-consent-revoke]').waitFor();
+  await page.locator('[data-cancel-consent-revoke]').click();
+  assert.equal(await messageConsent.getAttribute('aria-pressed'),'true','Cancel preserves the signed consent');
+  const push = contactControls.locator('[data-contact-notification-channel="PUSH"]');
+  const email = contactControls.locator('[data-contact-notification-channel="EMAIL"]');
+  await contactControls.locator('[data-contact-notification-channel="PUSH"]:checked:not(:disabled)').waitFor();
+  assert.equal(await push.isChecked(),true);
+  assert.equal(await email.isChecked(),true);
+  await push.click();
+  await contactControls.locator('[data-contact-notification-channel="PUSH"]:not(:checked):not(:disabled)').waitFor();
+  assert.equal(await email.isChecked(),true);
+  await email.click();
+  await contactControls.locator('[data-contact-notification-channel="EMAIL"]:not(:checked):not(:disabled)').waitFor();
+  await push.click();
+  await contactControls.locator('[data-contact-notification-channel="PUSH"]:checked:not(:disabled)').waitFor();
+  assert.equal(await email.isChecked(),false);
+  assert.deepEqual(channelWrites,[{channel:'PUSH',enabled:false},{channel:'EMAIL',enabled:false},{channel:'PUSH',enabled:true}]);
+  assert.equal(await messageConsent.getAttribute('aria-pressed'),'true','Changing delivery channels does not change document consent');
+  await contactControls.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  await contactHeader.getByRole('button', {name:'Уведомления и документы', exact:true}).click();
+  await contactControls.locator('[data-contact-notification-channel="PUSH"]:checked').waitFor();
+  await contactControls.locator('[data-contact-notification-channel="EMAIL"]:not(:checked)').waitFor();
+  await contactControls.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  platformPushSubscribed = false;
+  await contactHeader.getByRole('button', {name:'Уведомления и документы', exact:true}).click();
+  await contactControls.locator('[data-contact-notification-channel="PUSH"]:disabled:not(:checked)').waitFor();
+  assert.equal(await email.isDisabled(),false,'Platform Push being off must not affect Email');
+  assert.equal(contactDelivery.push,true,'Disabling platform Push leaves the professional preference untouched');
+  assert.equal(channelWrites.length,3,'Opening preferences must never change notification settings');
+  await contactControls.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  await contactHeader.getByRole('button', {name:'Назад в контакты'}).click();
+  await search.waitFor();
+  assert.equal(await contactHeader.getByRole('heading', {name:'Контакты', exact:true}).count(),1);
+  secondContactCards = false;
+  await h.getByRole('button', { name: 'Открыть Свой специалист' }).click();
+  await contactDetail.getByText('Личный счёт H', {exact:true}).waitFor();
+  for (const title of ['Программы', 'Пространства']) {
+    const section = contactRail(title);
+    assert.equal(await section.locator('[data-entity-card-rail]').evaluate(rail => rail.children.length), 1);
+    assert.equal(await section.evaluate(node => node.classList.contains('has-v2-horizontal-rail')), false, title + ': no arrow for a single card');
+  }
+  await contactHeader.getByRole('button', {name:'Назад в контакты'}).click();
+  await search.waitFor();
   const toolbarFilter = h.getByRole('button', { name: 'Фильтр', exact: true });
   const toolbarSort = h.getByRole('button', { name: 'Сортировка', exact: true });
   const geometry = await search.evaluate((input) => {

@@ -289,6 +289,47 @@ assert.equal(visibleDeposit({type:'personal-account'}), true);
 console.log('PASS: no empty deposit placeholder in Overview, contact, or workplace');
 
 
+const nameStart = accountShell.indexOf('function receiptProfessionalName(');
+const nameEnd = accountShell.indexOf('\nfunction visitPlace(', nameStart);
+const creatorStart = accountShell.indexOf('function journalReceiptProfileTenant(');
+const creatorEnd = accountShell.indexOf('\nfunction historyReceiptContent(', creatorStart);
+const receiptCreator = runInNewContext(accountShell.slice(nameStart, nameEnd) + '\n' +
+  accountShell.slice(creatorStart, creatorEnd) + '\nhistoryReceiptCreator', {relationshipProfile: (link) => link.profile});
+const receiptState = {account:{id:'client'}, relationships:[{tenantId:'tenant',profile:{id:'scheduled',name:'Scheduled',surname:'Provider'}}]};
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',professionalName:'Different appointment provider'}, receiptState), 'Scheduled Provider');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal'}, {relationships:[]}), '');
+assert.equal(receiptCreator({tenantId:'other',source:'journal'}, receiptState), '');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',createdBy:{type:'staff',platformAccountId:'other-staff'}},receiptState), '');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',createdBy:{type:'profile',profileId:'profile'}}, receiptState), 'Scheduled Provider');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal'}, {...receiptState, relationships:[...receiptState.relationships,...receiptState.relationships]}), '');
+assert.equal(receiptCreator({tenantId:'tenant',source:'manual',createdBy:{type:'profile',displayName:'Actual Creator'}}, receiptState), 'Actual Creator');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal'}, receiptState, {source:'journal',actor:{type:'profile',displayName:'Actual Creator'}}), 'Actual Creator');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',createdBy:{role:'account',accountId:'client'}}, receiptState), '');
+assert.equal(receiptCreator({tenantId:'tenant',source:'online-booking'}, receiptState), '');
+console.log('PASS: receipt uses the actual actor or the unique linked Professional profile for Journal, never a placeholder');
+
+const detailStart = accountShell.indexOf('async function loadGlobalContactDetail(');
+const detailEnd = accountShell.indexOf('\nfunction money(', detailStart);
+const visibleAccount = { type: 'personal-account', card: { appearance: { lines: [{ field: 'title' }] }, fields: [{ value: 'title', text: 'Personal account' }] } };
+const assignedProgram = { type: 'deposit', depositId: 'original-assignment' };
+const staleAccount = { ...visibleAccount, card: { appearance: {}, fields: [] } };
+const contactReads = [];
+const loadContact = runInNewContext(accountShell.slice(detailStart, detailEnd) + '\nloadGlobalContactDetail', {
+  getGlobalAccountContact: async (tenantId) => {
+    contactReads.push(tenantId);
+    return { tenantId, programs: contactReads.length === 2 ? [assignedProgram, visibleAccount] : contactReads.length === 1 ? [assignedProgram, staleAccount] : [assignedProgram] };
+  },
+});
+const contactState = { relationships: [{ tenantId: 'profile' }, { tenantId: 'other' }] };
+const previousDetail = await loadContact(contactState, contactState.relationships[0]);
+assert.deepEqual([...previousDetail.programs], [assignedProgram, staleAccount]);
+const currentDetail = await loadContact(contactState, previousDetail);
+assert.deepEqual([...currentDetail.programs], [assignedProgram, visibleAccount]);
+assert.deepEqual(contactReads, ['profile', 'profile']);
+assert.equal(contactState.relationships[1].tenantId, 'other');
+assert.deepEqual([...(await loadContact(contactState, currentDetail)).programs], [assignedProgram]);
+console.log('PASS: reopening a professional reads the current personal-account card and respects later visibility changes');
+
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 
 try {
