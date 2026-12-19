@@ -362,6 +362,7 @@ try {
   await scopedDocument.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
   const push = contactControls.locator('[data-contact-notification-channel="PUSH"]');
   const email = contactControls.locator('[data-contact-notification-channel="EMAIL"]');
+  await contactControls.locator('[data-contact-notification-channel="PUSH"]:checked:not(:disabled)').waitFor();
   assert.equal(await push.isChecked(),true);
   assert.equal(await email.isChecked(),true);
   await push.click();

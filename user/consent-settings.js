@@ -93,13 +93,14 @@ export async function openAccountConsentSettings(state, {
 
   let consentState;
   let delivery = null;
-  let pushState = null;
+  let pushAvailable = false;
+  let deliveryError = false;
+  const deliveryLoad = contactControls ? Promise.all([
+    getContactNotificationChannels(scopeTenantId).catch(() => { deliveryError = true; return null; }),
+    getWebPushState().catch(() => null),
+  ]) : null;
   try {
-    [consentState, delivery, pushState] = await Promise.all([
-      getAccountConsentState(scopeTenantId),
-      contactControls ? getContactNotificationChannels(scopeTenantId).catch(() => null) : null,
-      contactControls ? getWebPushState().catch(() => null) : null,
-    ]);
+    consentState = await getAccountConsentState(scopeTenantId);
   } catch (error) {
     return openNotice({
       title: 'Согласия недоступны',
@@ -118,7 +119,6 @@ export async function openAccountConsentSettings(state, {
   const host = layer?.querySelector('[data-account-consent-content]');
   if (!layer || !host) return layer;
 
-  const pushAvailable = Boolean(pushState?.supported && pushState?.enabled && pushState?.subscribed && !webPushOptedOut());
   const pendingChannels = new Set();
   const refresh = async (documentId = '') => {
     consentState = await getAccountConsentState(scopeTenantId);
@@ -218,11 +218,11 @@ export async function openAccountConsentSettings(state, {
       { label: 'Email', description: 'Письма от этого профессионала. Не влияет на письма платформы.', checked: delivery.email, disabled: pendingChannels.has('EMAIL'), data: 'data-contact-notification-channel="EMAIL"' },
     ] : [];
     if (messages) rows.push({
-      label: 'Согласие на уведомления',
+      label: deliveryAvailable ? 'Согласие на уведомления' : 'Уведомления от профессионала',
       checked: Boolean(messages.accepted),
       data: 'data-contact-message-consent',
     });
-    const notifications = (deliveryAvailable ? '' : '<p class="muted">Не удалось загрузить настройки Push и Email.</p>')
+    const notifications = (deliveryError ? '<p class="muted">Не удалось загрузить настройки Push и Email.</p>' : '')
       + notificationSettings(rows);
     host.innerHTML = contactControls
       ? v2Section('Уведомления', notifications) + v2Section('Документы', documents)
@@ -235,5 +235,11 @@ export async function openAccountConsentSettings(state, {
   }
 
   render();
+  void deliveryLoad?.then(([channels, pushState]) => {
+    if (!layer.isConnected) return;
+    delivery = channels;
+    pushAvailable = Boolean(pushState?.supported && pushState?.enabled && pushState?.subscribed && !webPushOptedOut());
+    if (delivery || deliveryError) render();
+  });
   return layer;
 }
