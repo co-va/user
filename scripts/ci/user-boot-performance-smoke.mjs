@@ -492,7 +492,10 @@ try {
   await eventEditor.locator('[data-user-event-edit-form]').waitFor();
   assert.equal(await eventEditor.locator('.note-sticker').count(), 0, 'Pencil opens the editor directly');
   assert.equal(await eventEditor.getByRole('button', { name: 'Удалить', exact: true }).count(), 1, 'Delete is inside the editor');
-  await page.keyboard.press('Escape');
+  await eventEditor.evaluate((sheet) => Promise.all(sheet.getAnimations().map((animation) => animation.finished.catch(() => {}))));
+  const eventEditorBox = await eventEditor.boundingBox();
+  assert.ok(eventEditorBox && eventEditorBox.y > 4, 'Bottom event editor leaves dismissible space above it');
+  await page.mouse.click(eventEditorBox.x + eventEditorBox.width / 2, eventEditorBox.y / 2);
   await eventEditor.waitFor({ state: 'detached' });
   await eventMenu.click();
   const remindAction = menu.locator('[data-history-action="remind"]');
