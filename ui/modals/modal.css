@@ -96,3 +96,23 @@
 :is([data-v2-q-body],[data-v2-z-body]) .modal-actions.ui-surface-destructive-actions .ui-button {
   margin-inline:0;max-inline-size:100%;
 }
+
+/* The workplace Q uses one title row alongside the shared Back control. */
+.modal--contact-workplace [data-v2-q-header-content] {
+  --v2-surface-header-direction: row;
+  align-items: center;
+}
+.modal--contact-workplace [data-v2-q-header-content] > .v2-q-title {
+  display: block;
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  font-size: 18px;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.modal--contact-workplace [data-v2-q-header-content] > .ui-surface-header-actions {
+  flex: 0 0 auto;
+}

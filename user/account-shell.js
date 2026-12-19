@@ -2023,6 +2023,7 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, handlers, ac
   const layer = mountModal(document.body, modal('<div data-contact-workplace-q><div class="muted">Загрузка…</div></div>', {
     variant: 'q',
     title: String(workplace?.name || 'Пространство'),
+    className: 'modal--contact-workplace',
   }));
   const host = layer?.querySelector('[data-contact-workplace-q]');
   try {

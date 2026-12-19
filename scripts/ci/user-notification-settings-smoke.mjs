@@ -208,12 +208,13 @@ try{
     await page.close();
   }
   console.log('User notifications: verified checked + unverified empty, both read-only, Push and documents preserved in X, no preference API, 320px shared Q title: PASS');
-  for (const viewport of [{width:360,height:640},{width:430,height:932}]) {
+  for (const viewport of [{width:320,height:640},{width:430,height:932}]) {
+    const workplaceTitle=viewport.width===320?'Длинное название рабочего пространства':'Бьюти тория';
     const page=await browser.newPage({viewport,serviceWorkers:'block'});
     await page.goto(base);
     await page.evaluate(()=>localStorage.setItem('user.account.token','test-session'));
     const photo='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    const contact={tenantId:'fixture',professionalName:'Профессионал',workplaces:[{key:'space',name:'Пространство'}],
+    const contact={tenantId:'fixture',professionalName:'Профессионал',workplaces:[{key:'space',name:workplaceTitle}],
       programs:[{type:'personal-account',title:'Личный счёт',card:{photo}},
         {type:'deposit',depositId:'dep',title:'Депозит',card:{photo}}]};
     const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
@@ -236,7 +237,7 @@ try{
     const more=actions.getByRole('button',{name:'Настройки контакта',exact:true});
     await book.waitFor({state:'visible'});
     for (const [card, name] of [
-      ['[data-global-contact-workplace="space"]','Пространство'],
+      ['[data-global-contact-workplace="space"]',workplaceTitle],
       ['[data-global-contact-personal-account]','Личный счёт'],
       ['[data-global-contact-deposit="dep"]','Депозит'],
     ]) {
@@ -264,6 +265,29 @@ try{
       assert.ok(geometry.top>=geometry.titleBottom-1,'Q must leave the H title visible: '+trace);
       assert.ok(geometry.top<=geometry.rowTop+1,'Q must start before the H actions: '+trace);
       assert.deepEqual(geometry.covered,[true,true],'Q must physically cover both H actions: '+trace);
+      if (name===workplaceTitle) {
+        const booking=sheet.getByRole('button',{name:'Записаться',exact:true});
+        await booking.waitFor({state:'visible'});
+        const line=await sheet.evaluate(q=>{
+          const header=q.querySelector('[data-v2-q-header]');
+          const back=header.querySelector('[data-v2-z-dismiss]').getBoundingClientRect();
+          const title=header.querySelector('.v2-q-title');
+          const label=title.getBoundingClientRect();
+          const book=header.querySelector('[data-contact-workplace-record]').getBoundingClientRect();
+          const center=rect=>(rect.top+rect.bottom)/2;
+          const style=getComputedStyle(title);
+          return {
+            aligned:Math.abs(center(back)-center(label))<=1 && Math.abs(center(label)-center(book))<=1,
+            ordered:back.right<=label.left && label.right<=book.left,
+            font:style.fontSize,noWrap:style.whiteSpace==='nowrap',ellipsis:style.textOverflow==='ellipsis',
+            clipped:title.scrollWidth>title.clientWidth,
+          };
+        });
+        assert.ok(line.aligned && line.ordered,'Back, title and Book must be in one row: '+JSON.stringify(line));
+        assert.equal(line.font,'18px');
+        assert.ok(line.noWrap && line.ellipsis);
+        assert.equal(line.clipped,viewport.width===320,'The longer title trims without moving Book');
+      }
       await sheet.locator('[data-v2-z-dismiss]').click();
       await sheet.waitFor({state:'detached'});
       await more.waitFor({state:'visible'});
