@@ -164,8 +164,10 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-overview-content > :empty { display: none; }
 .user-overview-content > * { min-width: 0; }
 .user-overview-section__title { margin: 0 0 8px; color: var(--active); font-size: 15px; font-weight: 650; }
-.user-overview-section .user-overview-events-rail > .note-sticker--event {
-  flex: 0 0 min(246px, 100%); width: min(246px, 100%); max-width: 246px;
+.user-overview-events-rail:has(> :only-child) { justify-content: center; }
+.user-overview-event-card { position: relative; flex: 0 0 min(246px, 100%); width: min(246px, 100%); min-width: 0; }
+.user-overview-section .user-overview-event-card > .note-sticker--event {
+  display: flex; width: 100%; max-width: 246px;
   height: 116px; max-height: 116px; min-height: 0;
   padding: 12px 14px; gap: 5px; border-radius: var(--radius-card); text-align: start;
 }
@@ -335,3 +337,22 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-note-editor { gap: 10px; }
 .user-note-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .user-note-edit-actions > .ui-button { width: auto; flex: 0 0 auto; }
+
+.user-overview-event-card > .user-h-control {
+  position: absolute; inset: 8px 8px auto auto; z-index: 1;
+  width: var(--ui-header-action-size); min-width: var(--ui-header-action-size);
+  height: var(--ui-header-action-size); min-height: var(--ui-header-action-size);
+  padding: 0; background: var(--surface-dark); color: var(--active);
+}
+.user-overview-event-card > .user-h-control:hover,
+.user-overview-event-card > .user-h-control[aria-expanded="true"] { background: var(--surface-dark); color: var(--white); }
+.user-overview-event-card .note-sticker__title { padding-inline-end: calc(var(--ui-header-action-size) + 2px); }
+.user-overview-records-rail { padding-inline: 0; scroll-padding-inline: 0; }
+.user-overview-records-rail > .mini-card { scroll-snap-align: start; }
+.user-overview-event-preview-s .note-sticker--event {
+  display: flex; border-radius: var(--radius-card); max-height: none; overflow: visible;
+}
+.user-overview-event-preview-s .note-sticker__text {
+  max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.user-overview-note-x.v2-layer--bottom { max-height: min(85%, calc(100% - 24px)); }

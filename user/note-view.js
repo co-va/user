@@ -12,6 +12,7 @@ import {
 export function openUserNoteView(noteOrId, {
   noteActions,
   targetSource = null,
+  fromOverview = false,
   onClose = () => {},
   onSaved = () => {},
   onDeleted = () => {},
@@ -22,9 +23,9 @@ export function openUserNoteView(noteOrId, {
   if (!current) return null;
 
   const layer = mountModal(document.body, modal('<div data-user-note-view></div>', {
-    variant: 'q',
+    variant: fromOverview ? 'x' : 'q',
     surface: 'app',
-    className: 'user-note-detail-q',
+    className: fromOverview ? 'user-overview-note-x' : 'user-note-detail-q',
   }));
   if (!layer) return null;
   layer.setAttribute('aria-label', 'Заметка');
@@ -59,8 +60,12 @@ export function openUserNoteView(noteOrId, {
     const root = host();
     if (!root || !current) return;
     setEditorHeader(false);
-    root.innerHTML = `${noteDetail(current)}${actionBlock(button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-user-note-delete' }), { className: 'ui-surface-destructive-actions' })}`;
-    const actions = setSurfaceHeaderActions(layer, button('Изменить', { className: 'ui-button--header-action', data: 'data-user-note-edit' }));
+    const edit = button('Изменить', { className: 'ui-button--header-action', data: 'data-user-note-edit' });
+    const remove = button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-user-note-delete' });
+    root.innerHTML = `${noteDetail(current)}${actionBlock(fromOverview ? remove + edit : remove, {
+      className: fromOverview ? 'user-note-edit-actions' : 'ui-surface-destructive-actions',
+    })}`;
+    const actions = fromOverview ? root : setSurfaceHeaderActions(layer, edit);
     actions?.querySelector('[data-user-note-edit]')?.addEventListener('click', renderEdit);
     root.querySelector('[data-user-note-delete]')?.addEventListener('click', removeNote);
   };
@@ -70,7 +75,7 @@ export function openUserNoteView(noteOrId, {
     const root = host();
     if (!root || !current) return;
     setEditorHeader(true);
-    root.innerHTML = `${userNoteEditorMarkup(current, {
+    root.innerHTML = `${fromOverview ? '<div class="modal-title"><h2>Заметка</h2></div>' : ''}${userNoteEditorMarkup(current, {
       targetSource,
       includeNote: current,
       formData: 'data-user-note-edit-form',

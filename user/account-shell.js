@@ -46,6 +46,7 @@ import {
   openSharedProfileSettingsMenu,
 } from '../ui/user-ui.js';
 import { selectPhotoFile } from '../ui/inputs/index.js';
+import { openAnchoredPicker } from '../ui/selectors/anchored.js';
 import { compactControl } from '../ui/buttons/index.js';
 import { selectionCheckbox } from '../ui/selection/index.js';
 import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
@@ -69,7 +70,7 @@ import { v2HorizontalRail } from '../ui/v2/index.js';
 import { initNoteReels, noteReels } from '../ui/note/index.js';
 import { openUserNoteView } from './note-view.js';
 import { noteTargetLabel } from './note-target.js';
-import { openUserEventView, userEventSticker } from './event-view.js';
+import { confirmUserEventRemoval, openUserEventView, userEventSticker } from './event-view.js';
 import { accountNoteActions, getAccountNotes, loadAccountNotes } from '../core/note/account-owner.js';
 import { createUserEventFlow } from './event-create.js';
 import { createUserNoteFlow } from './note-create.js';
@@ -405,7 +406,7 @@ function renderAccountMenu(root, state, handlers) {
     notesHost.overviewDate = overviewDayKey();
     initNoteReels(notesHost, {
       onOpen: ({ noteId }) => openUserNoteView(noteId, {
-        noteActions: accountNoteActions, targetSource: source, onSaved: renderNotes, onDeleted: renderNotes,
+        noteActions: accountNoteActions, targetSource: source, fromOverview: true, onSaved: renderNotes, onDeleted: renderNotes,
       }),
     });
   }
@@ -415,7 +416,13 @@ function renderAccountMenu(root, state, handlers) {
     if (!alive()) return;
     const now = Date.now();
     const events = overviewEvents(getAccountEvents(), now);
-    const cards = events.map(({ event }) => userEventSticker(event, { interactive: true, inlineMoment: true })).join('');
+    const cards = events.map(({ event }) => {
+      const id = escapeHtml(String(event.id || ''));
+      const menu = accountControl('more', 'Действия события', `data-user-overview-event-menu="${id}"`, { menu: true });
+      return `<div class="user-overview-event-card" data-user-overview-event-id="${id}">
+        ${userEventSticker(event, { interactive: true, inlineMoment: true })}${menu}
+      </div>`;
+    }).join('');
     const markup = cards ? `<section class="user-overview-section"><h2 class="user-overview-section__title">События</h2>${v2HorizontalRail(cards, { className: 'user-overview-events-rail' })}</section>` : '';
     if (eventsHost.overviewMarkup !== markup) {
       eventsHost.overviewMarkup = markup;
@@ -427,13 +434,35 @@ function renderAccountMenu(root, state, handlers) {
     calendarExpiry = setTimeout(() => { renderNotes(); renderEvents(); }, next - now + 1);
     if (typeof createdId === 'string' && createdId) {
       const rail = eventsHost.querySelector('[data-v2-horizontal-rail]');
-      const card = Array.from(rail?.children || []).find((item) => item.dataset.userEventSticker === createdId);
+      const card = Array.from(rail?.children || []).find((item) => item.dataset.userOverviewEventId === createdId);
       if (card) rail.scrollLeft += card.getBoundingClientRect().left - rail.getBoundingClientRect().left;
     }
   }
   eventsHost.addEventListener('click', (event) => {
+    const menu = event.target.closest('[data-user-overview-event-menu]');
+    if (menu && eventsHost.contains(menu)) {
+      const id = menu.dataset.userOverviewEventMenu;
+      if (!accountEventActions.read(id)) return;
+      const panel = openAnchoredPicker(menu, [
+        accountOption('event-edit', 'Редактировать'),
+        accountOption('event-delete', 'Удалить', { danger: true }),
+      ].join(''), { label: 'Действия события', minWidth: 188, list: true, clipRoot: eventsHost.closest('.user-h-body') });
+      if (!panel) return;
+      panel.querySelector('button')?.focus({ preventScroll: true });
+      panel.addEventListener('click', (click) => {
+        const action = click.target.closest('[data-user-h-option]')?.dataset.userHOption;
+        if (!action) return;
+        panel.closePicker();
+        if (action === 'event-edit') openUserEventView(id, { chooseDate: true, editImmediately: true, eventActions: accountEventActions, onClose: renderEvents });
+        if (action === 'event-delete') confirmUserEventRemoval(id, accountEventActions, renderEvents);
+      });
+      return;
+    }
     const card = event.target.closest('[data-user-event-sticker]');
-    if (card && eventsHost.contains(card)) openUserEventView(card.dataset.userEventSticker, { chooseDate: true, eventActions: accountEventActions, onClose: renderEvents });
+    const item = card && eventsHost.contains(card) ? accountEventActions.read(card.dataset.userEventSticker) : null;
+    if (item) mountModal(document.body, modal(userEventSticker(item, { inlineMoment: true }), {
+      variant: 's', surface: 'app', title: 'Событие', className: 'user-overview-event-preview-s',
+    }));
   });
 
   function renderPrograms() {
@@ -510,7 +539,7 @@ function renderAccountMenu(root, state, handlers) {
         overview: { place: venue.name || venue.address, provider, data: `data-user-overview-receipt="${index}"${reminder}` },
       });
     });
-    const markup = cards.length ? `<section class="user-overview-section"><h2 class="user-overview-section__title">Запись</h2>${cards.length > 1 ? miniCardRail(cards) : miniCardStack(cards)}</section>` : '';
+    const markup = cards.length ? `<section class="user-overview-section"><h2 class="user-overview-section__title">Запись</h2>${cards.length > 1 ? miniCardRail(cards, { className: 'user-overview-records-rail' }) : miniCardStack(cards)}</section>` : '';
     if (host.overviewMarkup !== markup) {
       host.overviewMarkup = markup;
       host.innerHTML = markup;
