@@ -42,7 +42,7 @@ const base = `http://127.0.0.1:${server.address().port}/__profile_smoke__`;
 // User must show them for the current person and never invent a discount after expiry.
 const accountShell = await readFile(resolve(root, 'user/account-shell.js'), 'utf8');
 const depositDetailsStart = accountShell.indexOf('function contactDepositDetails(');
-const depositDetailsEnd = accountShell.indexOf('\nfunction contactDepositHistory(', depositDetailsStart);
+const depositDetailsEnd = accountShell.indexOf('\nasync function openGlobalContactDepositQ(', depositDetailsStart);
 assert.ok(depositDetailsStart > -1 && depositDetailsEnd > depositDetailsStart,
   'User must expose one deposit-details projection of the Core payload');
 const depositDetails = runInNewContext(
