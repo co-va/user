@@ -271,6 +271,24 @@ assert.deepEqual(blankProgram.fields,[]);
 assert.equal(blankProgram.image,'');
 console.log('PASS: User follows Professional program card presentation without shifting fields or photos');
 
+// Visibility does not mutate or replace the authored card.
+const visibilityStart = accountShell.indexOf('function hasClientDepositCardContent(');
+const visibilityEnd = accountShell.indexOf('\nfunction programBelongsToWorkplace(', visibilityStart);
+const visibleDeposit = runInNewContext(accountShell.slice(visibilityStart, visibilityEnd) + '\n' + 'hasClientDepositCardContent', {
+  normalizeEntityCardAppearance: (value) => ({ lines: value.lines.map((line) => ({
+    cells: line.cells || { left: line },
+  })) }),
+});
+const depositWithCard = (appearance, fields, photo) => ({ type:'deposit', card:{appearance,fields,photo} });
+assert.equal(visibleDeposit({type:'deposit'}), false);
+assert.equal(visibleDeposit(depositWithCard({lines:[]}, [{value:'title',text:'not configured'}], '')), false);
+assert.equal(visibleDeposit(depositWithCard({lines:[{field:'title'}]}, [{value:'title',text:'   '}], '')), false);
+assert.equal(visibleDeposit(depositWithCard({lines:[{field:'title'}]}, [{value:'title',text:'Published'}], '')), true);
+assert.equal(visibleDeposit(depositWithCard({lines:[]}, [], '/published.jpg')), true);
+assert.equal(visibleDeposit({type:'personal-account'}), true);
+console.log('PASS: no empty deposit placeholder in Overview, contact, or workplace');
+
+
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 
 try {
