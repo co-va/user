@@ -334,7 +334,11 @@ try {
   const contactControls = page.locator('[data-account-consent-content]');
   await contactControls.getByRole('heading', {name:'Уведомления', exact:true}).waitFor();
   assert.ok(await contactControls.evaluate((node) => node.closest('[data-v2-x-role]')), 'The bell uses the existing X modal');
-  assert.equal(await contactControls.getByRole('heading', {name:'Документы', exact:true}).count(),1);
+  await contactControls.locator('h2.v2-section__title').filter({hasText:/^Документы$/}).waitFor();
+  await contactControls.getByRole('button', {name:'Открыть документ Согласие на уведомления', exact:true}).click();
+  const scopedDocument = page.locator('.document-viewer__content').last();
+  await scopedDocument.getByRole('heading', {name:'Согласие на уведомления',exact:true}).waitFor();
+  await scopedDocument.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
   assert.equal(await contactControls.getByRole('checkbox', {name:'Уведомления от профессионала'}).isChecked(),true);
   assert.equal(await contactControls.locator('[data-account-consent-toggle="0"]').count(),0,'Message consent has only one toggle');
   await contactControls.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());

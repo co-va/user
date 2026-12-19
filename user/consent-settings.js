@@ -32,6 +32,7 @@ function consentCards(consents = [], { contactControls = false } = {}) {
   return documentTiles(consents.map((item, index) => documentTile({
     title: item?.title || item?.documentId || 'Согласие',
     version: item?.displayVersion || item?.documentVersion || 1,
+    data: `data-account-consent-document="${index}"`,
     openData: `data-account-consent-document="${index}"`,
     toggleData: contactControls && item?.documentId === 'messages-consent' ? '' : `data-account-consent-toggle="${index}"`,
     toggleChecked: Boolean(item?.accepted),
