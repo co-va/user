@@ -152,7 +152,8 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   box-shadow: 0 8px 26px rgba(0,0,0,.24);
 }
 .user-h-dropdown[hidden] { display: none; }
-.user-overview-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.user-h-header--two-rows { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.user-h-header--two-rows .user-overview-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; min-width: 0; }
 .user-overview-actions .user-h-control {
   width: var(--ui-header-action-size); min-width: var(--ui-header-action-size); max-width: var(--ui-header-action-size);
   height: var(--ui-header-action-size); min-height: var(--ui-header-action-size); max-height: var(--ui-header-action-size);

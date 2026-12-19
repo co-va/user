@@ -177,16 +177,17 @@ function bindAccountMenus(root, actions) {
   });
 }
 
-function renderHShell(root, state, handlers, { title = '', body = '', tools = '', home = false, showBack = true, menuActions = {} } = {}) {
+function renderHShell(root, state, handlers, { title = '', body = '', tools = '', headerActions = '', home = false, showBack = true, menuActions = {} } = {}) {
   const photo = accountPhoto(state);
   const avatar = `<button type="button" class="user-h-avatar" data-user-h-tab="profile" aria-label="Профиль">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : accountIcon('profile')}</button>`;
   root.innerHTML = `<section class="v2-app user-h-shell" data-v2-app data-user-h-shell>
-    <header class="user-h-header" data-v2-header>
+    <header class="user-h-header${headerActions ? ' user-h-header--two-rows' : ''}" data-v2-header>
       <div class="user-h-identity">
         ${home ? avatar : showBack ? accountControl('back', journalEnabled(state) ? 'Назад в журнал' : 'Назад в обзор', 'data-user-h-tab="home"') : ''}
         <h1>${escapeHtml(title || accountName(state))}</h1>
       </div>
       ${tools ? `<div class="user-h-tools">${tools}</div>` : ''}
+      ${headerActions}
     </header>
     <div class="v2-y-host" data-v2-y-host hidden></div>
     <div class="v2-app__stage user-h-stage">
@@ -337,12 +338,12 @@ function renderAccountMenu(root, state, handlers) {
   renderHShell(root, state, handlers, {
     home: true,
     tools: accountProfileControl(),
-    body: `<div class="user-overview-actions">${accountMenu('more', 'Действия обзора', [
+    headerActions: `<div class="user-overview-actions">${accountMenu('more', 'Действия обзора', [
       accountOption('overview-book', 'Записаться'),
       accountOption('overview-event', 'Создать событие'),
       accountOption('overview-note', 'Создать заметку'),
-    ].join(''))}</div>
-    <p data-user-h-record-status role="status" hidden></p>
+    ].join(''))}</div>`,
+    body: `<p data-user-h-record-status role="status" hidden></p>
     <div class="user-overview-content"><div data-user-overview-notes></div><div data-user-overview-bookings></div><div data-user-overview-events></div><div data-user-overview-programs></div></div>`,
     menuActions: {
       'overview-book': () => window.dispatchEvent(new CustomEvent('cova:user-record-open-contacts')),
