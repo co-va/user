@@ -9,8 +9,13 @@
 .color-picker__swatch{height:22px}
 .color-picker__compact .color-picker__swatch{flex:1 1 auto;min-width:0;width:auto;height:calc(var(--ui-selector-control-height) / 2)}
 
+.color-picker__palette--compact {
+  grid-auto-rows: 36px;
+  align-content: start;
+  padding: 10px;
+}
 .color-picker__palette--compact .color-picker__option {
-  box-sizing: border-box; display: block; min-width: 0; min-height: 0;
+  box-sizing: border-box; display: block; min-width: 0; height: 100%; min-height: 0; aspect-ratio: auto;
   margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; box-shadow: none;
 }
 .color-picker__palette--compact .color-picker__option span { box-sizing: border-box; }
