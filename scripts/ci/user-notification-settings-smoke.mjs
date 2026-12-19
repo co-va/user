@@ -242,9 +242,9 @@ try{
       debts:[{status:'open',outstandingAmount:1500,occurredAt:'2026-12-10T12:00:00Z'}],
     }));
     await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{
-      programName:'Зима 2026',balance:2000,fundedAmount:2000,
+      programName:'Зима 2026',balance:29400,fundedAmount:35000,
       status:viewport.width===320?'expired':'active',benefitMode:'discount',discountPercent:viewport.width===320?0:20,
-      terms:{benefit:'На обслуживание 20%'},
+      terms:{amount:75000,amountMode:'fixed',benefit:'На обслуживание 20%'},
       history:[{...payment,kind:'deposit-funding',status:'completed',dueToFund:73000},
         {...payment,kind:'payment',amount:500,direction:'OUT',status:'completed',occurredAt:'2026-12-08T15:40:00Z'},
         {...payment,kind:'deposit-benefit',amount:100,status:'completed',occurredAt:'2026-12-07T15:40:00Z'}],
@@ -347,12 +347,20 @@ try{
         assert.equal(await sheet.getByRole('button',{name:/^(Удалить|Показать|Пополнить|Записаться|Настройки)/i}).count(),0);
         await card.click();
         const financeReceipt=page.locator('.modal--top [data-contact-finance-receipt]');
-        await financeReceipt.getByText('2 000 ₽',{exact:true}).first().waitFor();
+        const color = locator => locator.evaluate(node=>getComputedStyle(node).color);
         if (name==='Депозит') {
+          await financeReceipt.getByText('75 000 ₽',{exact:true}).waitFor();
+          assert.equal(await color(financeReceipt.getByText('35 000 ₽',{exact:true})),'rgb(24, 113, 61)');
+          assert.equal(await color(financeReceipt.getByText('40 000 ₽',{exact:true})),'rgb(179, 36, 43)');
+          assert.equal(await color(financeReceipt.getByText('29 400 ₽',{exact:true})),'rgb(23, 105, 174)');
+          assert.equal(await financeReceipt.getByText('+35 000 ₽',{exact:true}).count(),0);
+          assert.equal(await financeReceipt.getByText('73 000 ₽',{exact:true}).count(),0);
           await financeReceipt.getByText(viewport.width===320?'Неактивен':'Активен',{exact:true}).waitFor();
           await financeReceipt.getByText('На обслуживание 20%',{exact:true}).waitFor();
           assert.equal((await financeReceipt.textContent()).match(/20%/g)?.length,1);
           assert.equal(await financeReceipt.getByText('Действующая скидка',{exact:true}).count(),0);
+        } else {
+          assert.equal(await color(financeReceipt.getByText('2 000 ₽',{exact:true})),'rgb(23, 105, 174)');
         }
         await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
         await movement.click();
@@ -364,8 +372,8 @@ try{
         assert.equal(await financeReceipt.getByText('Не указан',{exact:true}).count(),0);
         await financeReceipt.getByText('+2 000 ₽',{exact:true}).waitFor();
         assert.match(await financeReceipt.textContent(),/09\.12\.26/);
-        const color = locator => locator.evaluate(node=>getComputedStyle(node).color);
         assert.equal(await color(financeReceipt.getByText('+2 000 ₽',{exact:true})),'rgb(24, 113, 61)');
+        assert.equal(await color(financeReceipt.getByText('2 000 ₽',{exact:true})),'rgb(23, 105, 174)');
         if (name==='Депозит') {
           await financeReceipt.getByText('Задолженность',{exact:true}).waitFor();
           assert.equal(await color(financeReceipt.getByText('73 000 ₽',{exact:true})),'rgb(179, 36, 43)');

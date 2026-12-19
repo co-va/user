@@ -2140,7 +2140,7 @@ function bindFinanceViewer(host, kind, movements, title, summary) {
       ...(movement.paymentMethod === 'transfer' && movement.paymentDestination
         ? [{ label: 'Куда перевели', value: String(movement.paymentDestination) }] : []),
       ...(movement.origin === 'excel_import' ? [{ label: 'Источник', value: 'Импорт Excel' }] : []),
-      ...(movement.balanceAfter == null ? [] : [{ label: 'Остаток', value: money(movement.balanceAfter) }]),
+      ...(movement.balanceAfter == null ? [] : [{ label: 'Остаток', value: money(movement.balanceAfter), tone: 'finance-amount--benefit' }]),
       ...(Number(movement.dueToFund) > 0.009 ? [{ label: 'Задолженность', value: money(movement.dueToFund), tone: 'finance-amount--debit' }] : []),
       ...(!movement.recordedAt ? [] : [{ label: 'Дата формирования', value: shortDateTime(movement.recordedAt, '—') }]),
     ];
@@ -2181,7 +2181,7 @@ async function openGlobalContactPersonalAccountQ(relationship, program) {
       ]);
     }));
     bindFinanceViewer(host, 'personal', movements, title, [
-      { label: 'Денежный остаток', value: money(account?.balance) },
+      { label: 'Денежный остаток', value: money(account?.balance), tone: 'finance-amount--benefit' },
       { label: 'Лимит оплаты', value: Number(account?.spendLimitPercent ?? 100) >= 100 ? 'Без ограничений' : `До ${Number(account?.spendLimitPercent || 0)}%` },
       { label: 'Долг за обслуживание', value: money(account?.debtTotal) },
     ]);
@@ -2202,6 +2202,15 @@ function depositStatus(status = '') {
 function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
   const terms = deposit?.terms && typeof deposit.terms === 'object' ? deposit.terms : {};
   const benefitMode = String(deposit?.benefitMode || terms.benefitType || '').trim();
+  const nominal = Number(terms.amount);
+  const hasNominal = Number.isFinite(nominal) && nominal > 0;
+  const funded = Number(deposit?.fundedAmount);
+  const fixed = hasNominal && String(terms.amountMode || 'fixed').trim() === 'fixed';
+  // Mirror the published card's nominal minus funded amount, never the spendable balance
+  // or the historical liability recorded on an individual payment.
+  const due = fixed && ['active', 'expired', 'inactive'].includes(deposit?.status) &&
+    deposit?.fundedAmount != null && Number.isFinite(funded)
+    ? Math.max(0, Math.round((nominal - Math.max(0, funded)) * 100) / 100) : 0;
   const benefitValue = Number(terms.benefitValue || 0);
   const storedBenefit = String(terms.benefit || '').trim();
   const benefitText = storedBenefit || (
@@ -2215,8 +2224,10 @@ function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
   return [
     { label: 'Депозит', value: String(deposit?.programName || fallbackTitle) },
     ...(deposit?.fundedAt ? [{ label: 'Дата оформления', value: shortDateTime(deposit.fundedAt, '—') }] : []),
-    { label: 'Остаток', value: money(deposit?.balance) },
-    { label: 'Внесено', value: money(deposit?.fundedAmount) },
+    ...(hasNominal ? [{ label: 'Номинал', value: money(nominal) }] : []),
+    { label: 'Внесено', value: money(deposit?.fundedAmount), tone: 'finance-amount--credit' },
+    ...(due > 0 ? [{ label: 'Задолженность', value: money(due), tone: 'finance-amount--debit' }] : []),
+    { label: 'Остаток', value: money(deposit?.balance), tone: 'finance-amount--benefit' },
     ...(deposit?.status === 'pending' ? [{ label: 'Статус оплаты', value: 'Не оплачено' }] : []),
     { label: 'Срок', value: termText },
     { label: 'Условие выгоды', value: benefitText },

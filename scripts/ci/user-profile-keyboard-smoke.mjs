@@ -59,6 +59,7 @@ const demoDeposit = {
   benefitMode: 'discount',
   discountPercent: 20,
   terms: {
+    amount: 75000, amountMode: 'fixed',
     termRule: '2025-12-01 — 2026-11-30',
     benefitType: 'discount',
     benefitValue: 20,
@@ -70,6 +71,9 @@ const labelled = (value) => Object.fromEntries(depositDetails(value).map(({label
 const activeDetails = labelled(demoDeposit);
 assert.equal(activeDetails['Действующая скидка'], undefined, 'Do not repeat the discount');
 assert.equal(activeDetails['Состояние'], 'Активен');
+assert.equal(activeDetails['Задолженность'], '25000 ₽');
+assert.equal(labelled({...demoDeposit, fundedAmount:75000})['Задолженность'], undefined);
+assert.equal(labelled({...demoDeposit, terms:{...demoDeposit.terms,amountMode:'custom'}})['Задолженность'], undefined);
 assert.equal(activeDetails['Условие выгоды'], 'На обслуживание 20%', 'Program benefit retained');
 assert.equal(activeDetails['Условия программы'], 'Все услуги по программе', 'Program description retained');
 assert.equal(activeDetails['Срок'], '01.12.25 — 30.11.26', 'Program dates use DD.MM.YY');
