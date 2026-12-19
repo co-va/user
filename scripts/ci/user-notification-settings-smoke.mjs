@@ -347,6 +347,7 @@ try{
         assert.equal(await financeReceipt.getByText('Мой Сбер',{exact:true}).count(),hasTransfer?1:0);
         assert.equal(await financeReceipt.getByText('Способ оплаты',{exact:true}).count(),hasTransfer?1:0);
         assert.equal(await financeReceipt.getByText('Куда перевели',{exact:true}).count(),hasTransfer?1:0);
+        assert.equal(await financeReceipt.getByText('Не указан',{exact:true}).count(),0);
         await financeReceipt.getByText('+2 000 ₽',{exact:true}).waitFor();
         assert.match(await financeReceipt.textContent(),/09\.12\.26/);
         assert.doesNotMatch(await financeReceipt.textContent(),/Кошелёк|Закрытый|internal-wallet-id/);

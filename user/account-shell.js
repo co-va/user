@@ -2120,10 +2120,9 @@ function bindFinanceViewer(host, kind, movements, title, summary) {
     // Account movements are posted ledger entries; only incoming funding and payments
     // represent a paid operation. Refunds and benefits have their own operation titles.
     const isPayment = ['funding', 'deposit-funding', 'payment'].includes(movement.kind);
-    const paymentStatus = isPayment
-      ? movement.status === 'completed' || (kind === 'personal' && !movement.status) ? 'Оплачено'
-        : movement.status === 'pending' ? 'Не оплачено' : ''
-      : '';
+    const posted = movement.status === 'completed' || (kind === 'personal' && !movement.status);
+    const paymentStatus = !isPayment ? '' : posted ? 'Оплачено'
+      : movement.status === 'pending' ? 'Не оплачено' : '';
     const rows = [
       { label: 'Дата', value: shortDateTime(movement.occurredAt, '—') },
       { label: 'Сумма', value: financeMovementAmount(movement) },
@@ -2184,6 +2183,7 @@ async function openGlobalContactPersonalAccountQ(relationship, program) {
 }
 
 function depositStatus(status = '') {
+  if (status === 'pending') return 'Ожидает оплаты';
   if (status === 'expired') return 'Срок завершён';
   if (status === 'closed') return 'Закрыт';
   return 'Активен';
