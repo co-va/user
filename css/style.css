@@ -160,15 +160,16 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   padding: 0; border-radius: 10px; background: var(--active); color: var(--surface-dark);
 }
 .user-h-header .user-overview-actions .user-h-control > svg { flex: none; width: 26px; height: 26px; color: var(--surface-dark); fill: currentColor; stroke-width: 3px; }
-.user-overview-actions .user-h-option { justify-content: center; text-align: center; }
+.user-overview-actions .user-h-option {   }
 .user-overview-content { display: grid; gap: 24px; }
 .user-overview-content > :empty { display: none; }
 .user-overview-content > * { min-width: 0; }
 .user-overview-section__title { margin: 0 0 8px; color: var(--active); font-size: 15px; font-weight: 650; }
-.user-overview-events-rail:has(> :only-child) { justify-content: center; }
+.user-overview-events-rail:has(> :only-child) {  }
 .v2-rail.user-overview-events-rail > .user-overview-event-card {
   position: relative; display: grid; grid-template-areas: "card";
   flex: 0 0 min(246px, 100%); inline-size: min(246px, 100%); min-inline-size: 0; max-inline-size: 100%;
+  justify-content: center; text-align: center;
 }
 .user-overview-section .user-overview-event-card > .note-sticker--event {
   grid-area: card; display: flex; width: 100%; max-width: 100%;

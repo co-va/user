@@ -11,6 +11,7 @@ import { escapeHtml } from '../ui/utils/escape-html.js';
 import { accountNoteActions, getAccountNotes } from '../core/note/account-owner.js';
 import { openUserNoteView } from './note-view.js';
 
+import { openAnchoredPicker } from '../ui/selectors/anchored.js';
 import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
 
 let nextEventEditor = 0;
@@ -62,6 +63,27 @@ export function confirmUserEventRemoval(eventId, eventActions, onRemoved) {
     },
     onRemoved,
   });
+}
+
+const EVENT_EDIT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h8M4 20l4-.8L20 7.3 16.7 4 4.8 15.9 4 20ZM14.8 5.9l3.3 3.3"/></svg>';
+
+export function openUserEventActions(control, event, { eventActions, onChanged = () => {}, clipRoot } = {}) {
+  const id = String(event?.id || '');
+  if (!id) return null;
+  const panel = openAnchoredPicker(control, `
+    <button type="button" class="user-h-option" data-history-action="edit">${EVENT_EDIT_ICON}<span>Редактировать</span></button>
+    <button type="button" class="user-h-option is-danger" data-history-action="delete"><span>Удалить</span></button>
+  `, { label: 'Действия события', minWidth: 188, list: true, clipRoot });
+  if (!panel) return null;
+  panel.querySelector('button')?.focus({ preventScroll: true });
+  panel.addEventListener('click', (click) => {
+    const action = click.target.closest('[data-history-action]')?.dataset.historyAction;
+    if (!action) return;
+    panel.closePicker();
+    if (action === 'edit') openUserEventView(id, { eventActions, onClose: onChanged, editImmediately: true, chooseDate: true });
+    if (action === 'delete') confirmUserEventRemoval(id, eventActions, onChanged);
+  });
+  return panel;
 }
 
 export function openUserEventView(eventOrId, { eventActions, onClose = () => {}, editImmediately = false, chooseDate = false } = {}) {

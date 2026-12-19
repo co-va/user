@@ -46,7 +46,6 @@ import {
   openSharedProfileSettingsMenu,
 } from '../ui/user-ui.js';
 import { selectPhotoFile } from '../ui/inputs/index.js';
-import { openAnchoredPicker } from '../ui/selectors/anchored.js';
 import { compactControl } from '../ui/buttons/index.js';
 import { selectionCheckbox } from '../ui/selection/index.js';
 import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
@@ -70,7 +69,7 @@ import { v2HorizontalRail } from '../ui/v2/index.js';
 import { initNoteReels, noteReels } from '../ui/note/index.js';
 import { openUserNoteView } from './note-view.js';
 import { noteTargetLabel } from './note-target.js';
-import { confirmUserEventRemoval, openUserEventPreviewS, openUserEventView, userEventSticker } from './event-view.js';
+import { openUserEventActions, openUserEventPreviewS, userEventSticker } from './event-view.js';
 import { accountNoteActions, getAccountNotes, loadAccountNotes } from '../core/note/account-owner.js';
 import { createUserEventFlow } from './event-create.js';
 import { createUserNoteFlow } from './note-create.js';
@@ -443,19 +442,8 @@ function renderAccountMenu(root, state, handlers) {
     const menu = event.target.closest('[data-user-overview-event-menu]');
     if (menu && eventsHost.contains(menu)) {
       const id = menu.dataset.userOverviewEventMenu;
-      if (!accountEventActions.read(id)) return;
-      const panel = openAnchoredPicker(menu, [
-        accountOption('event-edit', 'Редактировать'),
-        accountOption('event-delete', 'Удалить', { danger: true }),
-      ].join(''), { label: 'Действия события', minWidth: 188, list: true, clipRoot: eventsHost.closest('.user-h-body') });
-      if (!panel) return;
-      panel.querySelector('button')?.focus({ preventScroll: true });
-      panel.addEventListener('click', (click) => {
-        const action = click.target.closest('[data-user-h-option]')?.dataset.userHOption;
-        if (!action) return;
-        panel.closePicker();
-        if (action === 'event-edit') openUserEventView(id, { chooseDate: true, editImmediately: true, eventActions: accountEventActions, onClose: renderEvents });
-        if (action === 'event-delete') confirmUserEventRemoval(id, accountEventActions, renderEvents);
+      openUserEventActions(menu, accountEventActions.read(id), {
+        eventActions: accountEventActions, onChanged: renderEvents, clipRoot: eventsHost.closest('.user-h-body'),
       });
       return;
     }

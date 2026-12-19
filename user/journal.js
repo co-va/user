@@ -44,7 +44,7 @@ import {
 } from '../core/note/account-owner.js';
 import { syncAccountCalendars } from '../core/calendar-sync/account.js';
 import { createUserEventFlow } from './event-create.js';
-import { confirmUserEventRemoval, openUserEventPreviewS, openUserEventView, userEventSticker } from './event-view.js';
+import { openUserEventActions, openUserEventPreviewS, openUserEventView, userEventSticker } from './event-view.js';
 import { confirmRemoval } from '../ui/modals/index.js';
 import { openAnchoredPicker } from '../ui/selectors/anchored.js';
 import { selectionCheckbox } from '../ui/selection/index.js';
@@ -641,8 +641,6 @@ function listItemEntry(item) {
     : listEntry(item?.value);
 }
 
-const HISTORY_PENCIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h8M4 20l4-.8L20 7.3 16.7 4 4.8 15.9 4 20ZM14.8 5.9l3.3 3.3"/></svg>';
-
 function historyItemCard(item) {
   if (item.type === 'event') {
     const action = eventId(item.value) ? button('<span aria-hidden="true">⋯</span>', {
@@ -703,12 +701,13 @@ function bindListItems(root, records, events, deletedNotices, rerender, onOpenHi
       const row = control.closest(isEvent ? '[data-user-history-event]' : '[data-user-history-record]');
       const item = isEvent ? eventById.get(row?.dataset.userHistoryEvent) : recordById.get(row?.dataset.userHistoryRecord);
       if (!item) return;
+      if (isEvent) return openUserEventActions(control, item, {
+        eventActions: accountEventActions, onChanged: rerender, clipRoot: control.closest('.user-h-history'),
+      });
       const option = (id, label, icon = '', danger = false) =>
         `<button type="button" class="user-h-option${danger ? ' is-danger' : ''}" data-history-action="${id}">${icon}<span>${label}</span></button>`;
-      const primary = isEvent
-        ? option('edit', 'Редактировать', HISTORY_PENCIL)
-        : option('repeat', 'Повторить запись', '<span class="user-history-menu-icon" aria-hidden="true">↻</span>');
-      const canRemove = isEvent || item.deleted === true;
+      const primary = option('repeat', 'Повторить запись', '<span class="user-history-menu-icon" aria-hidden="true">↻</span>');
+      const canRemove = item.deleted === true;
       const panel = openAnchoredPicker(control, primary + (canRemove ? option('delete', 'Удалить', '', true) : ''), {
         minWidth: 188, list: true, clipRoot: control.closest('.user-h-history'),
       });
@@ -719,9 +718,7 @@ function bindListItems(root, records, events, deletedNotices, rerender, onOpenHi
         if (!action) return;
         panel.closePicker();
         if (action === 'repeat') return repeatUserRecord(item);
-        if (action === 'edit') return openUserEventView(item, { eventActions: accountEventActions, onClose: rerender, editImmediately: true, chooseDate: true });
         if (action === 'delete' && canRemove) {
-          if (isEvent) return confirmUserEventRemoval(item.id, accountEventActions, rerender);
           const tenantId = String(item.tenantId || '');
           const id = recordId(item);
           return confirmRemoval({
