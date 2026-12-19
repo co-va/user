@@ -353,10 +353,10 @@ try{
           await financeReceipt.getByText('75 000 ₽',{exact:true}).waitFor();
           assert.equal(await color(financeReceipt.getByText('35 000 ₽',{exact:true})),'rgb(24, 113, 61)');
           assert.equal(await color(financeReceipt.getByText('40 000 ₽',{exact:true})),'rgb(179, 36, 43)');
-          assert.equal(await color(financeReceipt.getByText('29 400 ₽',{exact:true})),'rgb(23, 105, 174)');
+          assert.equal(await color(financeReceipt.getByText('29 400 ₽',{exact:true})),await color(financeReceipt.getByText('75 000 ₽',{exact:true})));
           const labels=await financeReceipt.locator('.record-confirmation-notice__row > span').allTextContents();
           assert.deepEqual(labels, ['Депозит','Номинал','Условия выгоды','Срок действия','Состояние','Дата оформления','Внесено','Задолженность','Остаток','Списано','Реальная выгода']);
-          await financeReceipt.getByText('1 400 ₽',{exact:true}).waitFor();
+          assert.equal(await color(financeReceipt.getByText('1 400 ₽',{exact:true})),'rgb(23, 105, 174)');
           assert.equal(await color(financeReceipt.getByText('5 600 ₽',{exact:true})),'rgb(179, 36, 43)');
           assert.equal(await financeReceipt.getByText('+35 000 ₽',{exact:true}).count(),0);
           assert.equal(await financeReceipt.getByText('73 000 ₽',{exact:true}).count(),0);
@@ -365,7 +365,7 @@ try{
           assert.equal((await financeReceipt.textContent()).match(/20%/g)?.length,1);
           assert.equal(await financeReceipt.getByText('Действующая скидка',{exact:true}).count(),0);
         } else {
-          assert.equal(await color(financeReceipt.getByText('2 000 ₽',{exact:true})),'rgb(23, 105, 174)');
+          assert.equal(await color(financeReceipt.getByText('2 000 ₽',{exact:true})),await color(financeReceipt.getByText('Без ограничений',{exact:true})));
         }
         await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
         await movement.click();
@@ -378,7 +378,7 @@ try{
         await financeReceipt.getByText('+2 000 ₽',{exact:true}).waitFor();
         assert.match(await financeReceipt.textContent(),/09\.12\.26/);
         assert.equal(await color(financeReceipt.getByText('+2 000 ₽',{exact:true})),'rgb(24, 113, 61)');
-        assert.equal(await color(financeReceipt.getByText('2 000 ₽',{exact:true})),'rgb(23, 105, 174)');
+        assert.equal(await color(financeReceipt.getByText('2 000 ₽',{exact:true})),await color(financeReceipt.getByText('Оплачено',{exact:true})));
         if (name==='Депозит') {
           await financeReceipt.getByText('Задолженность',{exact:true}).waitFor();
           assert.equal(await color(financeReceipt.getByText('73 000 ₽',{exact:true})),'rgb(179, 36, 43)');

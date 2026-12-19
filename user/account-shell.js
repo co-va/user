@@ -2140,7 +2140,7 @@ function bindFinanceViewer(host, kind, movements, title, summary) {
       ...(movement.paymentMethod === 'transfer' && movement.paymentDestination
         ? [{ label: 'Куда перевели', value: String(movement.paymentDestination) }] : []),
       ...(movement.origin === 'excel_import' ? [{ label: 'Источник', value: 'Импорт Excel' }] : []),
-      ...(movement.balanceAfter == null ? [] : [{ label: 'Остаток', value: money(movement.balanceAfter), tone: 'finance-amount--benefit' }]),
+      ...(movement.balanceAfter == null ? [] : [{ label: 'Остаток', value: money(movement.balanceAfter) }]),
       ...(Number(movement.dueToFund) > 0.009 ? [{ label: 'Задолженность', value: money(movement.dueToFund), tone: 'finance-amount--debit' }] : []),
       ...(!movement.recordedAt ? [] : [{ label: 'Дата формирования', value: shortDateTime(movement.recordedAt, '—') }]),
     ];
@@ -2181,7 +2181,7 @@ async function openGlobalContactPersonalAccountQ(relationship, program) {
       ]);
     }));
     bindFinanceViewer(host, 'personal', movements, title, [
-      { label: 'Денежный остаток', value: money(account?.balance), tone: 'finance-amount--benefit' },
+      { label: 'Денежный остаток', value: money(account?.balance) },
       { label: 'Лимит оплаты', value: Number(account?.spendLimitPercent ?? 100) >= 100 ? 'Без ограничений' : `До ${Number(account?.spendLimitPercent || 0)}%` },
       { label: 'Долг за обслуживание', value: money(account?.debtTotal) },
     ]);
@@ -2242,7 +2242,7 @@ function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
     ...(deposit?.fundedAt ? [{ label: 'Дата оформления', value: shortDateTime(deposit.fundedAt, '—') }] : []),
     { label: 'Внесено', value: money(deposit?.fundedAmount), tone: 'finance-amount--credit' },
     ...(due > 0 ? [{ label: 'Задолженность', value: money(due), tone: 'finance-amount--debit' }] : []),
-    { label: 'Остаток', value: money(deposit?.balance), tone: 'finance-amount--benefit' },
+    { label: 'Остаток', value: money(deposit?.balance) },
     ...(spent == null ? [] : [{ label: 'Списано', value: money(spent), tone: 'finance-amount--debit' }]),
     ...(deposit?.status === 'pending' ? [{ label: 'Статус оплаты', value: 'Не оплачено' }] : []),
     ...(description ? [{ label: 'Условия программы', value: description }] : []),

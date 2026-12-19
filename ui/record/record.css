@@ -45,5 +45,3 @@
 .finance-amount--benefit{--finance-amount-color:#1769ae}
 :is(.finance-amount--credit,.finance-amount--debit,.finance-amount--benefit) :is(.record-confirmation-notice__row > strong,.list-entry__right > strong,.mini-card__value){color:var(--finance-amount-color)}
 
-/* The posted movement amount keeps its own sign color; the balance is always blue. */
-[data-contact-finance-movement] .mini-card__row-value{color:#1769ae}
