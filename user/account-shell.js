@@ -47,6 +47,7 @@ import { selectPhotoFile } from '../ui/inputs/index.js';
 import { compactControl, NOTIFICATION_BELL_PATH } from '../ui/buttons/index.js';
 import { selectionCheckbox } from '../ui/selection/index.js';
 import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
+import { syncV2HorizontalAffordances } from '../ui/v2/horizontal-affordance.js';
 import { v2BackIcon } from '../ui/v2/z-affordance.js';
 import { documentTile, documentTiles, openDocumentViewer } from '../ui/documents/index.js';
 
@@ -2311,6 +2312,7 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
   host.removeAttribute('aria-busy');
   host.innerHTML = [workplaceRail, programRail].filter(Boolean).join('')
     || emptyState('Пока пусто', 'Данные взаимодействия появятся здесь.');
+  syncV2HorizontalAffordances(host);
 
   host.querySelectorAll('[data-global-contact-workplace]').forEach((node) => node.addEventListener('click', () => {
     const workplace = workplaces.find((item) => String(item?.key || '') === String(node.dataset.globalContactWorkplace || ''));

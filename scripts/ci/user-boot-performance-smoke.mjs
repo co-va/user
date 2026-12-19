@@ -17,6 +17,7 @@ const directoryQueries = [];
 const contactDelivery = { push:true, email:true };
 const channelWrites = [];
 let platformPushSubscribed = true;
+let secondContactCards = true;
 const localProfessional = { tenantId: 'own-pro', profile: { name: 'Свой специалист', profession: 'Парикмахер', phone: '+79951112233' }, connected: true };
 const secondProfessional = { tenantId: 'second-pro', profile: { name: 'Другой специалист', profession: 'Барбер', phone: '+79951112244' }, connected: true };
 const directoryProfessional = { tenantId: 'directory-pro', profile: { name: 'Новый специалист', phone: '+79101112233' }, connected: false };
@@ -70,8 +71,14 @@ const server = createServer(async (req, res) => {
   if (path === '/account/contacts/own-pro') {
     const card = (title) => ({ appearance: { lines: [{ field: 'title' }] }, fields: [{ value: 'title', text: title }] });
     return send(res, { ...localProfessional,
-      workplaces: [{ key: 'space', name: 'Пространство H', card: card('Пространство H') }],
-      programs: [{ type: 'personal-account', card: card('Личный счёт H') }],
+      workplaces: [
+        { key:'space', name:'Пространство H', card:card('Пространство H') },
+        ...(secondContactCards ? [{ key:'space-two', name:'Второе пространство H', card:card('Второе пространство H') }] : []),
+      ],
+      programs: [
+        { type:'personal-account', card:card('Личный счёт H') },
+        ...(secondContactCards ? [{ type:'deposit', depositId:'deposit-h', title:'Вторая программа H', card:card('Вторая программа H') }] : []),
+      ],
     });
   }
   if (path === '/account/contacts/own-pro/notification-channels') return send(res, contactDelivery);
@@ -331,7 +338,17 @@ try {
   await h.getByRole('button', { name: 'Открыть Свой специалист' }).click();
   const contactHeader = h.locator('.user-h-header');
   await contactHeader.getByRole('heading', { name: 'Свой специалист' }).waitFor();
-  await h.locator('.user-h-body [data-contact-detail-content]').getByText('Личный счёт H', {exact:true}).waitFor();
+  const contactDetail = h.locator('.user-h-body [data-contact-detail-content]');
+  await contactDetail.getByText('Личный счёт H', {exact:true}).waitFor();
+  const contactRail = (title) => contactDetail.locator('.v2-section').filter({
+    has: page.locator('.v2-section__title').filter({ hasText: new RegExp('^' + title + '$') }),
+  });
+  for (const title of ['Программы', 'Пространства']) {
+    const section = contactRail(title);
+    assert.ok(await section.evaluate(node => node.classList.contains('has-v2-horizontal-rail')), title + ': two available cards need a shared arrow');
+    assert.equal(await section.locator('.v2-section__title').evaluate(el => getComputedStyle(el,'::after').content), '"→"');
+    assert.ok(await section.locator('[data-entity-card-rail]').evaluate(rail => rail.scrollWidth > rail.clientWidth && rail.children.length === 2));
+  }
   assert.equal(await page.locator('.account-contact-detail-q').count(), 0, 'Opening a saved contact does not create Z/Q');
   assert.equal(await bottomMenu.getByRole('button', { name: 'Контакты' }).getAttribute('aria-current'), 'page');
   const contactBook = contactHeader.getByRole('button', {name:'Записаться', exact:true});
@@ -391,6 +408,16 @@ try {
   await contactHeader.getByRole('button', {name:'Назад в контакты'}).click();
   await search.waitFor();
   assert.equal(await contactHeader.getByRole('heading', {name:'Контакты', exact:true}).count(),1);
+  secondContactCards = false;
+  await h.getByRole('button', { name: 'Открыть Свой специалист' }).click();
+  await contactDetail.getByText('Личный счёт H', {exact:true}).waitFor();
+  for (const title of ['Программы', 'Пространства']) {
+    const section = contactRail(title);
+    assert.equal(await section.locator('[data-entity-card-rail]').evaluate(rail => rail.children.length), 1);
+    assert.equal(await section.evaluate(node => node.classList.contains('has-v2-horizontal-rail')), false, title + ': no arrow for a single card');
+  }
+  await contactHeader.getByRole('button', {name:'Назад в контакты'}).click();
+  await search.waitFor();
   const toolbarFilter = h.getByRole('button', { name: 'Фильтр', exact: true });
   const toolbarSort = h.getByRole('button', { name: 'Сортировка', exact: true });
   const geometry = await search.evaluate((input) => {
