@@ -743,10 +743,9 @@ function historyItems(items, query) {
     const value = item.value;
     const event = item.type === 'event';
     const deleted = item.type === 'deleted-notice' || value.deleted === true;
+    if (query.filter === 'deleted' ? !deleted : deleted) return false;
     if (query.filter === 'events' && !event) return false;
     if (query.filter === 'records' && event) return false;
-    if (query.filter === 'notes') return false;
-    if (query.filter === 'deleted' && !deleted) return false;
     if (!words.length) return true;
     const name = event ? value.title : (Array.isArray(value.procedures) ? value.procedures.map((item) => item?.name || '').join(' ') : '');
     const label = event ? 'Событие' : `Запись ${userHistoryRecordStatus(deleted ? { deleted: true } : value).label}`;
@@ -880,7 +879,7 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
 
     if (historyQuery) {
       const ordered = historyItems(items, historyQuery);
-      root.innerHTML = historyQuery.filter === 'notes' ? '' : ordered.length
+      root.innerHTML = ordered.length
         ? v2ListEntries(ordered.map(historyItemCard))
         : emptyState('Ничего не найдено', 'Измените запрос или фильтр.');
       bindListItems(root, recordRows, eventRows, deletedRows, draw, onOpenHistoryReceipt);

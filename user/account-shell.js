@@ -950,7 +950,7 @@ function disposeGlobalAccountJournal(root) {
 }
 
 const HISTORY_FILTERS = [
-  ['all', 'Всё'], ['records', 'Записи'], ['events', 'События'], ['notes', 'Заметки'], ['deleted', 'Удалённые записи'],
+  ['all', 'Всё'], ['records', 'Записи'], ['events', 'События'], ['deleted', 'Удалённые записи'],
 ];
 const HISTORY_SORT = [
   ['newest', 'Сначала новые'], ['oldest', 'Сначала старые'],
@@ -1008,7 +1008,6 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     tools: history ? '' : accountProfileControl(),
     body: history
       ? `<div class="user-history-screen">
-        <div data-user-history-notes></div>
         ${accountListQuery({ section: 'history', placeholder: 'Поиск по истории' })}
         <div class="user-history-selection" data-history-selection-toolbar>
           <div class="user-history-selection__counts">
@@ -1018,6 +1017,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
           </div>
           ${button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-history-remove-selected hidden' })}
         </div>
+        <div data-user-history-notes></div>
         <section class="user-h-history"><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>
       </div>`
       : `<p class="user-h-journal-note">Это твой календарь, не расписание специалиста.</p>

@@ -247,8 +247,12 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 
 .user-history-screen { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); height: 100%; }
 [data-user-history-notes] { min-width: 0; }
-[data-user-history-notes]:not(:empty) { margin-bottom: 12px; }
+[data-user-history-notes]:not(:empty) { margin-bottom: 20px; }
+[data-user-history-notes] .note-reels__rail {
+  overflow-y: hidden; overscroll-behavior: none; touch-action: pan-x pinch-zoom;
+}
 .user-history-screen > .user-account-query { position: relative; z-index: 1; }
+.user-history-screen > .user-history-selection { margin-bottom: 16px; }
 .user-h-history { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; color: #25272a; }
 .user-h-history .muted, .user-h-history .empty-state, .user-h-history .empty-state span { color: #e0d6d6; }
 .user-h-history .empty-state { background: transparent; border-color: rgba(224,214,214,.36); }
