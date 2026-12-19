@@ -165,9 +165,12 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-overview-content > * { min-width: 0; }
 .user-overview-section__title { margin: 0 0 8px; color: var(--active); font-size: 15px; font-weight: 650; }
 .user-overview-events-rail:has(> :only-child) { justify-content: center; }
-.user-overview-event-card { position: relative; flex: 0 0 min(246px, 100%); width: min(246px, 100%); min-width: 0; }
+.v2-rail.user-overview-events-rail > .user-overview-event-card {
+  position: relative; display: grid; grid-template-areas: "card";
+  flex: 0 0 min(246px, 100%); inline-size: min(246px, 100%); min-inline-size: 0; max-inline-size: 100%;
+}
 .user-overview-section .user-overview-event-card > .note-sticker--event {
-  display: flex; width: 100%; max-width: 246px;
+  grid-area: card; display: flex; width: 100%; max-width: 100%;
   height: 116px; max-height: 116px; min-height: 0;
   padding: 12px 14px; gap: 5px; border-radius: var(--radius-card); text-align: start;
 }
@@ -331,7 +334,8 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-note-edit-actions > .ui-button { width: auto; flex: 0 0 auto; }
 
 .user-overview-event-card > .user-h-control {
-  position: absolute; inset: 8px 8px auto auto; z-index: 1;
+  grid-area: card; position: relative; justify-self: end; align-self: start;
+  margin-block-start: 10px; margin-inline-end: 10px; z-index: 1;
   width: var(--ui-header-action-size); min-width: var(--ui-header-action-size);
   height: var(--ui-header-action-size); min-height: var(--ui-header-action-size);
   padding: 0; background: var(--surface-dark); color: var(--active);
