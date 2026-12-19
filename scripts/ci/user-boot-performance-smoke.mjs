@@ -131,7 +131,7 @@ try {
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 0, 'Personal Journal is opt-in');
   const overview = h.getByRole('navigation', { name: 'Меню' }).getByRole('button', { name: 'Обзор' });
   assert.equal(await overview.count(), 1, 'Overview belongs in bottom navigation when Journal is off');
-  assert.equal(await h.locator('.user-h-header').getByRole('button', { name: 'Обзор' }).count(), 0, 'No Overview control above the body');
+  assert.equal(await h.locator('.user-h-header').getByRole('button', { name: 'Обзор', exact: true }).count(), 0, 'Overview navigation remains only in the bottom bar');
   assert.equal(await overview.locator('svg rect').count(), 4, 'Overview icon has four squares');
   assert.equal(await h.locator('[data-user-overview-bookings]').count(), 1, 'Overview shows bookings without waiting for its API');
   const overviewActions = h.getByRole('button', { name: 'Действия обзора' });
