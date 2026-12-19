@@ -2230,19 +2230,24 @@ function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
   const termText = String(terms.termRule || 'Бессрочно')
     .replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (_, year, month, day) => `${day}.${month}.${year.slice(-2)}`);
   const description = String(terms.description || '').trim();
+  // The existing payment projection includes completed discounts attributable to
+  // this specific deposit (net of refunds), even without a debit or balance.
+  const actualBenefit = deposit.conditionalBenefit;
   return [
     { label: 'Депозит', value: String(deposit?.programName || fallbackTitle) },
-    ...(deposit?.fundedAt ? [{ label: 'Дата оформления', value: shortDateTime(deposit.fundedAt, '—') }] : []),
     ...(hasNominal ? [{ label: 'Номинал', value: money(nominal) }] : []),
+    { label: 'Условия выгоды', value: benefitText },
+    { label: 'Срок действия', value: termText },
+    { label: 'Состояние', value: depositStatus(String(deposit?.status || '')) },
+    ...(deposit?.fundedAt ? [{ label: 'Дата оформления', value: shortDateTime(deposit.fundedAt, '—') }] : []),
     { label: 'Внесено', value: money(deposit?.fundedAmount), tone: 'finance-amount--credit' },
     ...(due > 0 ? [{ label: 'Задолженность', value: money(due), tone: 'finance-amount--debit' }] : []),
     { label: 'Остаток', value: money(deposit?.balance), tone: 'finance-amount--benefit' },
     ...(spent == null ? [] : [{ label: 'Списано', value: money(spent), tone: 'finance-amount--debit' }]),
     ...(deposit?.status === 'pending' ? [{ label: 'Статус оплаты', value: 'Не оплачено' }] : []),
-    { label: 'Срок действия', value: termText },
-    { label: 'Условия выгоды', value: benefitText },
     ...(description ? [{ label: 'Условия программы', value: description }] : []),
-    { label: 'Состояние', value: depositStatus(String(deposit?.status || '')) },
+    ...(benefitMode === 'discount' && actualBenefit != null && Number.isFinite(Number(actualBenefit))
+      ? [{ label: 'Реальная выгода', value: money(actualBenefit), tone: 'finance-amount--benefit' }] : []),
   ];
 }
 

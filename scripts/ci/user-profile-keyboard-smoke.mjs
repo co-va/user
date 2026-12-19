@@ -58,6 +58,7 @@ const demoDeposit = {
   status: 'active',
   benefitMode: 'discount',
   discountPercent: 20,
+  conditionalBenefit: 1400,
   terms: {
     amount: 75000, amountMode: 'fixed',
     termRule: '2025-12-01 — 2026-11-30',
@@ -72,7 +73,13 @@ const activeDetails = labelled(demoDeposit);
 assert.equal(activeDetails['Действующая скидка'], undefined, 'Do not repeat the discount');
 assert.equal(activeDetails['Состояние'], 'Активен');
 assert.equal(activeDetails['Задолженность'], '25000 ₽');
-assert.equal(labelled({...demoDeposit, fundedAmount:75000})['Задолженность'], undefined);
+const fullyUsed = labelled({...demoDeposit, fundedAmount:75000, balance:0, history:[], conditionalBenefit:2800});
+assert.equal(fullyUsed['Задолженность'], undefined);
+assert.equal(fullyUsed['Остаток'], '0 ₽');
+assert.equal(fullyUsed['Списано'], '0 ₽');
+assert.equal(fullyUsed['Реальная выгода'], '2800 ₽', 'Savings are independent of current balance or card debits');
+assert.equal(activeDetails['Реальная выгода'], '1400 ₽');
+assert.equal(labelled({...demoDeposit, conditionalBenefit:undefined})['Реальная выгода'], undefined);
 assert.equal(labelled({...demoDeposit, terms:{...demoDeposit.terms,amountMode:'custom'}})['Задолженность'], undefined);
 const spending = [
   {kind:'payment',direction:'OUT',amount:5000},
@@ -93,6 +100,7 @@ assert.equal(endedDetails['Действующая скидка'], undefined,
 assert.equal(endedDetails['Условия выгоды'], 'На обслуживание 20%',
   'Historical program terms remain visible after expiry');
 assert.equal(endedDetails['Состояние'], 'Неактивен');
+assert.equal(endedDetails['Реальная выгода'], '1400 ₽', 'Historical savings stay visible after expiry');
 const accrualDetails = labelled({
   ...demoDeposit, benefitMode:'accrual', discountPercent:0,
   terms: { benefitType:'accrual', benefitValue:10 },

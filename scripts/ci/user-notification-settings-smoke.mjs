@@ -242,8 +242,9 @@ try{
       debts:[{status:'open',outstandingAmount:1500,occurredAt:'2026-12-10T12:00:00Z'}],
     }));
     await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{
-      programName:'Зима 2026',balance:29400,fundedAmount:35000,
+      programName:'Зима 2026',balance:29400,fundedAmount:35000,fundedAt:'2026-12-09T15:40:00Z',
       status:viewport.width===320?'expired':'active',benefitMode:'discount',discountPercent:viewport.width===320?0:20,
+      conditionalBenefit:1400,
       terms:{amount:75000,amountMode:'fixed',benefit:'На обслуживание 20%'},
       history:[{...payment,kind:'deposit-funding',status:'completed',dueToFund:73000},
         {...payment,kind:'payment',amount:5600,direction:'OUT',status:'completed',occurredAt:'2026-12-08T15:40:00Z'},
@@ -354,7 +355,8 @@ try{
           assert.equal(await color(financeReceipt.getByText('40 000 ₽',{exact:true})),'rgb(179, 36, 43)');
           assert.equal(await color(financeReceipt.getByText('29 400 ₽',{exact:true})),'rgb(23, 105, 174)');
           const labels=await financeReceipt.locator('.record-confirmation-notice__row > span').allTextContents();
-          assert.deepEqual(labels, ['Депозит','Номинал','Внесено','Задолженность','Остаток','Списано','Срок действия','Условия выгоды','Состояние']);
+          assert.deepEqual(labels, ['Депозит','Номинал','Условия выгоды','Срок действия','Состояние','Дата оформления','Внесено','Задолженность','Остаток','Списано','Реальная выгода']);
+          await financeReceipt.getByText('1 400 ₽',{exact:true}).waitFor();
           assert.equal(await color(financeReceipt.getByText('5 600 ₽',{exact:true})),'rgb(179, 36, 43)');
           assert.equal(await financeReceipt.getByText('+35 000 ₽',{exact:true}).count(),0);
           assert.equal(await financeReceipt.getByText('73 000 ₽',{exact:true}).count(),0);
