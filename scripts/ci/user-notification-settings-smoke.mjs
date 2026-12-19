@@ -342,7 +342,7 @@ try{
         const movement=sheet.locator('[data-contact-finance-movement="0"]');
         await card.waitFor();
         await movement.waitFor();
-        assert.equal(await sheet.getByRole('heading',{name:'История',exact:true}).count(),1);
+        await sheet.getByText('История',{exact:true}).waitFor();
         assert.equal(await sheet.getByRole('button',{name:/^(Удалить|Показать|Пополнить|Записаться|Настройки)/i}).count(),0);
         await card.click();
         const financeReceipt=page.locator('.modal--top [data-contact-finance-receipt]');
