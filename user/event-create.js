@@ -16,7 +16,7 @@ function initialTo(from = '09:00') {
   return `${String(Math.floor(next / 60)).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}`;
 }
 
-export function createUserEventFlow({ owner, date, timeHint = '', eventActions, onCreated = () => {} } = {}) {
+export function createUserEventFlow({ owner, date, chooseDate = false, timeHint = '', eventActions, onCreated = () => {} } = {}) {
   if (!owner || typeof eventActions?.create !== 'function') return null;
   const state = {
     date: String(date || '').slice(0, 10),
@@ -32,8 +32,8 @@ export function createUserEventFlow({ owner, date, timeHint = '', eventActions, 
       step: 'event',
       title: 'Событие',
       body: `<form class="form-grid" data-user-event-create>
-        <div class="user-event-date-color">
-          ${datePicker({ label: 'Дата', name: 'date', value: state.date, required: true, allowClear: false })}
+        <div class="${chooseDate ? 'user-event-date-color' : 'user-event-fixed-date'}">
+          ${chooseDate ? datePicker({ label: 'Дата', name: 'date', value: state.date, required: true, allowClear: false }) : ''}
           <div class="user-event-color-picker">${colorPicker({ name: 'color', value: state.color })}</div>
         </div>
         <div class="time-range-fields">
@@ -53,7 +53,7 @@ export function createUserEventFlow({ owner, date, timeHint = '', eventActions, 
       const form = view.body.querySelector('[data-user-event-create]');
       const data = form ? new FormData(form) : new FormData();
       const input = {
-        date: String(data.get('date') || '').slice(0, 10),
+        date: chooseDate ? String(data.get('date') || '').slice(0, 10) : state.date,
         from: String(data.get('from') || state.from).slice(0, 5),
         to: String(data.get('to') || state.to).slice(0, 5),
         title: String(data.get('title') || '').trim(),

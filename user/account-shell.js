@@ -319,7 +319,7 @@ function renderAccountMenu(root, state, handlers) {
     const date = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
     if (kind === 'event') {
       owner.setShellHeader?.('<div class="record-creation-step-title">Событие</div>');
-      createUserEventFlow({ owner, date, eventActions: accountEventActions, onCreated: () => renderEvents() });
+      createUserEventFlow({ owner, date, chooseDate: true, eventActions: accountEventActions, onCreated: () => renderEvents() });
     } else {
       owner.setShellHeader?.('<div class="record-creation-step-title">Заметка</div>');
       createUserNoteFlow({ owner, noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: () => renderNotes() });
@@ -420,7 +420,7 @@ function renderAccountMenu(root, state, handlers) {
   }
   eventsHost.addEventListener('click', (event) => {
     const card = event.target.closest('[data-user-event-sticker]');
-    if (card && eventsHost.contains(card)) openUserEventView(card.dataset.userEventSticker, { eventActions: accountEventActions, onClose: renderEvents });
+    if (card && eventsHost.contains(card)) openUserEventView(card.dataset.userEventSticker, { chooseDate: true, eventActions: accountEventActions, onClose: renderEvents });
   });
 
   function renderPrograms() {

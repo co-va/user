@@ -56,7 +56,7 @@ export function confirmUserEventRemoval(eventId, eventActions, onRemoved) {
   });
 }
 
-export function openUserEventView(eventOrId, { eventActions, onClose = () => {}, editImmediately = false } = {}) {
+export function openUserEventView(eventOrId, { eventActions, onClose = () => {}, editImmediately = false, chooseDate = false } = {}) {
   if (!eventActions?.read || !eventActions?.update || !eventActions?.remove) return null;
   const eventId = String(typeof eventOrId === 'object' ? eventOrId?.id : eventOrId || '');
   let current = eventActions.read(eventId);
@@ -65,7 +65,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
   const layer = mountModal(document.body, modal('<div data-user-event-view></div>', {
     variant: 'q',
     surface: 'app',
-    className: 'user-event-detail-q',
+    className: `user-event-detail-q${chooseDate ? ' user-overview-event-q' : ''}`,
   }));
   if (!layer) return null;
   layer.setAttribute('aria-label', 'Событие');
@@ -73,6 +73,15 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
   if (close) layer.v2Close = () => { if (layer.isConnected) { close(); onClose(); } };
   const host = () => layer.querySelector('[data-user-event-view]');
   const formId = `user-event-edit-${++nextEventEditor}`;
+  const header = layer.querySelector('[data-v2-q-header-content]');
+  if (chooseDate && header) header.innerHTML = '<h2 class="v2-q-title">Событие</h2>';
+  let editing = false;
+  layer.querySelector('[data-v2-q-header] [data-v2-z-dismiss]')?.addEventListener('click', (event) => {
+    if (!chooseDate || !editing || editImmediately) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    renderRead();
+  }, true);
 
   const removalAction = () => actionBlock(button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-user-event-delete' }), { className: 'ui-surface-destructive-actions' });
   const bindRemoval = (root) => {
@@ -94,6 +103,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
   };
 
   const renderRead = () => {
+    editing = false;
     current = eventActions.read(eventId);
     const root = host();
     if (!root || !current) return;
@@ -110,12 +120,13 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
   };
 
   const renderEdit = () => {
+    editing = true;
     current = eventActions.read(eventId);
     const root = host();
     if (!root || !current) return;
     root.innerHTML = `<form class="form-grid" id="${formId}" data-user-event-edit-form>
-      <div class="user-event-date-color">
-        ${datePicker({ label: 'Дата', name: 'date', value: current.date, required: true, allowClear: false })}
+      <div class="${chooseDate ? 'user-event-date-color' : 'user-event-fixed-date'}">
+        ${chooseDate ? datePicker({ label: 'Дата', name: 'date', value: current.date, required: true, allowClear: false }) : ''}
         <div class="user-event-color-picker">${colorPicker({ name: 'color', value: current.color || '#777A7D' })}</div>
       </div>
       <div class="time-range-fields">
@@ -140,7 +151,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
     initTimePickers(root);
     initColorPickers(root);
     const actions = setSurfaceHeaderActions(layer, [
-      button('Отмена', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-event-cancel' }),
+      chooseDate ? '' : button('Отмена', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-event-cancel' }),
       button('Сохранить', { type: 'submit', className: 'ui-button--header-action', data: `form="${formId}" data-user-event-save` }),
     ].join(''));
     actions?.querySelector('[data-user-event-cancel]')?.addEventListener('click', () => {
@@ -151,7 +162,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
       event.preventDefault();
       const form = event.currentTarget;
       const data = new FormData(form);
-      const date = String(data.get('date') || '').slice(0, 10);
+      const date = chooseDate ? String(data.get('date') || '').slice(0, 10) : current.date;
       const title = String(data.get('title') || '').trim();
       const from = String(data.get('from') || '').slice(0, 5);
       const to = String(data.get('to') || '').slice(0, 5);

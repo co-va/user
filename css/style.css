@@ -296,8 +296,10 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-history-record .mini-card__record-main :is(.mini-card__record-identity,.mini-card__record-status){text-align:left}
 
 /* Event header uses the existing back control and header action owner. */
-.record-creation-q[data-record-creation-step="event"] [data-v2-q-header-content] {
+.record-creation-q[data-record-creation-step="event"] [data-v2-q-header-content],
+.user-overview-event-q [data-v2-q-header-content] {
   display: grid !important; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  padding-left: 30px !important;
 }
 .record-creation-q[data-record-creation-step="event"] [data-record-creation-shell-header]:empty,
 .record-creation-q[data-record-creation-step="event"] [data-record-creation-step-header]:empty { display: none; }
