@@ -2117,11 +2117,18 @@ function bindFinanceViewer(host, kind, movements, title, summary) {
     const movement = movements[Number(node.dataset.contactFinanceMovement)];
     if (!movement) return;
     const method = financePaymentMethod(movement);
-    const external = ['funding','withdrawal','deposit-funding','deposit-withdrawal'].includes(movement.kind);
+    // Account movements are posted ledger entries; only incoming funding and payments
+    // represent a paid operation. Refunds and benefits have their own operation titles.
+    const isPayment = ['funding', 'deposit-funding', 'payment'].includes(movement.kind);
+    const paymentStatus = isPayment
+      ? movement.status === 'completed' || (kind === 'personal' && !movement.status) ? 'Оплачено'
+        : movement.status === 'pending' ? 'Не оплачено' : ''
+      : '';
     const rows = [
       { label: 'Дата', value: shortDateTime(movement.occurredAt, '—') },
       { label: 'Сумма', value: financeMovementAmount(movement) },
-      ...(method || external ? [{ label: 'Способ оплаты', value: method || 'Не указан' }] : []),
+      ...(paymentStatus ? [{ label: 'Статус оплаты', value: paymentStatus }] : []),
+      ...(method ? [{ label: 'Способ оплаты', value: method }] : []),
       ...(movement.paymentMethod === 'transfer' && movement.paymentDestination
         ? [{ label: 'Куда перевели', value: String(movement.paymentDestination) }] : []),
       ...(movement.origin === 'excel_import' ? [{ label: 'Источник', value: 'Импорт Excel' }] : []),
@@ -2146,16 +2153,25 @@ async function openGlobalContactPersonalAccountQ(relationship, program) {
     if (!host?.isConnected) return layer;
     const movements = Array.isArray(account?.movements) ? account.movements : [];
     const debts = (Array.isArray(account?.debts) ? account.debts : [])
-      .filter(debt => String(debt?.status || '') !== 'closed' && Number(debt?.outstandingAmount || 0) > 0.009)
-      .map(debt => v2ListEntry({
-        title: 'Задолженность', subtitle: shortDateTime(debt.occurredAt, '—'),
-        rightTop: money(debt.outstandingAmount), rightBottom: 'К оплате',
-      }));
+      .filter(debt => String(debt?.status || '') !== 'closed' && Number(debt?.outstandingAmount || 0) > 0.009);
     host.innerHTML = page([
       contactProgramCard(program, { actionData: 'data-contact-finance-summary' }),
-      debts.length ? v2Section('Задолженности', v2ListEntries(debts)) : '',
+      debts.length ? v2Section('Задолженности', v2ListEntries(debts.map((debt, index) => v2ListEntry({
+        title: 'Задолженность', subtitle: shortDateTime(debt.occurredAt, '—'),
+        rightTop: money(debt.outstandingAmount), rightBottom: 'К оплате', interactive: true,
+        data: `data-contact-finance-debt="${index}"`, aria: 'Открыть задолженность',
+      })))) : '',
       v2Section('История', financeHistoryMarkup('personal', movements)),
     ]);
+    host.querySelectorAll('[data-contact-finance-debt]').forEach(node => node.addEventListener('click', () => {
+      const debt = debts[Number(node.dataset.contactFinanceDebt)];
+      if (!debt) return;
+      openFinanceReceipt('Задолженность', [
+        ...(debt.occurredAt ? [{ label: 'Дата', value: shortDateTime(debt.occurredAt, '—') }] : []),
+        { label: 'Статус оплаты', value: 'Не оплачено' },
+        { label: 'К оплате', value: money(debt.outstandingAmount) },
+      ]);
+    }));
     bindFinanceViewer(host, 'personal', movements, title, [
       { label: 'Денежный остаток', value: money(account?.balance) },
       { label: 'Лимит оплаты', value: Number(account?.spendLimitPercent ?? 100) >= 100 ? 'Без ограничений' : `До ${Number(account?.spendLimitPercent || 0)}%` },
@@ -2195,6 +2211,7 @@ function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
     ...(deposit?.fundedAt ? [{ label: 'Дата оформления', value: shortDateTime(deposit.fundedAt, '—') }] : []),
     { label: 'Остаток', value: money(deposit?.balance) },
     { label: 'Внесено', value: money(deposit?.fundedAmount) },
+    ...(deposit?.status === 'pending' ? [{ label: 'Статус оплаты', value: 'Не оплачено' }] : []),
     { label: 'Срок', value: termText },
     { label: 'Условие выгоды', value: benefitText },
     ...(benefitMode === 'discount' && discountPercent > 0
