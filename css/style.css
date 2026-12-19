@@ -188,11 +188,13 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   0%, 100% { outline-color: var(--active); }
   50% { outline-color: var(--surface-dark); }
 }
-[data-user-overview-bookings] .mini-card--record-person .mini-card__record-moment { font-size: 16px; line-height: 18px; font-weight: 800; color: #111; }
+[data-user-overview-bookings] .mini-card--record-person .mini-card__record-moment,
+.user-history-record .mini-card--record-person .mini-card__record-moment { font-size: 16px; line-height: 18px; font-weight: 800; color: #111; }
 .mini-card--record-person .mini-card__record-moment--with-status {
   display: flex; align-items: center; justify-content: flex-start; gap: 6px; min-inline-size: 0;
 }
-[data-user-overview-bookings] .mini-card__record-main :is(.mini-card__record-identity, .mini-card__record-phone) {
+[data-user-overview-bookings] .mini-card__record-main :is(.mini-card__record-identity, .mini-card__record-phone),
+.user-history-record .mini-card__record-main :is(.mini-card__record-identity, .mini-card__record-phone) {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .user-record-moment-text { flex: 0 0 auto; }

@@ -156,7 +156,7 @@ function userHistoryRecordStatus(record) {
   return recordPaymentLabel(record, paymentFor(record));
 }
 
-export function userRecordMiniCard(record, { history = false, showActions = true, overview = null } = {}) {
+export function userRecordMiniCard(record, { history = false, showActions = true, overview = null, presentation = overview } = {}) {
   const deleted = record?.deleted === true;
   const cancelled = String(record?.status || '').toLowerCase() === 'cancelled';
   const canRepeat = Boolean(recordId(record) && String(record?.tenantId || ''));
@@ -173,11 +173,11 @@ export function userRecordMiniCard(record, { history = false, showActions = true
   return recordMiniCard({
     confirmation: true,
     viewer: true,
-    workplace: overview?.place || workplace || 'Запись',
-    status: overview?.visitStatus?.label || (historyStatus?.label ?? status),
-    statusTone: overview?.visitStatus?.key || historyStatus?.key,
-    viewerSubtitle: overview?.provider || '',
-    momentStatus: overview?.visitStatus || (history && deleted ? historyStatus : null),
+    workplace: presentation?.place || workplace || 'Запись',
+    status: presentation?.visitStatus?.label || (historyStatus?.label ?? status),
+    statusTone: presentation?.visitStatus?.key || historyStatus?.key,
+    viewerSubtitle: presentation?.provider || '',
+    momentStatus: presentation?.visitStatus || (history && deleted ? historyStatus : null),
     date: shortDate(record?.date, ''),
     from: String(record?.from || ''),
     to: '',
@@ -643,7 +643,7 @@ function listItemEntry(item) {
     : listEntry(item?.value);
 }
 
-function historyItemCard(item) {
+function historyItemCard(item, appearance) {
   if (item.type === 'event') {
     const action = eventId(item.value) ? button('<span aria-hidden="true">⋯</span>', {
       className: 'ui-button--header-action user-history-event__menu',
@@ -657,7 +657,7 @@ function historyItemCard(item) {
     ? { ...item.value, id: item.value.recordId, deleted: true }
     : item.value;
   return `<article class="user-history-record" data-user-history-record="${escapeHtml(recordKey(record))}">
-    ${userRecordMiniCard(record, { history: true })}
+    ${userRecordMiniCard(record, { history: true, presentation: appearance?.(record) })}
   </article>`;
 }
 
@@ -852,7 +852,7 @@ function bindHistorySelection(root, selection, ordered, hiddenKeys, draw) {
   };
 }
 
-function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery, onOpenHistoryReceipt, historySelection }) {
+function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery, onOpenHistoryReceipt, historySelection, historyRecordAppearance }) {
   let disposed = false;
   // Keep the same deleted rows while switching List modes; never flash them away.
   let deletedNotices = deletedHistory.items;
@@ -882,7 +882,7 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
     if (historyQuery) {
       const ordered = historyItems(items, historyQuery);
       root.innerHTML = ordered.length
-        ? v2ListEntries(ordered.map(historyItemCard))
+        ? v2ListEntries(ordered.map((item) => historyItemCard(item, historyRecordAppearance)))
         : emptyState('Ничего не найдено', 'Измените запрос или фильтр.');
       bindListItems(root, recordRows, eventRows, deletedRows, draw, onOpenHistoryReceipt);
       bindHistorySelection(root, historySelection, ordered, hiddenKeys, draw);
@@ -1048,7 +1048,7 @@ export function renderJournal(root, options = {}) {
         },
       });
     } else {
-      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery, onOpenHistoryReceipt: options.onOpenHistoryReceipt, historySelection });
+      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery, onOpenHistoryReceipt: options.onOpenHistoryReceipt, historySelection, historyRecordAppearance: options.historyRecordAppearance });
       if (secondaryRoot) initViewNavigation(secondaryRoot, {
         views: LIST_MODES,
         activeView: listMode,

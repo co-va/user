@@ -331,14 +331,32 @@ function overviewEvents(events, now = Date.now()) {
   return active.length ? active : last ? [last] : [];
 }
 
-function overviewVisitStatus(record, past) {
+function bookingVisitStatus(record, past) {
   const status = String(record.status || '').toLowerCase();
+  if (record.deleted || status === 'deleted') return { label: 'Удалена', key: 'deleted' };
   if (['cancelled', 'canceled'].includes(status)) return { label: 'Отмена записи', key: 'cancelled' };
   if (record.attendance === 'no-show' || status === 'no-show') return { label: 'Неявка', key: 'cancelled' };
   if (record.completed || status === 'completed') return { label: 'Визит завершён', key: 'completed' };
   if (past) return { label: 'Прошедшая запись', key: 'past' };
-  if (record.confirmed) return { label: 'Подтверждённый визит', key: 'confirmed' };
+  if (record.confirmed || status === 'confirmed') return { label: 'Подтверждённый визит', key: 'confirmed' };
   return { label: 'Ожидание визита', key: 'waiting' };
+}
+
+function bookingVenueKey(record) {
+  return JSON.stringify([String(record.tenantId || ''), String(record.workplaceId || record.workplaceKey || '')]);
+}
+
+function bookingMiniCardAppearance(record, state, projection, past) {
+  const tenantId = String(record.tenantId || '');
+  const workplaceKey = String(record.workplaceId || record.workplaceKey || '');
+  const relationship = (state.relationships || []).find((link) => String(link.tenantId || '') === tenantId);
+  const knownWorkplace = workplaceKey && relationship?.workplaces?.find((item) => String(item.key || item.id || '') === workplaceKey);
+  const venue = visitPlace(record, projection || knownWorkplace);
+  return {
+    place: venue.name || venue.address || 'Место не указано',
+    provider: bookingProfessionalName(record, state),
+    visitStatus: bookingVisitStatus(record, past),
+  };
 }
 
 function renderAccountMenu(root, state, handlers) {
@@ -403,7 +421,7 @@ function renderAccountMenu(root, state, handlers) {
   let leadKey = '';
   let programLead = '';
   let programItems = [];
-  const venueKey = (record) => JSON.stringify([String(record.tenantId || ''), String(record.workplaceId || record.workplaceKey || '')]);
+  const venueKey = bookingVenueKey;
   const recordId = (record) => String(record.id || record.recordId || record.sourceId || '');
   const remindersFor = (record) => getServiceUnseenState().items.filter((notice) =>
     notice.type === 'booking.reminder' && String(notice.tenantId || '') === String(record.tenantId || '')
@@ -568,13 +586,12 @@ function renderAccountMenu(root, state, handlers) {
     const lead = shown[0]?.record;
     const newLead = lead ? JSON.stringify([lead.tenantId, recordId(lead)]) : '';
     const cards = shown.map(({ record, past }, index) => {
-      const venue = visitPlace(record, venues.get(venueKey(record)));
-      const provider = bookingProfessionalName(record, state);
+      const display = bookingMiniCardAppearance(record, state, venues.get(venueKey(record)), past);
       const reminders = remindersFor(record);
       const reminder = reminders.length ? ' data-user-overview-reminder' : '';
       return userRecordMiniCard(record, {
         showActions: Boolean(past),
-        overview: { place: venue.name || venue.address, provider, visitStatus: overviewVisitStatus(record, past), data: `data-user-overview-receipt="${index}"${reminder}` },
+        overview: { ...display, data: `data-user-overview-receipt="${index}"${reminder}` },
       });
     });
     const markup = cards.length ? `<section class="user-overview-section"><h2 class="user-overview-section__title">Запись</h2>${cards.length > 1 ? miniCardRail(cards, { className: 'user-overview-records-rail' }) : miniCardStack(cards)}</section>` : '';
@@ -1077,6 +1094,28 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
   });
   const journalRoot = root.querySelector('[data-account-journal-root]');
   const historyNotes = root.querySelector('[data-user-history-notes]');
+  const historyVenues = history ? (state.overviewVenues ||= new Map()) : null;
+  const requestedHistoryVenues = new Set();
+  const historyToken = getAccountToken();
+  let historyRequests = Promise.resolve();
+  function historyRecordAppearance(record) {
+    const key = bookingVenueKey(record);
+    const cached = historyVenues.get(key);
+    const past = !overviewBookingRows([record]).some((entry) => activeOverviewBooking(entry, Date.now()));
+    const display = bookingMiniCardAppearance(record, state, cached, past);
+    if (!cached && display.place === 'Место не указано' && record.tenantId
+      && (record.workplaceId || record.workplaceKey) && !requestedHistoryVenues.has(key)) {
+      requestedHistoryVenues.add(key);
+      historyRequests = historyRequests.then(async () => {
+        if (!journalRoot.isConnected || getAccountToken() !== historyToken || historyVenues.has(key)) return;
+        const place = await loadVisitPlace(record).catch(() => null);
+        if (!place || !journalRoot.isConnected || getAccountToken() !== historyToken) return;
+        historyVenues.set(key, place);
+        journalRoot.userJournalRefresh?.();
+      });
+    }
+    return display;
+  }
   const workplaceNames = new Map((Array.isArray(state.relationships) ? state.relationships : [])
     .flatMap((relationship) => (Array.isArray(relationship.workplaces) ? relationship.workplaces : [])
       .map((workplace) => [
@@ -1090,6 +1129,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     historyQuery,
     onOpenHistoryReceipt: history ? (record) => openHistoryReceiptS(record, state) : null,
     historySelectionToolbar: history ? root.querySelector('[data-history-selection-toolbar]') : null,
+    historyRecordAppearance: history ? historyRecordAppearance : null,
     navigationRoot: root.querySelector('[data-user-h-journal-nav]'),
     initialView: history ? 'list' : undefined,
     initialDate: state.accountJournalDate instanceof Date ? state.accountJournalDate : undefined,
