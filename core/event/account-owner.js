@@ -4,10 +4,12 @@ import { createAccountCacheScope } from '../account/session-cache.js';
 let rows = [];
 let loaded = false;
 let loading = null;
+let changesWhileLoading = null;
 const sessionScope = createAccountCacheScope(() => {
   rows = [];
   loaded = false;
   loading = null;
+  changesWhileLoading = null;
 });
 
 const clone = (value) => value == null ? value : JSON.parse(JSON.stringify(value));
@@ -50,6 +52,7 @@ function replaceRow(value) {
   const index = rows.findIndex((item) => item.id === event.id);
   if (index >= 0) rows[index] = event;
   else rows.push(event);
+  changesWhileLoading?.set(event.id, event);
   return clone(event);
 }
 
@@ -65,14 +68,24 @@ export async function loadAccountEvents({ force = false } = {}) {
   const scope = sessionScope.current();
   if (loaded && !force) return getAccountEvents();
   if (loading && !force) return loading;
+  const changes = new Map();
+  changesWhileLoading = changes;
   const pending = accountRequest('/account/events', { auth: true }, 'Не удалось загрузить события.')
     .then((payload) => {
       if (!sessionScope.matches(scope)) return [];
-      rows = (Array.isArray(payload) ? payload : []).map(normalize).filter((item) => item.id);
+      if (changesWhileLoading !== changes) return getAccountEvents();
+      const fresh = new Map((Array.isArray(payload) ? payload : []).map(normalize).filter((item) => item.id).map((item) => [item.id, item]));
+      for (const [id, event] of changes) {
+        if (event) fresh.set(id, event);
+        else fresh.delete(id);
+      }
+      rows = [...fresh.values()];
       loaded = true;
       return getAccountEvents();
     })
-    .finally(() => { if (loading === pending) loading = null; });
+    .finally(() => {
+      if (loading === pending) { loading = null; changesWhileLoading = null; }
+    });
   loading = pending;
   return pending;
 }
@@ -133,6 +146,7 @@ export async function removeAccountEvent(id) {
   );
   if (!sessionScope.matches(scope)) throw new Error('Сессия изменилась.');
   rows = rows.filter((item) => item.id !== key);
+  changesWhileLoading?.set(key, null);
   loaded = true;
   syncCalendars();
   return true;

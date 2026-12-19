@@ -319,7 +319,15 @@ function renderAccountMenu(root, state, handlers) {
     const date = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
     if (kind === 'event') {
       owner.setShellHeader?.('<div class="record-creation-step-title">Событие</div>');
-      createUserEventFlow({ owner, date, chooseDate: true, eventActions: accountEventActions, onCreated: () => renderEvents() });
+      const proposed = new Date(today);
+      proposed.setMinutes(Math.floor(today.getMinutes() / 30) * 30 + 30, 0, 0);
+      if (proposed.getDate() !== today.getDate() || (proposed.getHours() === 23 && proposed.getMinutes() >= 30)) {
+        proposed.setFullYear(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+        proposed.setHours(9, 0, 0, 0);
+      }
+      const timeHint = [proposed.getHours(), proposed.getMinutes()].map((value) => String(value).padStart(2, '0')).join(':');
+      createUserEventFlow({ owner, date: overviewDayKey(proposed.getTime()), timeHint, chooseDate: true,
+        eventActions: accountEventActions, onCreated: (created) => renderEvents(created.id) });
     } else {
       owner.setShellHeader?.('<div class="record-creation-step-title">Заметка</div>');
       createUserNoteFlow({ owner, bottom: true, noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: () => renderNotes() });
@@ -402,7 +410,7 @@ function renderAccountMenu(root, state, handlers) {
     });
   }
 
-  function renderEvents() {
+  function renderEvents(createdId = '') {
     clearTimeout(calendarExpiry);
     if (!alive()) return;
     const now = Date.now();
@@ -417,6 +425,11 @@ function renderAccountMenu(root, state, handlers) {
     tomorrow.setHours(24, 0, 0, 0);
     const next = Math.min(tomorrow.getTime(), ...events.map(({ end }) => end));
     calendarExpiry = setTimeout(() => { renderNotes(); renderEvents(); }, next - now + 1);
+    if (typeof createdId === 'string' && createdId) {
+      const rail = eventsHost.querySelector('[data-v2-horizontal-rail]');
+      const card = Array.from(rail?.children || []).find((item) => item.dataset.userEventSticker === createdId);
+      if (card) rail.scrollLeft += card.getBoundingClientRect().left - rail.getBoundingClientRect().left;
+    }
   }
   eventsHost.addEventListener('click', (event) => {
     const card = event.target.closest('[data-user-event-sticker]');
