@@ -29,6 +29,7 @@ import {
   entityVisualCard,
   normalizeEntityCardAppearance,
   recordMiniCard,
+  miniCard,
   miniCardRail,
   miniCardStack,
   escapeHtml,
@@ -566,7 +567,7 @@ function renderAccountMenu(root, state, handlers) {
     const card = event.target.closest('[data-user-overview-program-index]');
     if (!card || !programsHost.contains(card)) return;
     const item = programItems[Number(card.dataset.userOverviewProgramIndex)];
-    if (item) void openGlobalContactDepositQ(item.relationship, item.program, { onStartRecord: handlers.onStartRecord });
+    if (item) void openGlobalContactDepositQ(item.relationship, item.program);
   });
 
   function loadPrograms() {
@@ -1988,7 +1989,7 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, state, handl
   const layer = mountModal(document.body, modal('<div data-contact-workplace-q><div class="muted">Загрузка…</div></div>', {
     variant: 'q',
     title: String(workplace?.name || 'Пространство'),
-    className: 'modal--contact-workplace',
+    className: 'modal--contact-title-row',
   }));
   const host = layer?.querySelector('[data-contact-workplace-q]');
   try {
@@ -2048,7 +2049,7 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, state, handl
         handlers?.onStartRecord?.(tenantId, { workplaceKey, repeatRequest: request });
       }));
       host.querySelector('[data-global-contact-personal-account]')?.addEventListener('click', () => {
-        void openGlobalContactPersonalAccountQ(relationship);
+        void openGlobalContactPersonalAccountQ(relationship, scopedPrograms.find(program => program.type === 'personal-account'));
       });
       host.querySelectorAll('[data-global-contact-deposit]').forEach((node) => node.addEventListener('click', () => {
         const program = scopedPrograms.find((item) => String(item?.depositId || '') === String(node.dataset.globalContactDeposit || ''));
@@ -2061,53 +2062,105 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, state, handl
   return layer;
 }
 
-function contactPersonalAccountHistory(account = {}) {
-  const labels = {
-    funding: 'Пополнение',
-    withdrawal: 'Возврат',
-    payment: 'Оплата',
-    'payment-refund': 'Возврат оплаты',
-    refund: 'Возврат оплаты',
-  };
-  const rows = (Array.isArray(account.movements) ? account.movements : []).map((movement) => v2ListEntry({
-    title: labels[String(movement?.kind || '')] || 'Операция',
-    subtitle: shortDateTime(movement?.occurredAt, '—'),
-    rightTop: `${String(movement?.direction || '').toUpperCase() === 'IN' ? '+' : '−'}${money(movement?.amount)}`,
-    rightBottom: `Остаток ${money(movement?.balanceAfter)}`,
-  }));
-  return rows.length ? v2ListEntries(rows) : emptyState('Истории пока нет', 'Движения Личного счёта появятся здесь.');
+const FINANCE_HISTORY_LABELS = {
+  deposit: {
+    'deposit-funding': 'Внесение', 'deposit-benefit': 'Выгода',
+    'deposit-benefit-reversal': 'Отмена выгоды', 'deposit-withdrawal': 'Возврат',
+    payment: 'Списание', refund: 'Возврат', 'deposit-import-spend': 'Списание',
+  },
+  personal: { funding: 'Пополнение', withdrawal: 'Возврат денег', payment: 'Оплата', refund: 'Возврат оплаты', 'payment-refund': 'Возврат оплаты' },
+};
+
+function financeMovementLabel(kind, movement) {
+  return FINANCE_HISTORY_LABELS[kind][movement.kind] || 'Операция';
 }
 
-async function openGlobalContactPersonalAccountQ(relationship) {
+function financeMovementAmount(movement) {
+  return (String(movement.direction || '').toUpperCase() === 'IN' ? '+' : '−') + money(movement.amount);
+}
+
+function financePaymentMethod(movement) {
+  if (movement.paymentMethod === 'cash') return 'Наличными';
+  if (movement.paymentMethod === 'cashless') return 'Безналичный расчёт';
+  if (movement.paymentMethod === 'transfer') return movement.paymentBank === 'sber' ? 'Перевод на Сбер' : 'Перевод';
+  return '';
+}
+
+function openFinanceReceipt(title, rows) {
+  const values = rows.map(({ label, value }) =>
+    `<div class="record-confirmation-notice__row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('');
+  return mountModal(document.body, modal(
+    `<section class="record-confirmation-notice" data-contact-finance-receipt><h2 class="record-confirmation-notice__headline">${escapeHtml(title)}</h2>${values}</section>`,
+    { variant: 's', surface: 'app', title },
+  ));
+}
+
+function financeHistoryMarkup(kind, movements) {
+  if (!movements.length) return emptyState('Истории пока нет', kind === 'deposit'
+    ? 'Движения депозита появятся здесь.' : 'Движения появятся после использования Личного счёта.');
+  const cards = movements.map((movement, index) => {
+    const title = financeMovementLabel(kind, movement);
+    const subtitle = shortDateTime(movement.occurredAt, '—');
+    const value = financeMovementAmount(movement);
+    const data = `data-contact-finance-movement="${index}"`;
+    const aria = `Открыть ${title.toLowerCase()}`;
+    return kind === 'deposit'
+      ? v2ListEntry({ title, subtitle, rightTop: value, rightBottom: movement.origin === 'excel_import' ? 'Excel' : '', interactive: true, data, aria })
+      : miniCard({ title, subtitle, value, rows: movement.balanceAfter == null ? [] : [{ label: 'Остаток', value: money(movement.balanceAfter) }], interactive: true, data, aria });
+  });
+  return kind === 'deposit' ? v2ListEntries(cards) : miniCardRail(cards);
+}
+
+function bindFinanceViewer(host, kind, movements, title, summary) {
+  host.querySelector('[data-contact-finance-summary]')?.addEventListener('click', () => openFinanceReceipt(title, summary));
+  host.querySelectorAll('[data-contact-finance-movement]').forEach(node => node.addEventListener('click', () => {
+    const movement = movements[Number(node.dataset.contactFinanceMovement)];
+    if (!movement) return;
+    const method = financePaymentMethod(movement);
+    const external = ['funding','withdrawal','deposit-funding','deposit-withdrawal'].includes(movement.kind);
+    const rows = [
+      { label: 'Дата', value: shortDateTime(movement.occurredAt, '—') },
+      { label: 'Сумма', value: financeMovementAmount(movement) },
+      ...(method || external ? [{ label: 'Способ оплаты', value: method || 'Не указан' }] : []),
+      ...(movement.origin === 'excel_import' ? [{ label: 'Источник', value: 'Импорт Excel' }] : []),
+      ...(movement.balanceAfter == null ? [] : [{ label: 'Остаток', value: money(movement.balanceAfter) }]),
+      ...(movement.dueToFund == null ? [] : [{ label: 'К оплате', value: money(movement.dueToFund) }]),
+      ...(!movement.recordedAt ? [] : [{ label: 'Дата формирования', value: shortDateTime(movement.recordedAt, '—') }]),
+    ];
+    openFinanceReceipt(financeMovementLabel(kind, movement), rows);
+  }));
+}
+
+async function openGlobalContactPersonalAccountQ(relationship, program) {
   const tenantId = String(relationship?.tenantId || '');
-  if (!tenantId) return null;
+  if (!tenantId || !program) return null;
+  const title = 'Личный счёт';
   const layer = mountModal(document.body, modal('<div data-contact-personal-account-q><div class="muted">Загрузка…</div></div>', {
-    variant: 'q',
-    title: 'Личный счёт',
+    variant: 'q', title, className: 'modal--contact-title-row',
   }));
   const host = layer?.querySelector('[data-contact-personal-account-q]');
   try {
     const account = await getGlobalContactPersonalAccount(tenantId);
-    const debts = (Array.isArray(account?.debts) ? account.debts : []).map((debt) => {
-      const open = String(debt?.status || '') !== 'closed' && Number(debt?.outstandingAmount || 0) > 0.009;
-      return v2ListEntry({
-        title: open ? 'Задолженность' : 'Задолженность погашена',
-        subtitle: shortDateTime(debt?.occurredAt, '—'),
-        rightTop: money(open ? debt?.outstandingAmount : debt?.originalAmount),
-        rightBottom: open ? 'К оплате' : 'Погашено',
-      });
-    });
-    if (host) host.innerHTML = page([
-      details([
-        { label: 'Личный счёт', value: money(account?.balance) },
-        { label: 'Задолженность', value: money(account?.debtTotal) },
-        { label: 'Оплата Личным счётом', value: Number(account?.spendLimitPercent ?? 100) >= 100 ? 'Без ограничений' : `До ${Number(account?.spendLimitPercent || 0)}%` },
-      ]),
-      v2Section('История', contactPersonalAccountHistory(account)),
-      debts.length ? v2Section('Задолженность', v2ListEntries(debts)) : '',
+    if (!host?.isConnected) return layer;
+    const movements = Array.isArray(account?.movements) ? account.movements : [];
+    const debts = (Array.isArray(account?.debts) ? account.debts : [])
+      .filter(debt => String(debt?.status || '') !== 'closed' && Number(debt?.outstandingAmount || 0) > 0.009)
+      .map(debt => v2ListEntry({
+        title: 'Задолженность', subtitle: shortDateTime(debt.occurredAt, '—'),
+        rightTop: money(debt.outstandingAmount), rightBottom: 'К оплате',
+      }));
+    host.innerHTML = page([
+      contactProgramCard(program, { actionData: 'data-contact-finance-summary' }),
+      debts.length ? v2Section('Задолженности', v2ListEntries(debts)) : '',
+      v2Section('История', financeHistoryMarkup('personal', movements)),
+    ]);
+    bindFinanceViewer(host, 'personal', movements, title, [
+      { label: 'Денежный остаток', value: money(account?.balance) },
+      { label: 'Лимит оплаты', value: Number(account?.spendLimitPercent ?? 100) >= 100 ? 'Без ограничений' : `До ${Number(account?.spendLimitPercent || 0)}%` },
+      { label: 'Долг за обслуживание', value: money(account?.debtTotal) },
     ]);
   } catch (error) {
-    if (host) host.innerHTML = emptyState('Личный счёт не открыт', accountErrorMessage(error, 'Не удалось открыть Личный счёт'));
+    if (host?.isConnected) host.innerHTML = emptyState('Личный счёт не открыт', accountErrorMessage(error, 'Не удалось открыть Личный счёт'));
   }
   return layer;
 }
@@ -2150,54 +2203,27 @@ function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
   ];
 }
 
-function contactDepositHistory(deposit = {}) {
-  const labels = {
-    'deposit-funding': 'Внесение',
-    'deposit-benefit': 'Выгода',
-    'deposit-benefit-reversal': 'Отмена выгоды',
-    'deposit-withdrawal': 'Возврат остатка',
-    payment: 'Использование при оплате',
-    refund: 'Возврат оплаты',
-  };
-  const rows = (Array.isArray(deposit.history) ? deposit.history : [])
-    .slice()
-    .sort((a, b) => String(b?.occurredAt || '').localeCompare(String(a?.occurredAt || '')))
-    .map((movement) => v2ListEntry({
-      title: labels[String(movement?.kind || '')] || 'Операция',
-      subtitle: shortDateTime(movement?.occurredAt, '—'),
-      rightTop: `${String(movement?.direction || '').toUpperCase() === 'IN' ? '+' : '−'}${money(movement?.amount)}`,
-    }));
-  return rows.length ? v2ListEntries(rows) : emptyState('Истории пока нет', 'Движения программы появятся здесь.');
-}
-
-async function openGlobalContactDepositQ(relationship, program, { onStartRecord = null } = {}) {
+async function openGlobalContactDepositQ(relationship, program) {
   const tenantId = String(relationship?.tenantId || '');
   const depositId = String(program?.depositId || '');
   if (!tenantId || !depositId) return null;
-  const title = String(program?.title || 'Депозит');
+  const title = 'Депозит';
   const layer = mountModal(document.body, modal('<div data-contact-deposit-q><div class="muted">Загрузка…</div></div>', {
-    variant: 'q',
-    title,
+    variant: 'q', title, className: 'modal--contact-title-row',
   }));
   const host = layer?.querySelector('[data-contact-deposit-q]');
   try {
     const deposit = await getGlobalContactDeposit(tenantId, depositId);
-    if (host) host.innerHTML = page([
-      details(contactDepositDetails(deposit, title)),
-      v2Section('История', contactDepositHistory(deposit)),
+    if (!host?.isConnected) return layer;
+    const movements = (Array.isArray(deposit.history) ? deposit.history : []).slice()
+      .sort((a, b) => String(b?.occurredAt || '').localeCompare(String(a?.occurredAt || '')));
+    host.innerHTML = page([
+      contactProgramCard(program, { actionData: 'data-contact-finance-summary' }),
+      v2Section('История', financeHistoryMarkup('deposit', movements)),
     ]);
-    if (onStartRecord && layer?.isConnected && await getContactRecordAllowed(tenantId) === true && layer.isConnected) {
-      const workplaces = programWorkplaceKeys(program);
-      const actions = setSurfaceHeaderActions(layer, button('Записаться', {
-        className: 'ui-button--header-action', data: 'data-user-overview-program-book',
-      }));
-      actions?.querySelector('[data-user-overview-program-book]')?.addEventListener('click', () => {
-        layer.v2Close?.();
-        onStartRecord(tenantId, workplaces.length === 1 ? { workplaceKey: workplaces[0] } : {});
-      });
-    }
+    bindFinanceViewer(host, 'deposit', movements, 'Оформление депозита', contactDepositDetails(deposit, program.title));
   } catch (error) {
-    if (host) host.innerHTML = emptyState('Программа не открыта', accountErrorMessage(error, 'Не удалось открыть программу'));
+    if (host?.isConnected) host.innerHTML = emptyState('Депозит не открыт', accountErrorMessage(error, 'Не удалось открыть депозит'));
   }
   return layer;
 }
@@ -2288,7 +2314,7 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
     if (workplace) void openGlobalContactWorkplaceQ(relationship, workplace, state, handlers);
   }));
   host.querySelector('[data-global-contact-personal-account]')?.addEventListener('click', () => {
-    void openGlobalContactPersonalAccountQ(relationship);
+    void openGlobalContactPersonalAccountQ(relationship, programs.find(program => program.type === 'personal-account'));
   });
   host.querySelectorAll('[data-global-contact-deposit]').forEach((node) => node.addEventListener('click', () => {
     const program = programs.find((item) => String(item?.depositId || '') === String(node.dataset.globalContactDeposit || ''));

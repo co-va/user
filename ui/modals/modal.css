@@ -97,12 +97,12 @@
   margin-inline:0;max-inline-size:100%;
 }
 
-/* The workplace Q uses one title row alongside the shared Back control. */
-.modal--contact-workplace [data-v2-q-header-content] {
+/* Contact details use one title row alongside the shared Back control. */
+.modal--contact-title-row [data-v2-q-header-content] {
   --v2-surface-header-direction: row;
   align-items: center;
 }
-.modal--contact-workplace [data-v2-q-header-content] > .v2-q-title {
+.modal--contact-title-row [data-v2-q-header-content] > .v2-q-title {
   display: block;
   flex: 1 1 0;
   height: auto;
@@ -113,6 +113,6 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.modal--contact-workplace [data-v2-q-header-content] > .ui-surface-header-actions {
+.modal--contact-title-row [data-v2-q-header-content] > .ui-surface-header-actions {
   flex: 0 0 auto;
 }

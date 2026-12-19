@@ -233,8 +233,14 @@ try{
       }
       return json(route,{createdBy:{role:'professional',displayName:'Александр Волоковых'},createdAt:'2026-12-18T18:49:00Z'});
     });
-    await page.route('**/account/contacts/fixture/personal-account',route=>json(route,{balance:0}));
-    await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{programName:'Депозит',balance:42}));
+    const payment={direction:'IN',amount:2000,occurredAt:'2026-12-09T15:40:00Z',balanceAfter:2000,
+      walletId:'internal-wallet-id',walletName:'Закрытый кошелёк Professional'};
+    await page.route('**/account/contacts/fixture/personal-account',route=>json(route,{
+      balance:2000,movements:[{...payment,kind:'funding',paymentMethod:viewport.width===320?'transfer':'cashless',paymentBank:'sber'}],
+    }));
+    await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{
+      programName:'Зима 2026',balance:2000,fundedAmount:2000,history:[{...payment,kind:'deposit-funding',paymentMethod:'cash'}],
+    }));
     await page.evaluate(async contact=>{
       const {renderGlobalAccount}=await import('/user/account-shell.js');
       await renderGlobalAccount(document.querySelector('#app'),{
@@ -323,6 +329,25 @@ try{
         assert.equal(await page.locator('[data-contact-record-q]').count(),0,'No duplicate receipt Q');
         assert.equal(await sheet.count(),1,'The workplace stays open beneath the receipt');
         await receipt.evaluate(node=>node.closest('[data-modal]').v2Close());
+      } else {
+        const card=sheet.locator('[data-contact-finance-summary]');
+        const movement=sheet.locator('[data-contact-finance-movement]');
+        await card.waitFor();
+        await movement.waitFor();
+        assert.equal(await sheet.getByRole('heading',{name:'История',exact:true}).count(),1);
+        assert.equal(await sheet.getByRole('button',{name:/^(Удалить|Показать|Пополнить|Записаться|Настройки)/i}).count(),0);
+        await card.click();
+        const financeReceipt=page.locator('.modal--top [data-contact-finance-receipt]');
+        await financeReceipt.getByText('2 000 ₽',{exact:true}).first().waitFor();
+        await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
+        await movement.click();
+        const label=name==='Депозит'?'Наличными':viewport.width===320?'Перевод на Сбер':'Безналичный расчёт';
+        await financeReceipt.getByText(label,{exact:true}).waitFor();
+        await financeReceipt.getByText('+2 000 ₽',{exact:true}).waitFor();
+        assert.match(await financeReceipt.textContent(),/09\.12\.26/);
+        assert.doesNotMatch(await financeReceipt.textContent(),/Кошелёк|Закрытый|internal-wallet-id/);
+        assert.equal(await financeReceipt.getByRole('button').count(),0);
+        await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
       }
       await sheet.locator('[data-v2-z-dismiss]').click();
       await sheet.waitFor({state:'detached'});
