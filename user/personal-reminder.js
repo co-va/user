@@ -1,4 +1,4 @@
-import { button, compactAddControl, compactRemoveControl } from '../ui/buttons/index.js';
+import { button, compactAddControl, compactRemoveControl, notificationBellIcon } from '../ui/buttons/index.js';
 import { datePicker, initDatePickers } from '../ui/calendar/index.js';
 import { selectionCheckbox } from '../ui/selection/index.js';
 import { select } from '../ui/selectors/index.js';
@@ -209,6 +209,22 @@ export function readPersonalReminder(form, { date = '', from = '' } = {}) {
       timeZone: host.dataset.reminderZone || localTimeZone(),
     },
   };
+}
+
+export function reminderIndicatorLabel(enabled) {
+  return enabled == null ? 'Напоминание' : enabled ? 'Напоминание включено' : 'Напоминание выключено';
+}
+
+export function paintReminderIndicator(control, enabled) {
+  if (!control) return;
+  control.dataset.reminderIndicator = enabled ? 'on' : 'off';
+  control.setAttribute('aria-label', reminderIndicatorLabel(enabled));
+  control.title = reminderIndicatorLabel(enabled);
+}
+
+export function reminderMenuAction(enabled) {
+  const label = reminderIndicatorLabel(enabled);
+  return `<button type="button" class="user-h-option" data-history-action="remind" data-reminder-indicator="${enabled ? 'on' : 'off'}" aria-label="${label}" title="${label}">${notificationBellIcon()}<span>Напоминание</span></button>`;
 }
 
 /** Use the existing X editor for an entity's explicit «Напоминание» menu action. */

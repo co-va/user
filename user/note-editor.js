@@ -1,4 +1,6 @@
-import { initPersonalReminder, personalReminderMarkup, readPersonalReminder } from './personal-reminder.js';
+import { openPersonalReminderEditor, paintReminderIndicator, reminderIndicatorLabel } from './personal-reminder.js';
+import { compactControl } from '../ui/buttons/index.js';
+import { escapeHtml } from '../ui/utils/escape-html.js';
 import { initTimePickers } from '../ui/time/index.js';
 import { overviewEventScheduleFields } from './event-schedule-fields.js';
 import { initDatePickers } from '../ui/calendar/index.js';
@@ -18,8 +20,14 @@ export function userNoteEditorMarkup(note = {}, {
   includeNote = null,
   formData = 'data-user-note-editor',
 } = {}) {
+  const reminder = note.reminder || note.context?.reminder || null;
+  const enabled = reminder?.enabled === true;
+  const bell = compactControl({ icon: 'bell', className: 'user-note-reminder-bell',
+    data: `data-user-note-reminder data-reminder-indicator="${enabled ? 'on' : 'off'}" data-note-reminder-value="${escapeHtml(JSON.stringify(reminder))}" aria-haspopup="dialog"`,
+    aria: reminderIndicatorLabel(enabled),
+  });
   return `<form class="form-grid user-note-editor" ${formData}>
-    ${overviewEventScheduleFields({ ...note, color: note.color || NOTE_DEFAULT_COLOR }, { allowEmpty: true })}
+    ${overviewEventScheduleFields({ ...note, color: note.color || NOTE_DEFAULT_COLOR }, { allowEmpty: true, trailing: bell })}
     ${select({
       label: 'Прикрепить к',
       name: 'target',
@@ -29,7 +37,6 @@ export function userNoteEditorMarkup(note = {}, {
     })}
     ${field({ label: 'Наименование', name: 'title', value: note.title || '' })}
     ${textareaField({ label: 'Текст', name: 'text', value: note.text || '', rows: 8, placeholder: 'Текст заметки' })}
-    ${personalReminderMarkup(note.reminder, { kind: 'note', date: note.date, from: note.from })}
   </form>`;
 }
 
@@ -37,7 +44,35 @@ export function initUserNoteEditor(root) {
   initDatePickers(root);
   initTimePickers(root);
   initColorPickers(root);
-  initPersonalReminder(root);
+  const scope = root.matches?.('.user-note-editor') ? [root] : root.querySelectorAll('.user-note-editor');
+  scope.forEach((form) => {
+    const bell = form.querySelector('[data-user-note-reminder]');
+    if (!bell || bell.dataset.noteReminderReady) return;
+    bell.dataset.noteReminderReady = '1';
+    bell.addEventListener('click', () => {
+      const current = new FormData(form);
+      openPersonalReminderEditor({
+        kind: 'note', initial: readNoteReminder(form),
+        date: String(current.get('date') || '').slice(0, 10), from: String(current.get('from') || '').slice(0, 5),
+        // Save settings to the note draft only; creating/saving the note persists both.
+        save: (reminder) => reminder,
+        onSaved: (reminder) => {
+          if (!bell.isConnected) return;
+          bell.dataset.noteReminderValue = JSON.stringify(reminder);
+          paintReminderIndicator(bell, reminder.enabled === true);
+          bell.focus({ preventScroll: true });
+        },
+      });
+    });
+  });
+}
+
+function readNoteReminder(form) {
+  try {
+    return JSON.parse(form?.querySelector('[data-user-note-reminder]')?.dataset.noteReminderValue || 'null');
+  } catch {
+    return null;
+  }
 }
 
 export function readUserNoteEditor(form, {
@@ -48,11 +83,11 @@ export function readUserNoteEditor(form, {
   const data = form ? new FormData(form) : new FormData();
   const target = parseNoteTargetValue(data.get('target'));
   const date = String((data.has('date') ? data.get('date') : fallbackDate) || '').slice(0, 10);
-  const schedule = readPersonalReminder(form, { date });
+  const reminder = readNoteReminder(form);
   return {
-    context: noteContextWithTarget(currentContext, target.targetType, target.targetId, { source: targetSource }),
+    context: noteContextWithTarget(reminder ? { ...currentContext, reminder } : currentContext, target.targetType, target.targetId, { source: targetSource }),
     date,
-    ...schedule,
+    ...(reminder ? { reminder } : {}),
     from: String(data.get('from') || '').slice(0, 5),
     to: String(data.get('to') || '').slice(0, 5),
     targetType: target.targetType,

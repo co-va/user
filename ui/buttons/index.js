@@ -16,8 +16,11 @@ export function button(label, { className = '', data = '', type = 'button', aria
 
 // A single Compact control: one 28×28 invisible surface, icon varies by intent.
 // Compatibility helpers below never render their own markup or geometry.
+export const NOTIFICATION_BELL_PATH = '<path d="M18 8a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8Zm-8 12a2 2 0 0 0 4 0"/>';
+export const notificationBellIcon = () => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NOTIFICATION_BELL_PATH}</svg>`;
 const COMPACT_ICONS = Object.freeze({
   add: '+',
+  bell: notificationBellIcon(),
   remove: '<span class="ui-compact-control__remove" aria-hidden="true">×</span>',
   info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 10.5v6"></path><circle cx="12" cy="7.2" r=".8" fill="currentColor" stroke="none"></circle></svg>',
   copy: '<svg data-compact-copy-icon viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"></rect><path d="M16 8V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h1"></path></svg><span class="ui-compact-control__done" data-compact-copy-done aria-hidden="true">✓</span>',
@@ -31,6 +34,7 @@ const COMPACT_ICONS = Object.freeze({
 
 const COMPACT_LABELS = Object.freeze({
   add: 'Добавить',
+  bell: 'Напоминание',
   remove: 'Удалить',
   info: 'Информация',
   copy: 'Скопировать',

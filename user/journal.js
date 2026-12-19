@@ -53,7 +53,7 @@ import { selectionCheckbox } from '../ui/selection/index.js';
 import { createUserNoteFlow } from './note-create.js';
 import { openUserNoteView } from './note-view.js';
 import { noteTargetLabel } from './note-target.js';
-import { openPersonalReminderEditor } from './personal-reminder.js';
+import { openPersonalReminderEditor, paintReminderIndicator, reminderMenuAction } from './personal-reminder.js';
 
 const VIEWS = [
   { id: 'day', label: 'День' },
@@ -725,12 +725,16 @@ export function canSetUserRecordReminder(record, now = Date.now()) {
     && Number.isFinite(startsAt) && startsAt > now);
 }
 
-async function openUserRecordReminder(record) {
+function userRecordReminderPath(record) {
+  return `/account/contacts/${encodeURIComponent(String(record.tenantId))}/records/${encodeURIComponent(recordId(record))}/personal-reminder`;
+}
+
+async function openUserRecordReminder(record, pending = null) {
   const token = getAccountToken();
   if (!token || !recordId(record) || !record?.tenantId) return;
-  const path = `/account/contacts/${encodeURIComponent(String(record.tenantId))}/records/${encodeURIComponent(recordId(record))}/personal-reminder`;
+  const path = userRecordReminderPath(record);
   try {
-    const current = await accountRequest(path, { auth: true }, 'Не удалось загрузить напоминание.');
+    const current = await (pending || accountRequest(path, { auth: true }, 'Не удалось загрузить напоминание.'));
     if (getAccountToken() !== token) return;
     if (current?.canEdit !== true) return openNotice({ title: 'Напоминание', message: 'Уже поздно менять напоминание об этом визите.' });
     openPersonalReminderEditor({
@@ -757,17 +761,25 @@ export function openUserRecordActions(control, item, { canRemove = false, canRep
   if (!canRepeat && !canRemind && !canRemove) return null;
   const panel = openAnchoredPicker(control, `
     ${canRepeat ? '<button type="button" class="user-h-option" data-history-action="repeat"><span class="user-history-menu-icon" aria-hidden="true">↻</span><span>Повторить запись</span></button>' : ''}
-    ${canRemind ? '<button type="button" class="user-h-option" data-history-action="remind">Напоминание</button>' : ''}
+    ${canRemind ? reminderMenuAction(null) : ''}
     ${canRemove ? '<button type="button" class="user-h-option is-danger" data-history-action="delete">Убрать из списка</button>' : ''}
   `, { minWidth: 188, list: true, clipRoot });
   if (!panel) return;
+  const token = getAccountToken();
+  const pending = token && canRemind
+    ? accountRequest(userRecordReminderPath(item), { auth: true }, 'Не удалось загрузить напоминание.') : null;
+  pending?.then((current) => {
+    if (getAccountToken() === token && panel.isConnected) {
+      paintReminderIndicator(panel.querySelector('[data-history-action="remind"]'), current?.reminder?.enabled ?? null);
+    }
+  }, () => {});
   panel.querySelector('button')?.focus({ preventScroll: true });
   panel.addEventListener('click', (click) => {
     const action = click.target.closest('[data-history-action]')?.dataset.historyAction;
     if (!action) return;
     panel.closePicker();
     if (action === 'repeat' && canRepeat) return repeatUserRecord(item);
-    if (action === 'remind' && canRemind) return void openUserRecordReminder(item);
+    if (action === 'remind' && canRemind) return void openUserRecordReminder(item, pending);
     if (action !== 'delete' || !canRemove) return;
     const tenantId = String(item.tenantId || '');
     const id = recordId(item);

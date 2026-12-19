@@ -46,7 +46,7 @@ import {
   openSharedProfileSettingsMenu,
 } from '../ui/user-ui.js';
 import { selectPhotoFile } from '../ui/inputs/index.js';
-import { compactControl } from '../ui/buttons/index.js';
+import { compactControl, NOTIFICATION_BELL_PATH } from '../ui/buttons/index.js';
 import { selectionCheckbox } from '../ui/selection/index.js';
 import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
 import { v2BackIcon } from '../ui/v2/z-affordance.js';
@@ -99,7 +99,7 @@ const ACCOUNT_ICONS = {
   settings: '<path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z M9.5 3.1l.6 2.2a7.2 7.2 0 0 1 3.8 0l.6-2.2 2.7 1.6-.6 2.2a7 7 0 0 1 1.9 3.2h2.3v3.2h-2.3a7 7 0 0 1-1.9 3.3l.6 2.2-2.7 1.6-.6-2.2a7.2 7.2 0 0 1-3.8 0l-.6 2.2-2.7-1.6.6-2.2a7 7 0 0 1-1.9-3.3H3.2v-3.2h2.3a7 7 0 0 1 1.9-3.2l-.6-2.2 2.7-1.6Z"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/>',
-  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8Zm-8 12a2 2 0 0 0 4 0"/>',
+  bell: NOTIFICATION_BELL_PATH,
   account: '<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 10-4m1 4h7m-3-3 3 3-3 3"/>',
   key: '<circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-3-3 3-3"/>',
   exit: '<path d="M11 4H4v16h7m-1-8h11m-4-4 4 4-4 4"/>',
