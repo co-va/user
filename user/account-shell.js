@@ -1869,10 +1869,8 @@ function historyReceiptCreator(record, state, created) {
   const historicalName = String(record.historicalCreatorName || '').trim();
   return self ? '' : receiptProfessionalName(actor, state, record.tenantId)
     || receiptProfessionalName(recordedActor, state, record.tenantId)
-    || receiptProfessionalName({ displayName: historicalName, type: actorRole }, state, record.tenantId)
-    || ((['administrator', 'admin', 'professional', 'profile', 'owner', 'staff', 'employee', 'member'].includes(actorRole)
-      || (!actorRole && ['journal', 'manual'].includes(String(created?.source || record.source || '').trim().toLowerCase())))
-      ? 'Профессионал' : '');
+    || receiptProfessionalName({ displayName: historicalName, type: actorRole }, state, record.tenantId);
+
 }
 
 function historyReceiptContent(record, state, { overview = false, venue = null } = {}) {

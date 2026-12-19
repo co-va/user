@@ -296,12 +296,12 @@ const creatorEnd = accountShell.indexOf('\nfunction historyReceiptContent(', cre
 const receiptCreator = runInNewContext(accountShell.slice(nameStart, nameEnd) + '\n' +
   accountShell.slice(creatorStart, creatorEnd) + '\nhistoryReceiptCreator', {relationshipProfile: (link) => link.profile});
 const receiptState = {account:{id:'client'}, relationships:[{tenantId:'tenant',profile:{id:'scheduled',name:'Scheduled',surname:'Provider'}}]};
-assert.equal(receiptCreator({tenantId:'tenant',source:'journal',professionalName:'Scheduled Provider'}, receiptState), 'Профессионал');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',professionalName:'Scheduled Provider'}, receiptState), '');
 assert.equal(receiptCreator({tenantId:'tenant',source:'manual',createdBy:{type:'profile',displayName:'Actual Creator'}}, receiptState), 'Actual Creator');
 assert.equal(receiptCreator({tenantId:'tenant',source:'journal'}, receiptState, {source:'journal',actor:{type:'profile',displayName:'Actual Creator'}}), 'Actual Creator');
 assert.equal(receiptCreator({tenantId:'tenant',source:'journal',createdBy:{role:'account',accountId:'client'}}, receiptState), '');
 assert.equal(receiptCreator({tenantId:'tenant',source:'online-booking'}, receiptState), '');
-console.log('PASS: receipt distinguishes self-booking, a known creator and an unnamed Professional without guessing');
+console.log('PASS: receipt shows a confirmed name only, never a placeholder or the assigned provider');
 
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 
