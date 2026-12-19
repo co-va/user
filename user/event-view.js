@@ -1,7 +1,8 @@
+import { overviewEventScheduleFields } from './event-schedule-fields.js';
 import { actionBlock } from '../ui/page/page.js';
 import { button } from '../ui/buttons/index.js';
 import { field, textareaField } from '../ui/inputs/index.js';
-import { datePicker, initDatePickers } from '../ui/calendar/index.js';
+import { initDatePickers } from '../ui/calendar/index.js';
 import { timePicker, initTimePickers } from '../ui/time/index.js';
 import { colorPicker, initColorPickers } from '../ui/colors/index.js';
 import { modal, mountModal, openNotice, confirmRemoval } from '../ui/modals/index.js';
@@ -122,16 +123,16 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
     const root = host();
     if (!root || !current) return;
     root.innerHTML = `${xTitle}<form class="form-grid" id="${formId}" data-user-event-edit-form>
-      <div class="${chooseDate ? 'user-event-date-color' : 'user-event-fixed-date'}">
-        ${chooseDate ? datePicker({ label: 'Дата', name: 'date', value: current.date, required: true, allowClear: false }) : ''}
+      ${chooseDate ? overviewEventScheduleFields(current) : `<div class="user-event-fixed-date">
         <div class="user-event-color-picker">${colorPicker({ name: 'color', value: current.color || '#777A7D' })}</div>
       </div>
       <div class="time-range-fields">
         ${timePicker({ label: 'С', name: 'from', value: current.from, minuteStep: 1 })}
         ${timePicker({ label: 'До', name: 'to', value: current.to, minuteStep: 1 })}
       </div>
+`}
       ${field({ label: 'Наименование', name: 'title', value: current.title, required: true })}
-      ${textareaField({ label: 'Описание', name: 'description', value: current.description, rows: chooseDate ? 3 : 6 })}
+      ${textareaField({ label: 'Описание', name: 'description', value: current.description, rows: 6 })}
     </form>${editImmediately ? '<div data-user-event-edit-notes></div>' + removalAction() : ''}${xActions}`;
     if (editImmediately) {
       bindRemoval(root);

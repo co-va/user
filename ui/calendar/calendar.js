@@ -198,6 +198,7 @@ export function initCalendar(root, options = {}) {
 export function datePicker({
   name = '',
   label = '',
+  hideLabel = false,
   value = '',
   placeholder = 'Выберите дату',
   min = '',
@@ -229,7 +230,7 @@ export function datePicker({
     `data-date-picker-placeholder="${escapeHtml(placeholder)}"`,
     `data-date-picker-allow-clear="${allowClear ? 'true' : 'false'}"`,
   ].join(' ');
-  return `<label class="field" ${attrs}><span>${escapeHtml(label)}${required ? ' *' : ''}</span><button type="button" class="ui-select__control" data-date-picker-open aria-expanded="false" aria-haspopup="dialog"><span class="ui-select__value">${escapeHtml(text)}</span><span class="ui-select__chevron" aria-hidden="true">⌄</span></button><input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(normalized)}" data-date-picker-value${required ? ' required' : ''}></label>`;
+  return `<label class="field" ${attrs}>${hideLabel ? '' : `<span>${escapeHtml(label)}${required ? ' *' : ''}</span>`}<button type="button" class="ui-select__control" ${hideLabel ? `aria-label="${escapeHtml(label)}" ` : ''}data-date-picker-open aria-expanded="false" aria-haspopup="dialog"><span class="ui-select__value">${escapeHtml(text)}</span><span class="ui-select__chevron" aria-hidden="true">⌄</span></button><input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(normalized)}" data-date-picker-value${required ? ' required' : ''}></label>`;
 }
 
 export function initDatePickers(root) {

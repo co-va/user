@@ -1,5 +1,6 @@
+import { overviewEventScheduleFields } from './event-schedule-fields.js';
 import { field, textareaField } from '../ui/inputs/index.js';
-import { datePicker, initDatePickers } from '../ui/calendar/index.js';
+import { initDatePickers } from '../ui/calendar/index.js';
 import { timePicker, initTimePickers } from '../ui/time/index.js';
 import { colorPicker, initColorPickers } from '../ui/colors/index.js';
 import { openNotice } from '../ui/modals/index.js';
@@ -32,16 +33,16 @@ export function createUserEventFlow({ owner, date, chooseDate = false, timeHint 
       step: 'event',
       title: 'Событие',
       body: `<form class="form-grid" data-user-event-create>
-        <div class="${chooseDate ? 'user-event-date-color' : 'user-event-fixed-date'}">
-          ${chooseDate ? datePicker({ label: 'Дата', name: 'date', value: state.date, required: true, allowClear: false }) : ''}
+        ${chooseDate ? overviewEventScheduleFields(state) : `<div class="user-event-fixed-date">
           <div class="user-event-color-picker">${colorPicker({ name: 'color', value: state.color })}</div>
         </div>
         <div class="time-range-fields">
           ${timePicker({ label: 'С', name: 'from', value: state.from, minuteStep: 1 })}
           ${timePicker({ label: 'До', name: 'to', value: state.to, minuteStep: 1 })}
         </div>
+`}
         ${field({ label: 'Наименование', name: 'title', value: state.title, required: true })}
-        ${textareaField({ label: 'Описание', name: 'description', value: state.description, rows: chooseDate ? 3 : 6 })}
+        ${textareaField({ label: 'Описание', name: 'description', value: state.description, rows: 6 })}
       </form>`,
       action: { label: 'Создать', data: 'data-user-event-create-submit' },
     });

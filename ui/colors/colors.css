@@ -7,3 +7,4 @@
 .color-picker__option.is-selected{outline:2px solid var(--text);outline-offset:2px}
 
 .color-picker__swatch{height:22px}
+.color-picker__compact .color-picker__swatch{flex:1 1 auto;min-width:0;width:auto;height:calc(var(--ui-selector-control-height) / 2)}

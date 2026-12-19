@@ -21,13 +21,16 @@ function exactHex(value = '') {
   return /^#[0-9A-F]{6}$/.test(normalized) ? normalized : '';
 }
 
-export function colorPicker({ name = 'color', value = COLOR_PALETTE[0], colors = COLOR_PALETTE, required = false } = {}) {
+export function colorPicker({ name = 'color', value = COLOR_PALETTE[0], colors = COLOR_PALETTE, required = false, compact = false } = {}) {
   const palette = Array.isArray(colors) && colors.length ? colors : COLOR_PALETTE;
   const requested = exactHex(value);
   const selected = requested || (required ? '' : palette[0]);
   const swatchStyle = selected ? ` style="background:${escapeHtml(selected)}"` : '';
   const emptyClass = selected ? '' : ' is-empty';
-  return `<div class="color-picker" data-color-picker data-color-name="${escapeHtml(name)}" data-color-required="${required ? 'true' : 'false'}"><input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(selected)}" data-color-value><button type="button" class="color-picker__trigger" data-color-open aria-haspopup="dialog" aria-expanded="false"><span class="color-picker__swatch${emptyClass}" data-color-swatch${swatchStyle}></span><span>Выбор цвета</span></button></div>`;
+  const trigger = compact
+    ? `<button type="button" class="ui-select__control color-picker__compact" data-color-open data-v2-anchor-width="246" aria-label="Цвет" aria-haspopup="dialog" aria-expanded="false"><span class="color-picker__swatch${emptyClass}" data-color-swatch${swatchStyle}></span><span class="ui-select__chevron" aria-hidden="true">⌄</span></button>`
+    : `<button type="button" class="color-picker__trigger" data-color-open aria-haspopup="dialog" aria-expanded="false"><span class="color-picker__swatch${emptyClass}" data-color-swatch${swatchStyle}></span><span>Выбор цвета</span></button>`;
+  return `<div class="color-picker" data-color-picker data-color-name="${escapeHtml(name)}" data-color-required="${required ? 'true' : 'false'}"><input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(selected)}" data-color-value>${trigger}</div>`;
 }
 
 export function initColorPickers(root, colors = COLOR_PALETTE) {

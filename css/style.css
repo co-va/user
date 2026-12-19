@@ -316,14 +316,23 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   clip-path: inset(50%); white-space: nowrap;
 }
 
-/* Overview uses the shared bottom editor; these rules only group its event fields. */
-.user-overview-event-x .form-grid, .user-note-editor { gap: 10px; }
-.user-note-date-color { display: grid; align-items: end; }
-.user-overview-event-x .user-event-date-color, .user-note-date-color { grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
-.user-overview-event-x .user-event-date-color > :first-child, .user-note-date-color > :first-child { grid-column: 2; grid-row: 1; }
-.user-overview-event-x .user-event-date-color > .user-event-color-picker, .user-note-color-picker { grid-column: 1; grid-row: 1; }
+/* Overview event uses the Professional schedule geometry on the shared X. */
+.user-overview-event-x.v2-layer--bottom { max-height: min(85%, calc(100% - 24px)); }
+.user-overview-event-x .user-event-professional-schedule {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; align-items: end;
+}
+.user-event-professional-schedule > * { min-width: 0; }
+.user-overview-event-x .time-picker__button.ui-select__control {
+  text-align: center; padding-inline: clamp(3px, 4%, 13px) clamp(17px, 12%, 40px);
+}
 .user-overview-event-x .modal-title { margin-bottom: 10px; }
 .user-overview-event-x .user-event-x-actions {
   display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px;
 }
-.user-overview-event-x .user-event-x-actions .ui-button { width: auto; flex: 0 0 auto; }
+.user-overview-event-x .user-event-x-actions .ui-button {
+  width: calc((100% - 10px) / 2); min-width: 112px; max-width: 100%; margin: 0; flex: 0 0 auto; font-size: 13px;
+}
+.user-note-editor { gap: 10px; }
+.user-note-date-color { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 10px; }
+.user-note-date-color > :first-child { grid-column: 2; grid-row: 1; }
+.user-note-color-picker { grid-column: 1; grid-row: 1; }

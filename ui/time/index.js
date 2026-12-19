@@ -18,11 +18,11 @@ export function wheel({values,selected,type,formatter=(v)=>String(v).padStart(2,
   return Array.from({length:CYCLES},(_,cycle)=>base.map((value,index)=>`<button type="button" class="time-wheel__item${cycle===MIDDLE_CYCLE&&String(value)===String(selected)?' is-selected':''}" data-time-wheel-item data-time-wheel-type="${esc(type)}" data-value="${esc(value)}" data-cycle="${cycle}" data-index="${index}">${esc(formatter(value))}</button>`).join('')).join('');
 }
 
-export function timePicker({name,label,value='',minuteStep=15,min='00:00',max='23:59',allowEmpty=false,placeholder='—'}={}){
+export function timePicker({name,label,value='',minuteStep=15,min='00:00',max='23:59',allowEmpty=false,placeholder='—',selector=false}={}){
   const raw=String(value||'').trim();
   const stored=allowEmpty&&!raw?'':text(raw);
   const visible=stored||placeholder;
-  return `<div class="time-picker" data-time-picker="${esc(name)}" data-time-minute-step="${Number(minuteStep)||15}" data-time-min="${esc(min)}" data-time-max="${esc(max)}" data-time-allow-empty="${allowEmpty?'true':'false'}" data-time-placeholder="${esc(placeholder)}"><span class="time-picker__label">${esc(label)}</span><button type="button" class="time-picker__button" data-time-open aria-expanded="false" aria-haspopup="dialog" aria-label="${esc(label || 'Время')}">${esc(visible)}</button><input type="hidden" name="${esc(name)}" value="${esc(stored)}" data-time-value></div>`;
+  return `<div class="time-picker" data-time-picker="${esc(name)}" data-time-minute-step="${Number(minuteStep)||15}" data-time-min="${esc(min)}" data-time-max="${esc(max)}" data-time-allow-empty="${allowEmpty?'true':'false'}" data-time-placeholder="${esc(placeholder)}"><span class="time-picker__label">${esc(label)}</span><button type="button" class="time-picker__button${selector ? ' ui-select__control' : ''}" data-time-open aria-expanded="false" aria-haspopup="dialog" aria-label="${esc(label || 'Время')}">${selector ? `<span class="ui-select__value" data-time-visible>${esc(visible)}</span><span class="ui-select__chevron" aria-hidden="true">⌄</span>` : esc(visible)}</button><input type="hidden" name="${esc(name)}" value="${esc(stored)}" data-time-value></div>`;
 }
 
 export function initTimePickers(root){root.querySelectorAll('[data-time-picker]').forEach(host=>host.querySelector('[data-time-open]')?.addEventListener('click',()=>open(host)))}
@@ -143,13 +143,13 @@ function open(host){
     allowEmpty:host.dataset.timeAllowEmpty==='true',
     onClear:()=>{
       hidden.value='';
-      host.querySelector('[data-time-open]').textContent=host.dataset.timePlaceholder||'—';
+      (host.querySelector('[data-time-visible]') || host.querySelector('[data-time-open]')).textContent=host.dataset.timePlaceholder||'—';
       hidden.dispatchEvent(new Event('input',{bubbles:true}));
       hidden.dispatchEvent(new Event('change',{bubbles:true}));
     },
     onSave:(value)=>{
       hidden.value=value;
-      host.querySelector('[data-time-open]').textContent=value;
+      (host.querySelector('[data-time-visible]') || host.querySelector('[data-time-open]')).textContent=value;
       hidden.dispatchEvent(new Event('input',{bubbles:true}));
       hidden.dispatchEvent(new Event('change',{bubbles:true}));
     },
