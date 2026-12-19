@@ -208,6 +208,68 @@ try{
     await page.close();
   }
   console.log('User notifications: verified checked + unverified empty, both read-only, Push and documents preserved in X, no preference API, 320px shared Q title: PASS');
+  for (const viewport of [{width:360,height:640},{width:430,height:932}]) {
+    const page=await browser.newPage({viewport,serviceWorkers:'block'});
+    await page.goto(base);
+    await page.evaluate(()=>localStorage.setItem('user.account.token','test-session'));
+    const photo='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    const contact={tenantId:'fixture',professionalName:'Профессионал',workplaces:[{key:'space',name:'Пространство'}],
+      programs:[{type:'personal-account',title:'Личный счёт',card:{photo}},
+        {type:'deposit',depositId:'dep',title:'Депозит',card:{photo}}]};
+    const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
+    await page.route('**/account/contacts/fixture',route=>json(route,contact));
+    await page.route('**/account/record-targets',route=>json(route,[{tenantId:'fixture'}]));
+    await page.route('**/account/contacts/fixture/workplaces/space/history',route=>json(route,[]));
+    await page.route('**/account/contacts/fixture/personal-account',route=>json(route,{balance:0}));
+    await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{programName:'Депозит',balance:42}));
+    await page.evaluate(async contact=>{
+      const {renderGlobalAccount}=await import('/user/account-shell.js');
+      await renderGlobalAccount(document.querySelector('#app'),{
+        account:{id:'fixture',name:'Тест',profileData:{}},
+        accountTab:'contact-detail',accountSelectedContactTenantId:'fixture',
+        accountRecordsLoaded:true,accountRecords:[],relationships:[contact],
+      });
+    },contact);
+
+    const actions=page.locator('[data-v2-q-cover-row]');
+    const book=actions.getByRole('button',{name:'Записаться',exact:true});
+    const more=actions.getByRole('button',{name:'Настройки контакта',exact:true});
+    await book.waitFor({state:'visible'});
+    for (const [card, name] of [
+      ['[data-global-contact-workplace="space"]','Пространство'],
+      ['[data-global-contact-personal-account]','Личный счёт'],
+      ['[data-global-contact-deposit="dep"]','Депозит'],
+    ]) {
+      await page.locator(card).click();
+      const sheet=page.getByRole('dialog',{name,exact:true});
+      await sheet.waitFor({state:'visible'});
+      const geometry=await sheet.evaluate(q=>{
+        const header=document.querySelector('[data-v2-header]');
+        const row=header.querySelector('[data-v2-q-cover-row]');
+        const controls=[...row.querySelectorAll('button')].filter(el=>el.getClientRects().length);
+        const box=q.getBoundingClientRect();
+        return {
+          top:box.top,
+          titleBottom:Math.max(...Array.from(header.children).filter(el=>el!==row).map(el=>el.getBoundingClientRect().bottom)),
+          rowTop:row.getBoundingClientRect().top,
+          covered:controls.map(el=>{
+            const b=el.getBoundingClientRect();
+            const topmost=document.elementFromPoint((b.left+b.right)/2,(b.top+b.bottom)/2);
+            return b.top>=box.top-1 && b.bottom<=box.bottom && q.contains(topmost);
+          }),
+        };
+      });
+      const trace=name+' @ '+viewport.width+': '+JSON.stringify(geometry);
+      assert.ok(geometry.top>=geometry.titleBottom-1,'Q must leave the H title visible: '+trace);
+      assert.ok(geometry.top<=geometry.rowTop+1,'Q must start before the H actions: '+trace);
+      assert.deepEqual(geometry.covered,[true,true],'Q must physically cover both H actions: '+trace);
+      await sheet.locator('[data-v2-z-dismiss]').click();
+      await sheet.waitFor({state:'detached'});
+      await more.waitFor({state:'visible'});
+      assert.equal(await more.evaluate(el=>!el.closest('[inert]')),true,'Closing Q restores the H controls');
+    }
+    await page.close();
+  }
 }finally{
   await browser.close();
   await new Promise(done=>server.close(done));

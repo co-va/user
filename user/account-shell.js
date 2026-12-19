@@ -392,7 +392,7 @@ function renderAccountMenu(root, state, handlers) {
   renderHShell(root, state, handlers, {
     home: true,
     tools: accountProfileControl(),
-    headerActions: `<div class="user-overview-actions">${accountMenu('more', 'Действия обзора', [
+    headerActions: `<div class="user-overview-actions" data-v2-q-cover-row>${accountMenu('more', 'Действия обзора', [
       accountOption('overview-book', 'Записаться'),
       accountOption('overview-event', 'Создать событие'),
       accountOption('overview-note', 'Создать заметку'),
@@ -2272,7 +2272,7 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
     title: relationshipTitle(relationship),
     backTab: 'contacts',
     tools: accountControl('bell', 'Уведомления и документы', 'data-contact-controls'),
-    headerActions: `<div class="user-overview-actions user-contact-profile-actions">
+    headerActions: `<div class="user-overview-actions user-contact-profile-actions" data-v2-q-cover-row>
       <span data-global-contact-record-slot hidden>${button('Записаться', {
         className: 'ui-button--header-action', data: 'data-global-contact-record',
       })}</span>
