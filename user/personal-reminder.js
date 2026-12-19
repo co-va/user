@@ -5,6 +5,7 @@ import { select } from '../ui/selectors/index.js';
 import { initTimePickers, timePicker } from '../ui/time/index.js';
 import { modal, mountModal, openNotice } from '../ui/modals/index.js';
 import { escapeHtml } from '../ui/utils/escape-html.js';
+import { actionBlock } from '../ui/page/page.js';
 
 const EVENT_OFFSETS = [1440, 180, 60];
 const MAX_OFFSETS = 10;
@@ -217,10 +218,10 @@ export function openPersonalReminderEditor({ kind, initial, date, from, save, on
     <div class="modal-title"><h2>Напоминание</h2></div>
     <form class="form-grid" data-user-reminder-edit>
       ${personalReminderMarkup(initial, { kind, date, from, heading: false })}
-      <div class="user-event-x-actions">
-        ${button('Отмена', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-reminder-cancel' })}
-        ${button('Сохранить', { type: 'submit', className: 'ui-button--header-action' })}
-      </div>
+      ${actionBlock([
+        button('Отменить', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-reminder-cancel' }),
+        button('Сохранить', { type: 'submit', className: 'ui-button--header-action' }),
+      ].join(''))}
     </form>
   `, { variant: 'x', surface: 'app', title: 'Напоминание' }));
   if (!layer) return null;
