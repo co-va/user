@@ -8,3 +8,9 @@
 
 .color-picker__swatch{height:22px}
 .color-picker__compact .color-picker__swatch{flex:1 1 auto;min-width:0;width:auto;height:calc(var(--ui-selector-control-height) / 2)}
+
+.color-picker__palette--compact .color-picker__option {
+  box-sizing: border-box; display: block; min-width: 0; min-height: 0;
+  margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; box-shadow: none;
+}
+.color-picker__palette--compact .color-picker__option span { box-sizing: border-box; }

@@ -16,6 +16,8 @@ export const COLOR_PALETTE = Object.freeze([
   '#FFFFFF', '#E9ECEF', '#ADB5BD', '#6C757D', '#212529'
 ]);
 
+const COMPACT_COLOR_PALETTE = Object.freeze([...COLOR_PALETTE, "#927D7D", "#CDBABA", "#EFE5E5", "#DCE5EC", "#E0D6D6", "#F5F5F3", "#F2F2F2", "#D7D7D7", "#E7E1D8", "#D8D3CF", "#FFF3D1", "#F5E7BA", "#F8D8B9", "#F2C2B3", "#F4D6D6", "#F4DFE9", "#E7C3D7", "#E7DFF2", "#D5C9E8", "#C5D3EC", "#E5F0FA", "#D0E6F3", "#C3DBE7", "#D9EFEC", "#BFDCD6", "#E6F0DB", "#CFE1BE", "#D9DEB9", "#E9E8CE", "#EDE4D2", "#B9C9D8", "#B9D2CB", "#C8D1E6", "#DDC9E0", "#D9C2B8"]);
+
 function exactHex(value = '') {
   const normalized = String(value || '').trim().toUpperCase();
   return /^#[0-9A-F]{6}$/.test(normalized) ? normalized : '';
@@ -41,10 +43,12 @@ export function initColorPickers(root, colors = COLOR_PALETTE) {
     const open = picker.querySelector('[data-color-open]');
     if (!value || !swatch || !open) return;
     open.onclick = () => {
-      const palette = paletteColors.map((color) => `<button type="button" class="color-picker__option ${color === value.value ? 'is-selected' : ''}" data-color-option="${escapeHtml(color)}" aria-label="Цвет ${escapeHtml(color)}"><span style="background:${escapeHtml(color)}"></span></button>`).join('');
-      const m = openAnchoredPicker(open, `<div class="color-picker__palette" data-color-palette>${palette}</div>`, { kind: 'color', label: 'Выбор цвета', minWidth: 185, maxWidth: 300 });
+      const compact = open.classList.contains('color-picker__compact');
+      const choices = compact && colors === COLOR_PALETTE ? COMPACT_COLOR_PALETTE : paletteColors;
+      const palette = choices.map((color) => `<button type="button" class="color-picker__option ${color === value.value ? 'is-selected' : ''}" data-color-option="${escapeHtml(color)}" aria-label="Цвет ${escapeHtml(color)}"><span style="background:${escapeHtml(color)}"></span></button>`).join('');
+      const m = openAnchoredPicker(open, `<div class="color-picker__palette${compact ? ' color-picker__palette--compact' : ''}" data-color-palette>${palette}</div>`, { kind: 'color', label: 'Выбор цвета', minWidth: compact ? 246 : 185, maxWidth: compact ? 246 : 300 });
       m?.querySelectorAll('[data-color-option]').forEach((option) => option.addEventListener('click', () => {
-        value.value = option.dataset.colorOption || paletteColors[0];
+        value.value = option.dataset.colorOption || choices[0];
         swatch.style.background = value.value;
         swatch.classList.remove('is-empty');
         value.dispatchEvent(new Event('change', { bubbles: true }));
