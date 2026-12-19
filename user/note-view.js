@@ -73,21 +73,21 @@ export function openUserNoteView(noteOrId, {
     current = noteActions.read(noteId);
     const root = host();
     if (!root || !current) return;
+    const cancel = button('Отменить', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-note-cancel' });
+    const save = button('Сохранить', { className: 'ui-button--header-action', data: 'data-user-note-save' });
     root.innerHTML = `${userNoteEditorMarkup(current, {
       targetSource,
       includeNote: current,
       formData: 'data-user-note-edit-form',
       embeddedHeading: fromOverview,
-    })}${actionBlock([
-      button('Отменить', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-note-cancel' }),
-      button('Сохранить', { className: 'ui-button--header-action', data: 'data-user-note-save' }),
-    ].join(''), { className: 'user-note-edit-actions' })}`;
+    })}${actionBlock(cancel + (fromOverview ? save : ''), { className: 'user-note-edit-actions' })}`;
     showEditorTitle(true);
-    const headerActions = fromOverview ? null : setSurfaceHeaderActions(layer, noteEditorReminderBell(current));
+    const headerActions = fromOverview ? null : setSurfaceHeaderActions(layer, noteEditorReminderBell(current) + save);
     initUserNoteEditor(root, { reminderControl: headerActions?.querySelector('[data-user-note-reminder]') });
-    const actions = root.querySelector('.user-note-edit-actions');
-    actions?.querySelector('[data-user-note-cancel]')?.addEventListener('click', renderRead);
-    actions?.querySelector('[data-user-note-save]')?.addEventListener('click', async (event) => {
+    const footerActions = root.querySelector('.user-note-edit-actions');
+    const saveActions = fromOverview ? footerActions : headerActions;
+    footerActions?.querySelector('[data-user-note-cancel]')?.addEventListener('click', renderRead);
+    saveActions?.querySelector('[data-user-note-save]')?.addEventListener('click', async (event) => {
       const form = root.querySelector('[data-user-note-edit-form]');
       const patch = readUserNoteEditor(form, {
         currentContext: current.context || { scope: 'account' },
