@@ -273,7 +273,7 @@ function overviewProgramId(program = {}) {
 }
 
 function projectOverviewProgramSnapshot(programs, previous, now = Date.now()) {
-  const rows = programs.filter((program) => program?.type === 'deposit' && String(program.status || '').toLowerCase() === 'active' && overviewProgramId(program) && hasClientDepositCardContent(program));
+  const rows = programs.filter((program) => program?.type === 'deposit' && String(program.status || '').toLowerCase() === 'active' && overviewProgramId(program));
   const known = new Set((previous?.rows || []).map(overviewProgramId));
   const firstSeen = new Map(previous?.firstSeen || []);
   if (previous?.rows) rows.forEach((program) => {
@@ -1675,30 +1675,17 @@ function programWorkplaceKeys(program = {}) {
   return [...new Set([...direct, ...grouped].map((value) => String(value || '').trim()).filter(Boolean))];
 }
 
-// A deposit can exist without a renderable published card. Its financial
-// record and details stay intact, but a client never sees a placeholder card.
-function hasClientDepositCardContent(program = {}) {
-  if (program?.type !== 'deposit') return true;
-  const card = program.card;
-  if (String(card?.photo ?? '').trim()) return true;
-  if (!Array.isArray(card?.fields) || !Array.isArray(card?.appearance?.lines)) return false;
-  const values = new Set(card.fields.filter((item) => String(item?.text ?? '').trim()).map((item) => item.value));
-  return normalizeEntityCardAppearance(card.appearance).lines.some((row) =>
-    Object.values(row.cells).some((cell) => values.has(cell.field)),
-  );
-}
-
 function programBelongsToWorkplace(program, workplaceKey) {
   const key = String(workplaceKey || '').trim();
   return Boolean(key && programWorkplaceKeys(program).includes(key));
 }
 
 function contactProfessionalPrograms(programs = []) {
-  return (Array.isArray(programs) ? programs : []).filter((program) => programWorkplaceKeys(program).length === 0 && hasClientDepositCardContent(program));
+  return (Array.isArray(programs) ? programs : []).filter((program) => programWorkplaceKeys(program).length === 0);
 }
 
 function contactWorkplacePrograms(programs = [], workplaceKey = '') {
-  return (Array.isArray(programs) ? programs : []).filter((program) => programBelongsToWorkplace(program, workplaceKey) && hasClientDepositCardContent(program));
+  return (Array.isArray(programs) ? programs : []).filter((program) => programBelongsToWorkplace(program, workplaceKey));
 }
 
 function requestTimestamp(request = {}) {
