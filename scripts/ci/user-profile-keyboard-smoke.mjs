@@ -74,6 +74,16 @@ assert.equal(activeDetails['Состояние'], 'Активен');
 assert.equal(activeDetails['Задолженность'], '25000 ₽');
 assert.equal(labelled({...demoDeposit, fundedAmount:75000})['Задолженность'], undefined);
 assert.equal(labelled({...demoDeposit, terms:{...demoDeposit.terms,amountMode:'custom'}})['Задолженность'], undefined);
+const spending = [
+  {kind:'payment',direction:'OUT',amount:5000},
+  {kind:'payment',direction:'OUT',amount:5600},
+  {kind:'deposit-import-spend',direction:'OUT',amount:5600},
+  {kind:'deposit-benefit-reversal',direction:'OUT',amount:300},
+  {kind:'deposit-funding',direction:'IN',amount:35000},
+];
+assert.equal(labelled({...demoDeposit, history:spending})['Потрачено по депозиту'], '16200 ₽');
+assert.equal(labelled({...demoDeposit, history:[...spending,{kind:'payment',direction:'IN',amount:200}]})['Потрачено по депозиту'], '16000 ₽');
+assert.equal(labelled({...demoDeposit, history:[]})['Потрачено по депозиту'], '0 ₽');
 assert.equal(activeDetails['Условие выгоды'], 'На обслуживание 20%', 'Program benefit retained');
 assert.equal(activeDetails['Условия программы'], 'Все услуги по программе', 'Program description retained');
 assert.equal(activeDetails['Срок'], '01.12.25 — 30.11.26', 'Program dates use DD.MM.YY');

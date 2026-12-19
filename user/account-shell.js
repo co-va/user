@@ -2218,6 +2218,15 @@ function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
       : benefitMode === 'accrual' && benefitValue > 0 ? `Начисление ${benefitValue}%`
         : 'Без дополнительной выгоды'
   );
+  // Use the same spending entries as the published deposit card: service spending
+  // and imported spending, net of any incoming corrections of those entries.
+  const spent = Array.isArray(deposit.history) ? Math.max(0, deposit.history.reduce((total, entry) => {
+    const amount = Number(entry?.amount);
+    if (!['payment', 'deposit-import-spend'].includes(entry?.kind) || !Number.isFinite(amount) || amount <= 0) return total;
+    const direction = String(entry?.direction || '').trim().toUpperCase();
+    const cents = Math.round(amount * 100);
+    return direction === 'OUT' ? total + cents : direction === 'IN' ? total - cents : total;
+  }, 0)) / 100 : null;
   const termText = String(terms.termRule || 'Бессрочно')
     .replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (_, year, month, day) => `${day}.${month}.${year.slice(-2)}`);
   const description = String(terms.description || '').trim();
@@ -2227,6 +2236,7 @@ function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
     ...(hasNominal ? [{ label: 'Номинал', value: money(nominal) }] : []),
     { label: 'Внесено', value: money(deposit?.fundedAmount), tone: 'finance-amount--credit' },
     ...(due > 0 ? [{ label: 'Задолженность', value: money(due), tone: 'finance-amount--debit' }] : []),
+    ...(spent == null ? [] : [{ label: 'Потрачено по депозиту', value: money(spent), tone: 'finance-amount--debit' }]),
     { label: 'Остаток', value: money(deposit?.balance), tone: 'finance-amount--benefit' },
     ...(deposit?.status === 'pending' ? [{ label: 'Статус оплаты', value: 'Не оплачено' }] : []),
     { label: 'Срок', value: termText },

@@ -246,7 +246,7 @@ try{
       status:viewport.width===320?'expired':'active',benefitMode:'discount',discountPercent:viewport.width===320?0:20,
       terms:{amount:75000,amountMode:'fixed',benefit:'На обслуживание 20%'},
       history:[{...payment,kind:'deposit-funding',status:'completed',dueToFund:73000},
-        {...payment,kind:'payment',amount:500,direction:'OUT',status:'completed',occurredAt:'2026-12-08T15:40:00Z'},
+        {...payment,kind:'payment',amount:5600,direction:'OUT',status:'completed',occurredAt:'2026-12-08T15:40:00Z'},
         {...payment,kind:'deposit-benefit',amount:100,status:'completed',occurredAt:'2026-12-07T15:40:00Z'}],
     }));
     await page.evaluate(async contact=>{
@@ -353,6 +353,8 @@ try{
           assert.equal(await color(financeReceipt.getByText('35 000 ₽',{exact:true})),'rgb(24, 113, 61)');
           assert.equal(await color(financeReceipt.getByText('40 000 ₽',{exact:true})),'rgb(179, 36, 43)');
           assert.equal(await color(financeReceipt.getByText('29 400 ₽',{exact:true})),'rgb(23, 105, 174)');
+          await financeReceipt.getByText('Потрачено по депозиту',{exact:true}).waitFor();
+          assert.equal(await color(financeReceipt.getByText('5 600 ₽',{exact:true})),'rgb(179, 36, 43)');
           assert.equal(await financeReceipt.getByText('+35 000 ₽',{exact:true}).count(),0);
           assert.equal(await financeReceipt.getByText('73 000 ₽',{exact:true}).count(),0);
           await financeReceipt.getByText(viewport.width===320?'Неактивен':'Активен',{exact:true}).waitFor();
@@ -383,8 +385,9 @@ try{
         assert.equal(await financeReceipt.getByRole('button').count(),0);
         await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
         await sheet.locator('[data-contact-finance-movement="1"]').click();
-        await financeReceipt.getByText('−500 ₽',{exact:true}).waitFor();
-        assert.equal(await color(financeReceipt.getByText('−500 ₽',{exact:true})),'rgb(179, 36, 43)');
+        const debitAmount = name==='Депозит' ? '−5 600 ₽' : '−500 ₽';
+        await financeReceipt.getByText(debitAmount,{exact:true}).waitFor();
+        assert.equal(await color(financeReceipt.getByText(debitAmount,{exact:true})),'rgb(179, 36, 43)');
         if (name==='Депозит') {
           await financeReceipt.getByRole('heading',{name:'Списание',exact:true}).waitFor();
           await financeReceipt.getByText('Оплачено',{exact:true}).waitFor();
