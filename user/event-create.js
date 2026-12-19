@@ -1,4 +1,5 @@
 import { field, textareaField } from '../ui/inputs/index.js';
+import { datePicker, initDatePickers } from '../ui/calendar/index.js';
 import { timePicker, initTimePickers } from '../ui/time/index.js';
 import { colorPicker, initColorPickers } from '../ui/colors/index.js';
 import { openNotice } from '../ui/modals/index.js';
@@ -27,12 +28,14 @@ export function createUserEventFlow({ owner, date, timeHint = '', eventActions, 
   };
 
   const render = () => {
-    owner.setShellHeader?.('<div class="record-creation-step-title user-event-shell-title" style="position:absolute;top:0;left:52px;height:24px;display:flex;align-items:center;margin:0;font-size:20px;line-height:24px;font-weight:500">Событие</div>');
     const view = owner.render({
       step: 'event',
-      title: false,
+      title: 'Событие',
       body: `<form class="form-grid" data-user-event-create>
-        <div class="user-event-color-picker">${colorPicker({ name: 'color', value: state.color })}</div>
+        <div class="user-event-date-color">
+          ${datePicker({ label: 'Дата', name: 'date', value: state.date, required: true, allowClear: false })}
+          <div class="user-event-color-picker">${colorPicker({ name: 'color', value: state.color })}</div>
+        </div>
         <div class="time-range-fields">
           ${timePicker({ label: 'С', name: 'from', value: state.from, minuteStep: 1 })}
           ${timePicker({ label: 'До', name: 'to', value: state.to, minuteStep: 1 })}
@@ -43,19 +46,21 @@ export function createUserEventFlow({ owner, date, timeHint = '', eventActions, 
       action: { label: 'Создать', data: 'data-user-event-create-submit' },
     });
     if (!view) return;
+    initDatePickers(view.body);
     initTimePickers(view.body);
     initColorPickers(view.body);
     view.action?.addEventListener('click', async (event) => {
       const form = view.body.querySelector('[data-user-event-create]');
       const data = form ? new FormData(form) : new FormData();
       const input = {
-        date: state.date,
+        date: String(data.get('date') || '').slice(0, 10),
         from: String(data.get('from') || state.from).slice(0, 5),
         to: String(data.get('to') || state.to).slice(0, 5),
         title: String(data.get('title') || '').trim(),
         description: String(data.get('description') || '').trim(),
         color: String(data.get('color') || state.color),
       };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return openNotice({ title: 'Событие', message: 'Укажите дату события.' });
       if (!input.title) return openNotice({ title: 'Событие', message: 'Укажите наименование события.' });
       if (minutes(input.from) == null || minutes(input.to) == null || minutes(input.to) <= minutes(input.from)) {
         return openNotice({ title: 'Событие', message: 'Время окончания должно быть позже времени начала.' });

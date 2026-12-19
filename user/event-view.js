@@ -1,6 +1,7 @@
 import { actionBlock } from '../ui/page/page.js';
 import { button } from '../ui/buttons/index.js';
 import { field, textareaField } from '../ui/inputs/index.js';
+import { datePicker, initDatePickers } from '../ui/calendar/index.js';
 import { timePicker, initTimePickers } from '../ui/time/index.js';
 import { colorPicker, initColorPickers } from '../ui/colors/index.js';
 import { modal, mountModal, openNotice, confirmRemoval } from '../ui/modals/index.js';
@@ -113,7 +114,10 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
     const root = host();
     if (!root || !current) return;
     root.innerHTML = `<form class="form-grid" id="${formId}" data-user-event-edit-form>
-      <div class="user-event-color-picker">${colorPicker({ name: 'color', value: current.color || '#777A7D' })}</div>
+      <div class="user-event-date-color">
+        ${datePicker({ label: 'Дата', name: 'date', value: current.date, required: true, allowClear: false })}
+        <div class="user-event-color-picker">${colorPicker({ name: 'color', value: current.color || '#777A7D' })}</div>
+      </div>
       <div class="time-range-fields">
         ${timePicker({ label: 'С', name: 'from', value: current.from, minuteStep: 1 })}
         ${timePicker({ label: 'До', name: 'to', value: current.to, minuteStep: 1 })}
@@ -132,6 +136,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
       };
       syncNotes();
     }
+    initDatePickers(root);
     initTimePickers(root);
     initColorPickers(root);
     const actions = setSurfaceHeaderActions(layer, [
@@ -146,9 +151,11 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
       event.preventDefault();
       const form = event.currentTarget;
       const data = new FormData(form);
+      const date = String(data.get('date') || '').slice(0, 10);
       const title = String(data.get('title') || '').trim();
       const from = String(data.get('from') || '').slice(0, 5);
       const to = String(data.get('to') || '').slice(0, 5);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return openNotice({ title: 'Событие', message: 'Укажите дату события.' });
       if (!title) return openNotice({ title: 'Событие', message: 'Укажите наименование события.' });
       const start = minutes(from), end = minutes(to);
       if (start == null || end == null || end <= start) return openNotice({ title: 'Событие', message: 'Проверьте время события.' });
@@ -157,6 +164,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
       if (submit) submit.disabled = true;
       try {
         await eventActions.update(eventId, {
+          date,
           title,
           description: String(data.get('description') || '').trim(),
           from,
