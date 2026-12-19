@@ -92,7 +92,7 @@ const server = createServer(async (req, res) => {
     return send(res, { enabled });
   }
   if (path === '/account/contacts/own-pro/consents') return send(res, { pdnActive: true, consents: [
-    { documentId: 'messages-consent', title: 'Согласие на уведомления', documentVersion: 1, accepted: true },
+    { documentId: 'messages-consent', title: 'Согласие на уведомления', documentVersion: 1, accepted: true, documentText:'Текст согласия на уведомления от специалиста.' },
     { documentId: 'pdn-consent', title: 'Согласие на обработку данных', documentVersion: 1, accepted: true },
   ] });
   if (path === '/account/contacts/search') {
@@ -373,10 +373,20 @@ try {
   await contactControls.getByRole('heading', {name:'Уведомления', exact:true}).waitFor();
   assert.ok(await contactControls.evaluate((node) => node.closest('[data-v2-x-role]')), 'The bell uses the existing X modal');
   await contactControls.locator('h2.v2-section__title').filter({hasText:/^Документы$/}).waitFor();
+  assert.equal(await contactControls.locator('.app-notification-list').getByRole('checkbox').count(),2,'Only Push and Email in Notifications');
+  const contactSheet = page.locator('.modal--bottom.modal--consent-sheet');
+  assert.equal(await contactSheet.evaluate(node => getComputedStyle(node).overflowY),'auto','The X sheet can scroll vertically when documents exceed the viewport');
   await contactControls.getByRole('button', {name:'Открыть документ Согласие на уведомления', exact:true}).click();
   const scopedDocument = page.locator('.document-viewer__content').last();
   await scopedDocument.getByRole('heading', {name:'Согласие на уведомления',exact:true}).waitFor();
+  await scopedDocument.getByText('Текст согласия на уведомления от специалиста.').waitFor();
   await scopedDocument.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  const messageConsent = contactControls.getByRole('button', { name:'Отозвать согласие: Согласие на уведомления', exact:true });
+  assert.equal(await messageConsent.getAttribute('aria-pressed'),'true');
+  await messageConsent.click();
+  await page.locator('[data-confirm-consent-revoke]').waitFor();
+  await page.locator('[data-cancel-consent-revoke]').click();
+  assert.equal(await messageConsent.getAttribute('aria-pressed'),'true','Cancel preserves the signed consent');
   const push = contactControls.locator('[data-contact-notification-channel="PUSH"]');
   const email = contactControls.locator('[data-contact-notification-channel="EMAIL"]');
   await contactControls.locator('[data-contact-notification-channel="PUSH"]:checked:not(:disabled)').waitFor();
@@ -391,8 +401,7 @@ try {
   await contactControls.locator('[data-contact-notification-channel="PUSH"]:checked:not(:disabled)').waitFor();
   assert.equal(await email.isChecked(),false);
   assert.deepEqual(channelWrites,[{channel:'PUSH',enabled:false},{channel:'EMAIL',enabled:false},{channel:'PUSH',enabled:true}]);
-  assert.equal(await contactControls.getByRole('checkbox', {name:'Согласие на уведомления',exact:true}).isChecked(),true);
-  assert.equal(await contactControls.locator('[data-account-consent-toggle="0"]').count(),0,'Message consent has only one toggle');
+  assert.equal(await messageConsent.getAttribute('aria-pressed'),'true','Changing delivery channels does not change document consent');
   await contactControls.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
   await contactHeader.getByRole('button', {name:'Уведомления и документы', exact:true}).click();
   await contactControls.locator('[data-contact-notification-channel="PUSH"]:checked').waitFor();

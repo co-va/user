@@ -37,7 +37,7 @@ function consentCards(consents = [], { contactControls = false } = {}) {
     version: item?.displayVersion || item?.documentVersion || 1,
     data: `data-account-consent-document="${index}"`,
     openData: `data-account-consent-document="${index}"`,
-    toggleData: contactControls && item?.documentId === 'messages-consent' ? '' : `data-account-consent-toggle="${index}"`,
+    toggleData: `data-account-consent-toggle="${index}"`,
     toggleChecked: Boolean(item?.accepted),
     aria: `Открыть документ ${item?.title || item?.documentId || ''}`,
     toggleAria: `${item?.accepted ? 'Отозвать' : 'Дать'} согласие: ${item?.title || item?.documentId || ''}`,
@@ -190,13 +190,6 @@ export async function openAccountConsentSettings(state, {
         }
       });
     });
-    host.querySelector('[data-contact-message-consent]')?.addEventListener('change', (event) => {
-      const node = event.currentTarget;
-      const consent = consents.find((item) => item?.documentId === 'messages-consent');
-      node.checked = Boolean(consent?.accepted);
-      void updateConsent(node, consent);
-    });
-
     layer.querySelector('[data-account-consent-record]')?.addEventListener('click', () => {
       layer.v2Close?.();
       onRecord?.();
@@ -204,7 +197,6 @@ export async function openAccountConsentSettings(state, {
   };
 
   function render() {
-    const messages = consents.find((item) => item?.documentId === 'messages-consent');
     const documents = consentCards(consents, { contactControls });
     const deliveryAvailable = typeof delivery?.push === 'boolean' && typeof delivery?.email === 'boolean';
     const rows = deliveryAvailable ? [
@@ -217,15 +209,11 @@ export async function openAccountConsentSettings(state, {
       },
       { label: 'Email', description: 'Письма от этого профессионала. Не влияет на письма платформы.', checked: delivery.email, disabled: pendingChannels.has('EMAIL'), data: 'data-contact-notification-channel="EMAIL"' },
     ] : [];
-    if (messages) rows.push({
-      label: deliveryAvailable ? 'Согласие на уведомления' : 'Уведомления от профессионала',
-      checked: Boolean(messages.accepted),
-      data: 'data-contact-message-consent',
-    });
-    const notifications = (deliveryError ? '<p class="muted">Не удалось загрузить настройки Push и Email.</p>' : '')
-      + notificationSettings(rows);
+    const notifications = deliveryAvailable
+      ? v2Section('Уведомления', notificationSettings(rows))
+      : deliveryError ? '<p class="muted">Не удалось загрузить настройки Push и Email.</p>' : '';
     host.innerHTML = contactControls
-      ? v2Section('Уведомления', notifications) + v2Section('Документы', documents)
+      ? notifications + v2Section('Документы', documents)
       : documents;
     if (!contactControls) setSurfaceHeaderActions(layer, recordAllowed ? button('Записаться', {
       className: 'ui-button--header-action',
