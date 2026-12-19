@@ -345,7 +345,8 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; align-items: end;
 }
 .user-event-professional-schedule > * { min-width: 0; }
-.user-note-editor .user-event-professional-schedule--action { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 36px; }
+.user-note-editor__heading { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center; gap: 8px; }
+.user-note-editor__heading h2 { margin: 0; }
 .user-note-editor .user-note-reminder-bell { width: 36px; height: 36px; align-self: center; justify-self: center; }
 :is(.user-note-reminder-bell, .user-h-option[data-reminder-indicator]) { --reminder-bell-ink: #6b7076; }
 :is(.user-note-reminder-bell, .user-h-option[data-reminder-indicator])[data-reminder-indicator="on"] { --reminder-bell-ink: #267343; }
@@ -363,6 +364,9 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-note-editor { gap: 10px; }
 .user-note-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .user-note-edit-actions > .ui-button { width: auto; flex: 0 0 auto; }
+.modal-sheet.user-overview-note-x .user-note-edit-actions { justify-content: space-between; }
+.modal-sheet .user-note-editor + .user-note-edit-actions { margin-block-start: 18px; justify-content: space-between; }
+.record-creation-flow__body:has(.user-note-editor) + .record-creation-flow__action { padding-block-start: 10px; }
 
 .user-overview-event-card > .user-h-control {
   grid-area: card; position: relative; justify-self: end; align-self: start;

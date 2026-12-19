@@ -18,10 +18,9 @@ export function createUserNoteFlow({ owner, date, noteActions, bottom = false, t
   };
 
   const render = () => {
-    if (!bottom) owner.setShellHeader?.('<div class="record-creation-step-title user-note-shell-title" style="position:absolute;top:0;left:52px;height:24px;display:flex;align-items:center;margin:0;font-size:20px;line-height:24px;font-weight:500">Заметка</div>');
     const view = owner.render({
       step: 'note',
-      title: bottom ? 'Заметка' : false,
+      title: false,
       body: userNoteEditorMarkup(state, {
         targetSource,
         formData: 'data-user-note-create',

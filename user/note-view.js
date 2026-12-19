@@ -32,15 +32,6 @@ export function openUserNoteView(noteOrId, {
   const close = layer.v2Close?.bind(layer);
   if (close) layer.v2Close = () => { if (layer.isConnected) { close(); onClose(); } };
   const host = () => layer.querySelector('[data-user-note-view]');
-  const headerHost = layer.querySelector('[data-v2-q-header-content]');
-
-  const setEditorHeader = (visible) => {
-    if (!headerHost) return;
-    headerHost.innerHTML = visible
-      ? '<h2 class="v2-q-title">Заметка</h2>'
-      : '';
-  };
-
   const removeNote = () => {
     const snapshot = noteActions.read(noteId);
     return confirmRemoval({
@@ -59,7 +50,6 @@ export function openUserNoteView(noteOrId, {
     current = noteActions.read(noteId);
     const root = host();
     if (!root || !current) return;
-    setEditorHeader(false);
     const edit = button('Изменить', { className: 'ui-button--header-action', data: 'data-user-note-edit' });
     const remove = button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-user-note-delete' });
     root.innerHTML = `${noteDetail(current)}${actionBlock(fromOverview ? remove + edit : remove, {
@@ -74,14 +64,13 @@ export function openUserNoteView(noteOrId, {
     current = noteActions.read(noteId);
     const root = host();
     if (!root || !current) return;
-    setEditorHeader(true);
-    root.innerHTML = `${fromOverview ? '<div class="modal-title"><h2>Заметка</h2></div>' : ''}${userNoteEditorMarkup(current, {
+    root.innerHTML = `${userNoteEditorMarkup(current, {
       targetSource,
       includeNote: current,
       formData: 'data-user-note-edit-form',
     })}${actionBlock([
+      button('Отменить', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-note-cancel' }),
       button('Сохранить', { className: 'ui-button--header-action', data: 'data-user-note-save' }),
-      button('Отмена', { variant: 'secondary', className: 'ui-button--header-action', data: 'data-user-note-cancel' }),
     ].join(''), { className: 'user-note-edit-actions' })}`;
     initUserNoteEditor(root);
     setSurfaceHeaderActions(layer, '');

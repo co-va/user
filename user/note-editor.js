@@ -27,7 +27,8 @@ export function userNoteEditorMarkup(note = {}, {
     aria: reminderIndicatorLabel(enabled),
   });
   return `<form class="form-grid user-note-editor" ${formData}>
-    ${overviewEventScheduleFields({ ...note, color: note.color || NOTE_DEFAULT_COLOR }, { allowEmpty: true, trailing: bell })}
+    <div class="modal-title user-note-editor__heading"><h2>Заметка</h2>${bell}</div>
+    ${overviewEventScheduleFields({ ...note, color: note.color || NOTE_DEFAULT_COLOR }, { allowEmpty: true })}
     ${select({
       label: 'Прикрепить к',
       name: 'target',
