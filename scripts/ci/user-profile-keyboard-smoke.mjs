@@ -94,7 +94,7 @@ console.log('PASS: User deposit details show program terms and only Core-authori
 const profileCardStart = accountShell.indexOf('function relationshipProfile(');
 const profileCardEnd = accountShell.indexOf('\nconst ACCOUNT_PROFILE_CARD_APPEARANCE =', profileCardStart);
 const workplaceCardStart = accountShell.indexOf('function contactWorkplaceCard(');
-const programStart = accountShell.indexOf('const CONTACT_PROGRAM_CARD_APPEARANCE =', workplaceCardStart);
+const programStart = accountShell.indexOf('function contactProgramCard(', workplaceCardStart);
 const programEnd = accountShell.indexOf('\nfunction programWorkplaceKeys(', programStart);
 assert.ok(profileCardStart > -1 && profileCardEnd > profileCardStart &&
   workplaceCardStart > -1 && programStart > workplaceCardStart &&
@@ -106,22 +106,7 @@ const contactCards = runInNewContext(
     '({ relationshipCard, contactWorkplaceCard, contactProgramCard })',
   ].join('\n'),
   {
-    normalizeEntityCardAppearance: (config) => config,
-    hasConfiguredEntityCardAppearance: (appearance) => Array.isArray(appearance?.lines) &&
-      appearance.lines.some(row => Boolean(row?.field) || ['left', 'center', 'right']
-        .some(column => Boolean(row?.cells?.[column]?.field))),
     entityVisualCard: (config) => config,
-    profileCardAppearance: () => ({ lines: [] }),
-    profileCardFields: (profile) => [
-      { value:'name', text:[profile.name,profile.surname].filter(Boolean).join(' ') },
-      { value:'profession', text:profile.profession||'' },
-    ],
-    workplaceCardAppearance: () => ({ lines: [] }),
-    workplaceCardFields: (workplace) => [
-      { value:'workplaceName', text:workplace.name||'' },
-      { value:'address', text:workplace.address||'' },
-    ],
-    money: (amount) => String(amount || 0) + ' ₽',
     escapeHtml: (value) => value,
   },
 );
@@ -205,13 +190,9 @@ const profileWithEmptyProjection = JSON.parse(JSON.stringify(contactCards.relati
     card:{appearance:{lines:[]},fields:[],photo:'/saved-photo.jpg',photoPosition:'40% 60%'},
   },
 })));
-assert.deepEqual(profileWithEmptyProjection.appearance,savedProfileAppearance,
-  'Empty projected card must use the saved Professional profile appearance, not a made-up design');
-assert.equal(profileWithEmptyProjection.fields.find(x=>x.value==='name')?.text,'Александр Профессионал',
-  'Public profile name must not disappear when card.fields is empty');
-assert.equal(profileWithEmptyProjection.fields.find(x=>x.value==='profession')?.text,'Парикмахер',
-  'Public profile profession must not disappear when card.fields is empty');
-assert.equal(profileWithEmptyProjection.image,'/saved-photo.jpg','Keep the Professional photo');
+assert.deepEqual(profileWithEmptyProjection.appearance, {lines:[]}, 'Explicit blank Professional layout remains blank');
+assert.deepEqual(profileWithEmptyProjection.fields, [], 'User cannot fill empty Professional fields from profile facts');
+assert.equal(profileWithEmptyProjection.image,'/saved-photo.jpg','Keep the projected Professional photo independently of fields');
 const nineEmptyProjectionFields = Array.from({length:9}, (_,index) => ({
   value:index===0?'name':'empty-field-'+index, text:'',
 }));
@@ -223,10 +204,7 @@ const profileWithNineBlankFields = JSON.parse(JSON.stringify(contactCards.relati
     card:{appearance:savedProfileAppearance,fields:nineEmptyProjectionFields},
   },
 })));
-assert.equal(profileWithNineBlankFields.fields.find(x=>x.value==='name')?.text,'Александр Профессионал',
-  'Nine blank projected values must not hide public profile name');
-assert.equal(profileWithNineBlankFields.fields.find(x=>x.value==='profession')?.text,'Парикмахер',
-  'Nine blank projected values must not hide public profile profession');
+assert.deepEqual(profileWithNineBlankFields.fields,nineEmptyProjectionFields,'Projected empty values must not be reconstructed');
 const savedSpaceAppearance = {
   lines:[{cells:{center:{field:'workplaceName',color:'#ffffff'}}},
          {cells:{left:{field:'address',color:'#ffffff'}}}],
@@ -237,12 +215,8 @@ const spaceWithEmptyProjection = JSON.parse(JSON.stringify(contactCards.contactW
     cardAppearance:savedSpaceAppearance,
     card:{appearance:{lines:[]},fields:[],photo:'/space.jpg',photoPosition:'35% 25%'}},
 )));
-assert.deepEqual(spaceWithEmptyProjection.appearance,savedSpaceAppearance,
-  'Empty projected card must not discard the saved workplace appearance');
-assert.equal(spaceWithEmptyProjection.fields.find(x=>x.value==='workplaceName')?.text,'Студия',
-  'Public workplace name must reach configured cell');
-assert.equal(spaceWithEmptyProjection.fields.find(x=>x.value==='address')?.text,'Москва, Тверская',
-  'Public workplace address must reach configured cell');
+assert.deepEqual(spaceWithEmptyProjection.appearance,{lines:[]},'An intentionally empty workplace overrides its raw profile data');
+assert.deepEqual(spaceWithEmptyProjection.fields, [], 'User must not add the public name or address to an empty workplace card');
 assert.equal(spaceWithEmptyProjection.imagePosition,'35% 25%');
 const spaceWithConfiguredProjection = JSON.parse(JSON.stringify(contactCards.contactWorkplaceCard(
   {profile:{name:'Александр'}},
@@ -283,14 +257,18 @@ const programWithNineBlankFields = JSON.parse(JSON.stringify(renderProgram({
   type:'deposit',title:'Публичный депозит',balance:1500,
   card:{appearance:cardAppearance,fields:nineEmptyProjectionFields,photo:'/deposit.jpg'},
 })));
-assert.equal(programWithNineBlankFields.fields.find(x=>x.value==='title')?.text,'Публичный депозит',
-  'Blank projected deposit card must retain already-public title');
-assert.ok(programWithNineBlankFields.fields.some(x=>x.value==='balance' && String(x.text).trim()),
-  'Blank projected deposit card must retain already-public balance');
-assert.equal(programWithNineBlankFields.image,'/deposit.jpg',
-  'Blank projected deposit card must retain Professional photo');
-const legacy = renderProgram({type:'deposit', title:'Старый депозит', depositId:'old-1', balance:3000});
-assert.ok(Array.isArray(legacy.fields), 'Existing API still renders without a presentation');
+assert.deepEqual(programWithNineBlankFields.fields,nineEmptyProjectionFields,'Never backfill blank values from the program title or balance');
+assert.equal(programWithNineBlankFields.image,'/deposit.jpg', 'Keep the published photo even when no field is filled');
+const legacy = JSON.parse(JSON.stringify(renderProgram({type:'deposit', title:'Старый депозит', depositId:'old-1', balance:3000})));
+assert.deepEqual(legacy.fields, [], 'No invented program layout or values without a publication');
+assert.deepEqual(legacy.appearance, {lines:[]});
+assert.equal(legacy.data, 'data-global-contact-deposit="old-1"', 'A blank card still opens its own program');
+const blankProgram = JSON.parse(JSON.stringify(renderProgram({
+  type:'deposit', title:'Название вне карты', balance:1500, card:{appearance:{lines:[],gradient:cardAppearance.gradient},fields:[],photo:''},
+})));
+assert.deepEqual(blankProgram.appearance,{lines:[],gradient:cardAppearance.gradient},'Intentional blank keeps its authored background');
+assert.deepEqual(blankProgram.fields,[]);
+assert.equal(blankProgram.image,'');
 console.log('PASS: User follows Professional program card presentation without shifting fields or photos');
 
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });

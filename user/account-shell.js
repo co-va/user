@@ -28,7 +28,6 @@ import {
   entityCardStack,
   entityVisualCard,
   normalizeEntityCardAppearance,
-  hasConfiguredEntityCardAppearance,
   recordMiniCard,
   miniCardRail,
   miniCardStack,
@@ -56,12 +55,6 @@ import { notificationSettings } from '../ui/settings/index.js';
 import { openAccountConsentSettings } from './consent-settings.js';
 import { openAccountPasswordSettings } from './password-settings.js';
 import { openAccountPersonalDataZ } from './personal-data.js';
-import {
-  profileCardAppearance,
-  profileCardFields,
-  workplaceCardAppearance,
-  workplaceCardFields,
-} from '../core/profile/card-presentation.js';
 import { canSetUserRecordReminder, openUserRecordActions, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
 import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
 import { getServiceUnseenState, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
@@ -702,44 +695,21 @@ function relationshipTitle(relationship = {}) {
   return [profile.name, profile.surname].filter(Boolean).join(' ').trim() || 'Профиль';
 }
 
-// Core projects the precise Professional card: its nine lines, ordered values,
-// photo and crop. User must never rearrange or fill any missing positioned field.
-// A legacy fallback is used only while an older API omits card entirely.
-// Never treat a projected card with nine EMPTY rows as a configured
-// Professional design. The source appearance may still be present on the
-// public profile/workplace when the projection is incomplete.
-function professionalContactCard(card = null, source = {}) {
-  const configured = hasConfiguredEntityCardAppearance(card?.appearance)
-    ? card.appearance
-    : hasConfiguredEntityCardAppearance(source.appearance) ? source.appearance : null;
-  if (!configured) return null;
-  const projectedFields = Array.isArray(card?.fields) ? card.fields : [];
-  // When the projection lost ALL values, restore only already-public fields
-  // from the same payload. Never infer positions or expose private fields.
-  const hasProjectedValues = projectedFields.some((item) => String(item?.text ?? '').trim() !== '');
-  const fields = hasProjectedValues ? projectedFields
-    : Array.isArray(source.fields) ? source.fields : projectedFields;
+// Professional owns the published card. Empty lines, values, and photo are intentional.
+function professionalContactCard(card = null) {
   return {
-    appearance: configured,
-    fields,
-    image: String(card?.photo || source.image || ''),
-    imagePosition: String(card?.photoPosition || source.imagePosition || '50% 50%'),
+    appearance: card?.appearance && typeof card.appearance === 'object' && !Array.isArray(card.appearance)
+      ? card.appearance : { lines: [] },
+    fields: Array.isArray(card?.fields) ? card.fields : [],
+    image: String(card?.photo ?? ''),
+    imagePosition: String(card?.photoPosition || '50% 50%'),
   };
 }
 
 function relationshipCard(relationship = {}, { interactive = true, data = '' } = {}) {
   const profile = relationshipProfile(relationship);
   const title = relationshipTitle(relationship);
-  const supplied = {
-    appearance: profile.cardAppearance,
-    fields: profileCardFields(profile, []),
-    image: String(profile.photo || ''),
-    imagePosition: `${Number(profile.photoCropX ?? 50)}% ${Number(profile.photoCropY ?? 50)}%`,
-  };
-  const view = professionalContactCard(profile.card, supplied) || {
-    ...supplied,
-    appearance: profileCardAppearance(profile),
-  };
+  const view = professionalContactCard(profile.card);
   return entityVisualCard({
     ...view,
     interactive,
@@ -1675,17 +1645,7 @@ function requestStatuses(request = {}) {
 }
 
 function contactWorkplaceCard(relationship, workplace, { interactive = true } = {}) {
-  const profile = relationshipProfile(relationship);
-  const supplied = {
-    appearance: workplace?.cardAppearance,
-    fields: workplaceCardFields(workplace, profile),
-    image: String(workplace?.photo || ''),
-    imagePosition: `${Number(workplace?.photoCropX ?? 50)}% ${Number(workplace?.photoCropY ?? 50)}%`,
-  };
-  const view = professionalContactCard(workplace?.card, supplied) || {
-    ...supplied,
-    appearance: workplaceCardAppearance(workplace),
-  };
+  const view = professionalContactCard(workplace?.card);
   return entityVisualCard({
     ...view,
     interactive,
@@ -1694,35 +1654,10 @@ function contactWorkplaceCard(relationship, workplace, { interactive = true } = 
   });
 }
 
-const CONTACT_PROGRAM_CARD_APPEARANCE = normalizeEntityCardAppearance({
-  lines: [
-    { field: 'title', zone: 'full', align: 'left', size: 'm', color: 'white', bold: true },
-    {}, {}, {}, {}, {},
-    { field: 'balance', zone: 'full', align: 'left', size: 'l', color: 'white', bold: true },
-    { field: 'meta', zone: 'full', align: 'left', size: 's', color: 'white' },
-    {},
-  ],
-});
-
 function contactProgramCard(program = {}, { actionData = '' } = {}) {
   const personal = String(program.type || '') === 'personal-account';
   const title = String(program.title || (personal ? 'Личный счёт' : 'Программа'));
-  const meta = personal && Number(program.debtTotal || 0) > 0.009
-    ? `Задолженность ${money(program.debtTotal)}`
-    : personal ? 'Программа' : String(program.status || '');
-  const fallback = {
-    appearance: CONTACT_PROGRAM_CARD_APPEARANCE,
-    fields: [
-      { value: 'title', label: 'Программа', text: title },
-      { value: 'balance', label: 'Остаток', text: money(program.balance) },
-      { value: 'meta', label: 'Состояние', text: meta },
-    ],
-    image: '',
-    imagePosition: '50% 50%',
-  };
-  // Use only the already-public program fields when Core supplies an empty
-  // projection. Nonempty Professional projections remain untouched.
-  const view = professionalContactCard(program.card, { fields: fallback.fields }) || fallback;
+  const view = professionalContactCard(program.card);
   return entityVisualCard({
     ...view,
     interactive: true,
