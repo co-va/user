@@ -165,26 +165,21 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-overview-content > :empty { display: none; }
 .user-overview-content > * { min-width: 0; }
 .user-overview-section__title { margin: 0 0 8px; color: var(--active); font-size: 15px; font-weight: 650; }
-.user-overview-events-rail:has(> :only-child) {  }
+.user-overview-events-rail:has(> :only-child) { justify-content: center; }
 .v2-rail.user-overview-events-rail > .user-overview-event-card {
   position: relative; display: grid; grid-template-areas: "card";
   flex: 0 0 min(246px, 100%); inline-size: min(246px, 100%); min-inline-size: 0; max-inline-size: 100%;
-  justify-content: center; text-align: center;
 }
 .user-overview-section .user-overview-event-card > .note-sticker--event {
   grid-area: card; display: flex; width: 100%; max-width: 100%;
   height: 116px; max-height: 116px; min-height: 0;
   padding: 12px 14px; gap: 5px; border-radius: var(--radius-card); text-align: start;
 }
-.note-sticker.note-sticker--event.user-event-card-compact .note-sticker__title {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1;
-  overflow: hidden; font-size: 16px; line-height: 1.12;
-}
-.note-sticker.note-sticker--event.user-event-card-compact .note-sticker__text {
+:is(.user-overview-event-card, .user-history-event) > .note-sticker.note-sticker--event .note-sticker__title { font-size: 16px; }
+.user-overview-section .user-overview-events-rail .note-sticker__text {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   font-size: 13px; line-height: 1.25;
 }
-
 .user-overview-content [data-user-overview-reminder] { outline: 2px solid var(--active); outline-offset: -2px; }
 @media (prefers-reduced-motion: no-preference) {
   .user-overview-content [data-user-overview-pulse] { animation: user-overview-reminder-pulse 650ms ease-out 2; }
@@ -269,7 +264,14 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   display: flex; inline-size: 100%; block-size: 116px; min-block-size: 0; max-block-size: 116px;
   padding: 12px 14px; gap: 5px; border-radius: var(--radius-card); text-align: start;
 }
-.user-history-event .note-sticker__title { padding-inline-end: calc(var(--ui-header-action-size) + 8px); }
+.user-history-event .note-sticker__title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1;
+  overflow: hidden; padding-inline-end: calc(var(--ui-header-action-size) + 8px);
+}
+.user-history-event .note-sticker__text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; font-size: 13px; line-height: 1.25;
+}
 .user-history-event:has(.ui-selection-checkbox) .note-sticker__title { padding-inline-start: 32px; }
 .user-history-event .ui-button.user-history-event__menu { position: absolute; z-index: 1; inset-block-start: 8px; inset-inline-end: 8px; inline-size: var(--ui-header-action-size); min-inline-size: var(--ui-header-action-size); padding: 0; background: var(--surface-dark); color: var(--active); font-size: 24px; }
 .ui-anchored-picker .user-h-option .user-history-menu-icon { font-size: 20px; line-height: 1; }

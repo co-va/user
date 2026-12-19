@@ -40,7 +40,7 @@ export function userEventSticker(event, { action = '', inlineMoment = false, int
     : `<span class="note-sticker__date">${escapeHtml(date)}</span><span class="note-sticker__date">${escapeHtml(time)}</span>`;
   const tag = interactive ? 'button' : 'article';
   const trigger = interactive ? ` type="button" data-user-event-sticker="${escapeHtml(String(event.id || ''))}"` : '';
-  return `<${tag}${trigger} class="note-sticker note-sticker--event${interactive ? ' user-event-card-compact' : ''}" style="--note-color:${escapeHtml(color)}">
+  return `<${tag}${trigger} class="note-sticker note-sticker--event" style="--note-color:${escapeHtml(color)}">
     ${action}
     <strong class="note-sticker__title">${escapeHtml(event.title || 'Событие')}</strong>
     ${event.description ? `<div class="note-sticker__text">${escapeHtml(event.description)}</div>` : ''}
