@@ -37,6 +37,7 @@ export function createUserNoteFlow({ owner, date, noteActions, bottom = false, t
         targetSource,
         fallbackDate: state.date,
       });
+      if (input.error) return openNotice({ title: 'Напоминание', message: input.error });
       if (!input.title && !input.text) return openNotice({ title: 'Заметка', message: 'Укажите наименование или текст заметки.' });
       const submit = event.currentTarget;
       submit.disabled = true;

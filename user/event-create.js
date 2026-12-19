@@ -1,3 +1,4 @@
+import { initPersonalReminder, personalReminderMarkup, readPersonalReminder } from './personal-reminder.js';
 import { overviewEventScheduleFields } from './event-schedule-fields.js';
 import { field, textareaField } from '../ui/inputs/index.js';
 import { initDatePickers } from '../ui/calendar/index.js';
@@ -43,6 +44,7 @@ export function createUserEventFlow({ owner, date, chooseDate = false, timeHint 
 `}
         ${field({ label: 'Наименование', name: 'title', value: state.title, required: true })}
         ${textareaField({ label: 'Описание', name: 'description', value: state.description, rows: 6 })}
+        ${personalReminderMarkup(state.reminder, { kind: 'event' })}
       </form>`,
       action: { label: 'Создать', data: 'data-user-event-create-submit' },
     });
@@ -50,6 +52,7 @@ export function createUserEventFlow({ owner, date, chooseDate = false, timeHint 
     initDatePickers(view.body);
     initTimePickers(view.body);
     initColorPickers(view.body);
+    initPersonalReminder(view.body);
     view.action?.addEventListener('click', async (event) => {
       const form = view.body.querySelector('[data-user-event-create]');
       const data = form ? new FormData(form) : new FormData();
@@ -66,10 +69,12 @@ export function createUserEventFlow({ owner, date, chooseDate = false, timeHint 
       if (minutes(input.from) == null || minutes(input.to) == null || minutes(input.to) <= minutes(input.from)) {
         return openNotice({ title: 'Событие', message: 'Время окончания должно быть позже времени начала.' });
       }
+      const schedule = readPersonalReminder(form, input);
+      if (schedule.error) return openNotice({ title: 'Напоминание', message: schedule.error });
       const submit = event.currentTarget;
       submit.disabled = true;
       try {
-        const created = await eventActions.create(input);
+        const created = await eventActions.create({ ...input, reminder: schedule.reminder });
         if (!created) throw new Error('Не удалось создать событие.');
         owner.commit?.();
         onCreated(created);

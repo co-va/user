@@ -1,3 +1,4 @@
+import { initPersonalReminder, personalReminderMarkup, readPersonalReminder } from './personal-reminder.js';
 import { overviewEventScheduleFields } from './event-schedule-fields.js';
 import { actionBlock } from '../ui/page/page.js';
 import { button } from '../ui/buttons/index.js';
@@ -162,6 +163,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
 `}
       ${field({ label: 'Наименование', name: 'title', value: current.title, required: true })}
       ${textareaField({ label: 'Описание', name: 'description', value: current.description, rows: 6 })}
+      ${personalReminderMarkup(current.reminder, { kind: 'event' })}
     </form>${editImmediately ? '<div data-user-event-edit-notes></div>' + removalAction() : ''}${xActions}`;
     if (editImmediately) {
       bindRemoval(root);
@@ -177,6 +179,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
     initDatePickers(root);
     initTimePickers(root);
     initColorPickers(root);
+    initPersonalReminder(root);
     const actions = actionsFor(root, [
       chooseDate ? '' : button('Отмена', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-event-cancel' }),
       button('Сохранить', { type: 'submit', className: 'ui-button--header-action', data: `form="${formId}" data-user-event-save` }),
@@ -197,6 +200,8 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
       if (!title) return openNotice({ title: 'Событие', message: 'Укажите наименование события.' });
       const start = minutes(from), end = minutes(to);
       if (start == null || end == null || end <= start) return openNotice({ title: 'Событие', message: 'Проверьте время события.' });
+      const schedule = readPersonalReminder(form, { date, from });
+      if (schedule.error) return openNotice({ title: 'Напоминание', message: schedule.error });
       const submit = actions?.querySelector('[data-user-event-save]');
       if (submit?.disabled) return;
       if (submit) submit.disabled = true;
@@ -207,6 +212,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
           description: String(data.get('description') || '').trim(),
           from,
           to,
+          reminder: schedule.reminder,
           color: String(data.get('color') || '#777A7D'),
         });
         if (editImmediately || chooseDate) layer.v2Close?.();
