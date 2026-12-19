@@ -1727,7 +1727,7 @@ function preferredHistoryIndex(records = []) {
 // only in data/actions, never in geometry or rendering.
 function contactRecordMiniCard(workplace, request, {
   compactAction = null, interactive = false, data = '', aria = '',
-  showPaymentDetails = false,
+  showPaymentDetails = false, viewerIdentity = null,
 } = {}) {
   const pricing = requestPricing(request);
   const payment = requestPayment(request);
@@ -1758,6 +1758,7 @@ function contactRecordMiniCard(workplace, request, {
   return recordMiniCard({
     confirmation: true,
     viewer: true,
+    viewerIdentity,
     workplace: String(workplace?.name || 'Рабочее пространство'),
     status: statuses.action === 'booked' ? '' : (ACTION_STATUS_LABELS[statuses.action] || ''),
     date: formatDate(request?.date),
@@ -1774,8 +1775,9 @@ function contactRecordMiniCard(workplace, request, {
   });
 }
 
-function contactHistoryMiniCard(workplace, request, index, { canRepeat = false, current = false } = {}) {
+function contactHistoryMiniCard(workplace, request, index, { professionalName, canRepeat = false, current = false } = {}) {
   return contactRecordMiniCard(workplace, request, {
+    viewerIdentity: professionalName,
     compactAction: canRepeat ? {
       label: '↻',
       data: `data-global-contact-repeat="${index}"`,
@@ -2035,10 +2037,13 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, handlers, ac
     const canRecord = recordAllowed === true;
     const currentIndex = preferredHistoryIndex(records);
     const scopedPrograms = contactWorkplacePrograms(relationship?.programs, workplaceKey);
+    const profile = relationshipProfile(relationship);
+    const professionalName = [profile.name, profile.surname].filter(Boolean).join(' ');
     if (host) {
       const history = records.length
         ? miniCardRail(
           records.map((request, index) => contactHistoryMiniCard(workplace, request, index, {
+            professionalName,
             canRepeat: canRecord,
             current: index === currentIndex,
           })),

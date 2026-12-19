@@ -196,6 +196,7 @@ export function recordMiniCard({
   confirmation = false,
   viewer = false,
   viewerSubtitle = '',
+  viewerIdentity = null,
   momentStatus = null,
   workplace = '',
   status = '',
@@ -228,7 +229,7 @@ export function recordMiniCard({
       headerMode: viewer ? 'person' : '',
       // A client card shows arrival; elapsed time belongs in the duration footer.
       moment: [date, from].filter(Boolean).join(' · '),
-      identity: viewer ? (workplace || 'Рабочее пространство') : identity,
+      identity: viewer ? (viewerIdentity ?? (workplace || 'Рабочее пространство')) : identity,
       phone: viewer ? (viewerSubtitle || (statusTone ? '' : status)) : phone,
       status: viewer && statusTone && !momentStatus?.label ? status : '',
       momentStatus: viewer ? momentStatus : null,

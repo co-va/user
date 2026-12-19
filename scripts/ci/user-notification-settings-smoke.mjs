@@ -214,13 +214,15 @@ try{
     await page.goto(base);
     await page.evaluate(()=>localStorage.setItem('user.account.token','test-session'));
     const photo='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    const contact={tenantId:'fixture',professionalName:'Профессионал',workplaces:[{key:'space',name:workplaceTitle}],
+    const contact={tenantId:'fixture',profile:{name:'Александр',surname:'Волоковых'},workplaces:[{key:'space',name:workplaceTitle}],
       programs:[{type:'personal-account',title:'Личный счёт',card:{photo}},
         {type:'deposit',depositId:'dep',title:'Депозит',card:{photo}}]};
     const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
     await page.route('**/account/contacts/fixture',route=>json(route,contact));
     await page.route('**/account/record-targets',route=>json(route,[{tenantId:'fixture'}]));
-    await page.route('**/account/contacts/fixture/workplaces/space/history',route=>json(route,[]));
+    await page.route('**/account/contacts/fixture/workplaces/space/history',route=>json(route,[
+      {id:'visit',date:'2026-12-19',from:'19:15',procedures:[{name:'Стрижка',price:5600}]},
+    ]));
     await page.route('**/account/contacts/fixture/personal-account',route=>json(route,{balance:0}));
     await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{programName:'Депозит',balance:42}));
     await page.evaluate(async contact=>{
@@ -266,6 +268,11 @@ try{
       assert.ok(geometry.top<=geometry.rowTop+1,'Q must start before the H actions: '+trace);
       assert.deepEqual(geometry.covered,[true,true],'Q must physically cover both H actions: '+trace);
       if (name===workplaceTitle) {
+        const mini=sheet.locator('[data-global-contact-history="0"]');
+        await mini.waitFor();
+        assert.equal(await mini.locator('.mini-card__record-identity').textContent(),'Александр Волоковых');
+        assert.ok(!(await mini.textContent()).includes(workplaceTitle),'The workplace name is not repeated on the card');
+        assert.equal(await mini.getByRole('button',{name:'Повторить запись'}).count(),1);
         const booking=sheet.getByRole('button',{name:'Записаться',exact:true});
         await booking.waitFor({state:'visible'});
         const line=await sheet.evaluate(q=>{
