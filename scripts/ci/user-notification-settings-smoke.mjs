@@ -236,7 +236,7 @@ try{
     const payment={direction:'IN',amount:2000,occurredAt:'2026-12-09T15:40:00Z',balanceAfter:2000,
       walletId:'internal-wallet-id',walletName:'Закрытый кошелёк Professional'};
     await page.route('**/account/contacts/fixture/personal-account',route=>json(route,{
-      balance:2000,movements:[{...payment,kind:'funding',paymentMethod:viewport.width===320?'transfer':'cashless',paymentBank:'sber'}],
+      balance:2000,movements:[{...payment,kind:'funding',paymentMethod:viewport.width===320?'transfer':'cashless',paymentDestination:'Мой Сбер'}],
     }));
     await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{
       programName:'Зима 2026',balance:2000,fundedAmount:2000,history:[{...payment,kind:'deposit-funding',paymentMethod:'cash'}],
@@ -341,8 +341,9 @@ try{
         await financeReceipt.getByText('2 000 ₽',{exact:true}).first().waitFor();
         await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
         await movement.click();
-        const label=name==='Депозит'?'Наличными':viewport.width===320?'Перевод на Сбер':'Безналичный расчёт';
+        const label=name==='Депозит'?'Наличными':viewport.width===320?'Перевод':'Безналичный расчёт';
         await financeReceipt.getByText(label,{exact:true}).waitFor();
+        assert.equal(await financeReceipt.getByText('Мой Сбер',{exact:true}).count(),label==='Перевод'?1:0);
         await financeReceipt.getByText('+2 000 ₽',{exact:true}).waitFor();
         assert.match(await financeReceipt.textContent(),/09\.12\.26/);
         assert.doesNotMatch(await financeReceipt.textContent(),/Кошелёк|Закрытый|internal-wallet-id/);

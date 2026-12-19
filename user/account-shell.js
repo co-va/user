@@ -2082,7 +2082,7 @@ function financeMovementAmount(movement) {
 function financePaymentMethod(movement) {
   if (movement.paymentMethod === 'cash') return 'Наличными';
   if (movement.paymentMethod === 'cashless') return 'Безналичный расчёт';
-  if (movement.paymentMethod === 'transfer') return movement.paymentBank === 'sber' ? 'Перевод на Сбер' : 'Перевод';
+  if (movement.paymentMethod === 'transfer') return 'Перевод';
   return '';
 }
 
@@ -2122,6 +2122,8 @@ function bindFinanceViewer(host, kind, movements, title, summary) {
       { label: 'Дата', value: shortDateTime(movement.occurredAt, '—') },
       { label: 'Сумма', value: financeMovementAmount(movement) },
       ...(method || external ? [{ label: 'Способ оплаты', value: method || 'Не указан' }] : []),
+      ...(movement.paymentMethod === 'transfer' && movement.paymentDestination
+        ? [{ label: 'Куда перевели', value: String(movement.paymentDestination) }] : []),
       ...(movement.origin === 'excel_import' ? [{ label: 'Источник', value: 'Импорт Excel' }] : []),
       ...(movement.balanceAfter == null ? [] : [{ label: 'Остаток', value: money(movement.balanceAfter) }]),
       ...(movement.dueToFund == null ? [] : [{ label: 'К оплате', value: money(movement.dueToFund) }]),
