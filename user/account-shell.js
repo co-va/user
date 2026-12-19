@@ -331,13 +331,12 @@ function overviewEvents(events, now = Date.now()) {
   return active.length ? active : last ? [last] : [];
 }
 
-function bookingVisitStatus(record, past) {
+function bookingVisitStatus(record, past, statuses = requestStatuses(record)) {
   const status = String(record.status || '').toLowerCase();
-  if (record.deleted || status === 'deleted') return { label: 'Удалена', key: 'deleted' };
-  if (['cancelled', 'canceled'].includes(status)) return { label: 'Отмена записи', key: 'cancelled' };
-  if (record.attendance === 'no-show' || status === 'no-show') return { label: 'Неявка', key: 'cancelled' };
-  if (record.completed || status === 'completed') return { label: 'Визит завершён', key: 'completed' };
-  if (past) return { label: 'Прошедшая запись', key: 'past' };
+  if (record.deleted || status === 'deleted') return { label: 'Удалён', key: 'deleted' };
+  if (['cancelled', 'canceled'].includes(status) || statuses.action === 'cancelled') return { label: 'Отмена записи', key: 'cancelled' };
+  if (record.attendance === 'no-show' || status === 'no-show' || statuses.visit === 'no-show') return { label: 'Неявка', key: 'no-show' };
+  if (record.completed || status === 'completed' || past) return { label: 'Визит завершён', key: 'completed' };
   if (record.confirmed || status === 'confirmed') return { label: 'Подтверждённый визит', key: 'confirmed' };
   return { label: 'Ожидание визита', key: 'waiting' };
 }
@@ -1831,12 +1830,7 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
   const statuses = requestStatuses(record);
   const cancelled = ['cancelled', 'canceled'].includes(String(record.status || '').toLowerCase());
   const expectedVisit = overviewBookingRows([record]).some((entry) => activeOverviewBooking(entry, Date.now()));
-  const recordStatus = record.deleted ? 'Удалена'
-    : cancelled || statuses.action === 'cancelled' ? 'Отмена записи'
-    : record.attendance === 'no-show' || statuses.visit === 'no-show' ? 'Неявка'
-    : record.completed === true ? 'Визит завершён'
-    : record.confirmed === true ? 'Подтверждённый визит'
-    : expectedVisit ? 'Ожидание визита' : overview ? 'Прошедшая запись' : '';
+  const recordStatus = bookingVisitStatus(record, !expectedVisit, statuses).label;
   const payment = record.payment || {};
   const paid = receiptAmount(payment.paid);
   const due = receiptAmount(payment.due);

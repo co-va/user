@@ -203,10 +203,12 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   padding-inline: 5px; border-radius: 999px;
   background: #e9ebed; color: #35404b; font-size: 11px; font-weight: 650; line-height: 17px;
 }
-.user-record-status-badge[data-status="waiting"] { background: #e3f3e5; color: #24583a; }
-.user-record-status-badge[data-status="confirmed"] { background: #ccebd3; color: #18512f; }
-.user-record-status-badge[data-status="completed"] { background: #e0edf7; color: #254c66; }
-.user-record-status-badge:is([data-status="deleted"], [data-status="cancelled"]) { background: #f7e3e8; color: #852e47; }
+.user-record-status-badge[data-status="waiting"] { background: #fff1bd; color: #604700; }
+.user-record-status-badge[data-status="confirmed"] { background: #e0edf7; color: #254c66; }
+.user-record-status-badge[data-status="completed"] { background: #e3f3e5; color: #24583a; }
+.user-record-status-badge[data-status="cancelled"] { background: #fbe4df; color: #7e302b; }
+.user-record-status-badge[data-status="no-show"] { background: #fce3e9; color: #a71a37; }
+.user-record-status-badge[data-status="deleted"] { background: #b4232d; color: #fff; }
 [data-history-receipt] .overview-receipt__place .overview-receipt__place-name { white-space: nowrap; }
 .overview-receipt__place-address { text-align: right; }
 .v2-layer.v2-layer--top,
