@@ -154,3 +154,22 @@ export function clearV2ZHeaderRows(root) {
   const host = surface?.querySelector?.(':scope > [data-v2-z-header] > [data-v2-z-header-content]');
   if (host) host.replaceChildren();
 }
+
+/** Fixed action row shared by the User Q and Z work areas. */
+export function setSurfaceHeaderActions(surface, content = '') {
+  const header = surface?.querySelector('[data-v2-q-header-content], [data-v2-z-header-content]');
+  if (!header) return null;
+  let row = header.querySelector(':scope > [data-v2-header-actions]');
+  if (!content) {
+    row?.remove();
+    return null;
+  }
+  if (!row) {
+    row = document.createElement('div');
+    row.className = 'ui-surface-header-actions';
+    row.dataset.v2HeaderActions = '';
+    header.append(row);
+  }
+  row.innerHTML = content;
+  return row;
+}

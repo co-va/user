@@ -246,7 +246,14 @@
 .v2-layer-portal>.v2-layer-backdrop--contained{position:absolute;inset:0;width:auto;margin:0;pointer-events:auto}
 .v2-layer-backdrop--technical{position:fixed;inset:0;width:min(100%,var(--app-max-width));margin:0 auto;background:var(--v2-base)}
 .v2-layer{position:absolute;box-sizing:border-box;overflow:auto;background:var(--v2-inner-surface);color:var(--v2-ink)}
-.v2-layer--top{top:0;left:0;right:0;max-height:52%;padding:20px 18px max(24px,var(--v2-layer-gesture-size));border-radius:var(--v2-z-radius) 0 0 0;box-shadow:0 12px 32px rgba(0,0,0,.20);animation:v2-top-in .22s ease-out both;transform:translateY(var(--v2-layer-drag-y,0))}
+.v2-layer--top{top:var(--v2-s-safe-top,env(safe-area-inset-top,0px));left:0;right:0;max-height:52%;padding:20px 18px max(24px,var(--v2-layer-gesture-size));border-radius:var(--v2-z-radius) 0 0 0;box-shadow:0 12px 32px rgba(0,0,0,.20);animation:v2-top-in .22s ease-out both;transform:translateY(var(--v2-layer-drag-y,0))}
+/* iOS standalone installs can draw a translucent status overlay even when
+   the safe-area inset is zero. Keep S content out of the system strip. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    .v2-layer--top{--v2-s-safe-top:max(48px, env(safe-area-inset-top,0px))}
+  }
+}
 .v2-layer--standard{container-name:ui-action-surface;container-type:inline-size;inset:0;padding:20px 18px 24px;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--v2-z-radius) 0 0 0;box-shadow:0 12px 32px rgba(0,0,0,.20);animation:v2-standard-in .24s ease-out both;transform:translateX(var(--v2-layer-drag-x,0));touch-action:pan-y}
 .v2-layer--bottom{container-name:ui-action-surface;container-type:inline-size;left:0;right:0;bottom:0;max-height:52%;padding:max(24px,var(--v2-layer-gesture-size)) 18px calc(20px + env(safe-area-inset-bottom));border-radius:0;box-shadow:0 -12px 30px rgba(0,0,0,.16);animation:v2-bottom-in .22s ease-out both;transform:translateY(var(--v2-layer-drag-y,0))}
 /* All technical modals are the same floating paper over H.

@@ -4,7 +4,6 @@ import { formError, formView } from '../forms/index.js';
 import { field, formValidationMessage, initPasswordFields, passwordField, phoneInput, selectPhotoFile } from '../inputs/index.js';
 import { collectLinks, initLinks, links } from '../links/index.js';
 import { modal, mountModal, openNotice } from '../modals/index.js';
-import { actionBlock } from '../page/page.js';
 import { collectRepeatedField, initRepeatedFields, repeatedField } from '../repeated-fields/index.js';
 import { select } from '../selectors/index.js';
 import { settingsPanel } from '../settings/index.js';
@@ -31,7 +30,7 @@ function profileEditorSection(title = '', content = '') {
   return `<section class="profile-editor__section"><h2 class="profile-editor__section-title">${escapeHtml(title)}</h2><div class="profile-editor__section-body">${content}</div></section>`;
 }
 
-export function openSharedPersonalDataEditor({ account = {}, onClose = null } = {}) {
+export function openSharedPersonalDataEditor({ account = {}, onClose = null, headerActions = '' } = {}) {
   const profile = profileData(account);
   const today = new Date();
   const currentYear = today.getFullYear();
@@ -105,12 +104,19 @@ export function openSharedPersonalDataEditor({ account = {}, onClose = null } = 
       ${profileEditorSection('Контактные данные', contactFields)}
     </div>
     ${formError('', { data: 'data-account-personal-error', keepEmpty: true })}
-    ${actionBlock(button('Сохранить', { type: 'submit', data: 'data-account-personal-save' }))}
-  `, { className: 'account-personal-data-form profile-editor-form', data: 'data-account-personal-form' });
+  `, { className: 'account-personal-data-form profile-editor-form', data: 'id="account-personal-data-form" data-account-personal-form' });
 
   const layer = mountModal(document.body, modal(content, {
     variant: 'q',
     className: 'modal--profile-editor',
+    headerActions: `<div class="profile-editor__toolbar">
+      <span data-account-personal-save-slot data-ui-action-hidden aria-hidden="true" inert>${button('Сохранить', {
+        type: 'submit',
+        className: 'ui-button--header-action',
+        data: 'form="account-personal-data-form" data-account-personal-save',
+      })}</span>
+      ${headerActions}
+    </div>`,
   }));
   if (!layer) return null;
 

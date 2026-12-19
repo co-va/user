@@ -1,3 +1,4 @@
+import { button } from '../buttons/index.js';
 import { escapeHtml } from '../utils/escape-html.js';
 import { bindV2HorizontalAffordances, mountV2Layer, v2Layer } from '../v2/index.js';
 import { v2QFrame } from '../v2/z-layout.js';
@@ -21,7 +22,7 @@ function assertInformationalS(content = '') {
   throw new Error('S modal is informational only; use X for actions, editors and pickers.');
 }
 
-export function modal(content, { title = '', className = '', variant = 'q', surface = '', xRole = '' } = {}) {
+export function modal(content, { title = '', className = '', variant = 'q', surface = '', xRole = '', headerActions = '' } = {}) {
   const resolvedVariant = MODAL_VARIANTS.has(variant) ? variant : 'q';
   if (resolvedVariant === 's') assertInformationalS(content);
   const resolvedTitle = title;
@@ -29,7 +30,7 @@ export function modal(content, { title = '', className = '', variant = 'q', surf
   const variantClass = `modal--${kind}`;
   const surfaceClass = MODAL_SURFACES.has(surface) ? `modal--surface-${surface}` : '';
   const classes = ['modal-sheet', className, variantClass, surfaceClass].filter(Boolean).join(' ');
-  if (resolvedVariant === 'q') content = v2QFrame(content, { header: resolvedTitle ? `<h2 class="v2-q-title">${escapeHtml(resolvedTitle)}</h2>` : '' });
+  if (resolvedVariant === 'q') content = v2QFrame(content, { header: (resolvedTitle ? `<h2 class="v2-q-title">${escapeHtml(resolvedTitle)}</h2>` : '') + headerActions });
   let html = v2Layer(content, {
     kind,
     title: '',
@@ -86,4 +87,32 @@ export function openNotice({ title = 'Внимание', message = '', surface =
   const content = `<div class="modal-title"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(message)}</p></div>`;
   const resolvedVariant = variant === 'technical' ? 'technical' : 's';
   return mountModal(document.body, modal(content, { variant: resolvedVariant, surface: resolvedVariant === 'technical' ? '' : surface, title }));
+}
+
+export function confirmRemoval({ title = 'Удалить?', message = '', onConfirm, onRemoved } = {}) {
+  if (typeof onConfirm !== 'function') return null;
+  const layer = mountModal(document.body, modal(`
+    <div class="modal-title"><h2>${escapeHtml(title)}</h2>${message ? `<p>${escapeHtml(message)}</p>` : ''}</div>
+    <div class="modal-actions">
+      ${button('Удалить', { variant: 'danger', data: 'data-user-confirm-removal' })}
+      ${button('Отмена', { variant: 'outline', data: 'data-user-cancel-removal' })}
+    </div>`, { variant: 'x', title, xRole: 'action' }));
+  const confirm = layer?.querySelector('[data-user-confirm-removal]');
+  const cancel = layer?.querySelector('[data-user-cancel-removal]');
+  cancel?.addEventListener('click', () => layer.v2Close?.());
+  confirm?.addEventListener('click', async () => {
+    if (confirm.disabled) return;
+    confirm.disabled = true;
+    if (cancel) cancel.disabled = true;
+    try {
+      await onConfirm();
+      layer.v2Close?.();
+      onRemoved?.();
+    } catch (error) {
+      openNotice({ title: 'Не удалось удалить', message: String(error?.message || 'Сервер не подтвердил удаление.'), variant: 'technical' });
+      confirm.disabled = false;
+      if (cancel) cancel.disabled = false;
+    }
+  });
+  return layer;
 }

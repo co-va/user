@@ -4,7 +4,7 @@ import { miniCard } from '../../ui/cards/mini-card.js';
 import { recordMiniCard } from '../../ui/record/runtime.js';
 
 const css = readFileSync(new URL('../../ui/cards/mini-card.css', import.meta.url), 'utf8');
-assert.ok(css.includes('.mini-card{--mini-card-width:290px;--mini-card-height:200px;'),
+assert.ok(css.includes('.mini-card,.mini-card-footprint{--mini-card-width:290px;--mini-card-height:200px}'),
   'MiniCard must have exactly one common 290×200 surface');
 assert.doesNotMatch(css, /238px|144px|176px/, 'Legacy mini-card dimensions must not return');
 
@@ -49,12 +49,16 @@ for (const service of services) {
 }
 assert.match(history, /Оплачено/, 'Payment information must survive in the scroll center');
 assert.match(history, /mini-card__record-footer--triple/, 'History must keep one fixed three-column footer');
+assert.match(history, /mini-card__record-moment">13\.11\.26 · 12:00<\/div>/, 'History mini-card shows arrival only even with end time in the source');
+assert.match(history, /mini-card__record-stat-value">120 мин<\/strong>/, 'History still shows the separately calculated duration');
 
 const confirmation = recordMiniCard({
   confirmation: true, workplace: 'Рабочее пространство', date: '13.11.26',
-  from: '12:00', procedures: services, duration: '120 мин', total: '2 600 ₽',
+  from: '12:00', to: '14:00', procedures: services, duration: '120 мин', total: '2 600 ₽',
 });
 expectOneSharedShell(confirmation, 'Booking confirmation');
 assert.doesNotMatch(confirmation, /data-global-contact-repeat/, 'Confirmation must not invent a repeat action');
+assert.match(confirmation, /mini-card__record-moment">13\.11\.26 · 12:00<\/div>/, 'Confirmation mini-card shows arrival only');
+assert.match(confirmation, /mini-card__record-duration">120 мин<\/span>/, 'Confirmation still shows the separately calculated duration');
 
 console.log('PASS: shared 290×200 MiniCard serves Calendar, History, 7 services, Q details, repeat and confirmation');

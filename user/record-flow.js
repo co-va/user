@@ -117,11 +117,11 @@ export function openRecords({
         next.forEach((value, key) => selected.set(key, value));
         state.procedures = [...selected.values()];
         if (typeof source.quote === 'function') state.quote = source.quote(state.procedures, state.workplaceId);
-        const nextButton = view?.layer?.querySelector('[data-records-procedures-next]');
+        const nextButton = view?.action;
         if (nextButton) nextButton.disabled = selected.size === 0;
       },
     });
-    view?.layer?.querySelector('[data-records-procedures-next]')?.addEventListener('click', () => {
+    view?.action?.addEventListener('click', () => {
       if (!selected.size) return;
       state.procedures = [...selected.values()];
       renderDates();
@@ -185,7 +185,7 @@ export function openRecords({
       body: '<div></div>',
       action: { label: 'Подтвердить', data: 'data-records-confirm' },
     });
-    view?.layer?.querySelector('[data-records-confirm]')?.addEventListener('click', async (event) => {
+    view?.action?.addEventListener('click', async (event) => {
       const submit = event.currentTarget;
       if (!submit || submit.dataset.recordsBusy === 'true') return;
       submit.dataset.recordsBusy = 'true';

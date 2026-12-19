@@ -30,3 +30,11 @@
 .record-creation-flow__title{margin:0}.record-creation-flow__title h2{margin:0;font-size:20px;line-height:1.2;font-weight:650;letter-spacing:0}.record-creation-flow__body{min-height:0;overflow:visible}.record-creation-flow__action:empty{display:none}
 .record-creation-time-rows{display:grid;gap:14px}.record-creation-time-row{display:grid;gap:8px}
 .record-creation-flow .record-screen{padding-left:0;padding-right:0;padding-bottom:0}
+
+[data-history-receipt] .record-confirmation-notice__row{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}
+[data-history-receipt] .record-confirmation-notice__row strong{white-space:normal;overflow-wrap:anywhere;min-width:0}
+
+.history-receipt__service{display:flex;align-items:baseline;gap:12px;min-width:0;line-height:20px}
+.history-receipt__service-name,.history-receipt__service-price{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.history-receipt__service-name{flex:1 1 0%}
+.history-receipt__service-price{max-width:45%;text-align:right}

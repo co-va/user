@@ -1,5 +1,6 @@
 import {
   accountErrorMessage,
+  getAccountToken,
   getAccountConsentState,
   getGlobalAccountContact,
   getGlobalAccountPlatformState,
@@ -15,12 +16,11 @@ import {
   deleteGlobalAccountRelationship,
 } from '../core/account/index.js';
 import { formatPhone } from '../core/phone/index.js';
-import { getRecordContacts } from '../core/record/platform-api.js';
+import { getContactRecordContext, getRecordContacts } from '../core/record/platform-api.js';
 import { projectRecordStatuses } from '../core/record/state.js';
 import { disableWebPush, enableWebPush, getWebPushState } from '../core/notifications/web-push.js';
 import { getAccountEmailVerification } from '../core/account/email.js';
 import {
-  actionBlock,
   button,
   details,
   emptyState,
@@ -28,7 +28,6 @@ import {
   entityCardStack,
   entityVisualCard,
   normalizeEntityCardAppearance,
-  hasConfiguredEntityCardAppearance,
   recordMiniCard,
   miniCardRail,
   miniCardStack,
@@ -36,38 +35,41 @@ import {
   field,
   v2ListEntries,
   v2ListEntry,
-  v2CardDeck,
-  v2Header,
-  v2V,
-  setV2V,
-  clearV2V,
   modal,
   openNotice,
+  openRecordCreationOwner,
   page,
   shortDateTime,
   v2Section,
-  v2Shell,
-  v2ZLayer,
-  mountV2ZLayer,
-  initV2WorkspaceInteraction,
-  setV2DeckOpen,
   mountModal,
-  openSharedPhotoAction,
   openSharedProfileSettingsMenu,
 } from '../ui/user-ui.js';
+import { selectPhotoFile } from '../ui/inputs/index.js';
+import { compactControl, NOTIFICATION_BELL_PATH } from '../ui/buttons/index.js';
+import { selectionCheckbox } from '../ui/selection/index.js';
+import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
+import { v2BackIcon } from '../ui/v2/z-affordance.js';
 import { documentTile, documentTiles, openDocumentViewer } from '../ui/documents/index.js';
 
 import { notificationSettings } from '../ui/settings/index.js';
 import { openAccountConsentSettings } from './consent-settings.js';
 import { openAccountPasswordSettings } from './password-settings.js';
 import { openAccountPersonalDataZ } from './personal-data.js';
+import { canSetUserRecordReminder, openUserRecordActions, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
+import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
+import { getServiceUnseenState, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import {
-  profileCardAppearance,
-  profileCardFields,
-  workplaceCardAppearance,
-  workplaceCardFields,
-} from '../core/profile/card-presentation.js';
-import { renderJournal } from './journal.js';
+  PERSONAL_REMINDERS_EVENT, markPersonalEntitySeen, markPersonalRemindersSeen,
+  personalReminders, refreshPersonalReminders, unreadPersonalReminders,
+} from '../core/notifications/personal-reminders.js';
+import { v2HorizontalRail } from '../ui/v2/index.js';
+import { initNoteReels, noteReels } from '../ui/note/index.js';
+import { openUserNoteView } from './note-view.js';
+import { noteTargetLabel } from './note-target.js';
+import { openUserEventActions, openUserEventPreviewS, userEventSticker } from './event-view.js';
+import { accountNoteActions, getAccountNotes, loadAccountNotes } from '../core/note/account-owner.js';
+import { createUserEventFlow } from './event-create.js';
+import { createUserNoteFlow } from './note-create.js';
 import { renderAccountCalendarIntegrations } from './calendar-integrations.js';
 
 function accountName(state) {
@@ -80,92 +82,593 @@ function accountPhoto(state) {
   return String(profile.photo || '');
 }
 
-const GLOBAL_ACCOUNT_ROOTS = Object.freeze([
-  { id: 'profile', label: 'Профиль' },
-  { id: 'journal', label: 'Журнал' },
-  { id: 'contacts', label: 'Контакты' },
-  { id: 'integrations', label: 'Интеграции' },
-]);
 
-function accountRootForTab(state) {
-  if (state.accountTab === 'profile' || state.accountTab === 'profile-settings') return 'profile';
-  if (state.accountTab === 'journal') return 'journal';
-  if (state.accountTab === 'contacts' || state.accountTab === 'contact-detail') return 'contacts';
-  if (state.accountTab === 'integrations') return 'integrations';
-  return 'journal';
+const ACCOUNT_ICONS = {
+  profile: '<circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/>',
+  contacts: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m5 9v-2a6 6 0 0 0-4-5"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h4"/>',
+  overview: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+  history: '<path d="M3 11a9 9 0 1 1 2.6 7.4M3 5v6h6m3-4v5l4 2"/>',
+  settings: '<path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z M9.5 3.1l.6 2.2a7.2 7.2 0 0 1 3.8 0l.6-2.2 2.7 1.6-.6 2.2a7 7 0 0 1 1.9 3.2h2.3v3.2h-2.3a7 7 0 0 1-1.9 3.3l.6 2.2-2.7 1.6-.6-2.2a7.2 7.2 0 0 1-3.8 0l-.6 2.2-2.7-1.6.6-2.2a7 7 0 0 1-1.9-3.3H3.2v-3.2h2.3a7 7 0 0 1 1.9-3.2l-.6-2.2 2.7-1.6Z"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/>',
+  bell: NOTIFICATION_BELL_PATH,
+  account: '<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 10-4m1 4h7m-3-3 3 3-3 3"/>',
+  key: '<circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-3-3 3-3"/>',
+  exit: '<path d="M11 4H4v16h7m-1-8h11m-4-4 4 4-4 4"/>',
+  trash: '<path d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
+  search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',
+};
+
+function accountIcon(name) {
+  if (name === 'back') return v2BackIcon();
+  return `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">${ACCOUNT_ICONS[name]}</svg>`;
 }
 
-function accountDeck(state) {
-  const fallback = accountRootForTab(state);
-  if (!GLOBAL_ACCOUNT_ROOTS.some((item) => item.id === state.accountDeckActive)) state.accountDeckActive = fallback;
-  return v2CardDeck(GLOBAL_ACCOUNT_ROOTS, { axis: 'x', active: state.accountDeckActive, data: 'data-account-deck-item', level: 'f' });
+function accountControl(icon, label, data, { caption = false, menu = false } = {}) {
+  return `<button type="button" class="user-h-control" ${data} aria-label="${label}"${menu ? ' aria-expanded="false"' : ''}>${accountIcon(icon)}${caption ? `<span>${label}</span>` : ''}</button>`;
 }
 
-function renderV2Shell(root, state, { header, body = '', deck = true, className = '', v = null } = {}) {
-  const deckMarkup = deck ? accountDeck(state) : '';
-  const vMarkup = v ? v2V(v) : '';
-  let shell = root.querySelector(':scope > [data-v2-app]');
-  const canReuseScene = Boolean(deck && shell?.querySelector('[data-v2-card-deck][data-v2-deck-level="f"]'));
+function accountMenu(icon, label, items, { compact = false, appearance = 'plain' } = {}) {
+  const trigger = compact ? compactControl({
+    icon, appearance, aria: label, data: 'data-user-h-menu-toggle aria-expanded="false"',
+  }) : accountControl(icon, label, 'data-user-h-menu-toggle', { caption: icon === 'settings', menu: true });
+  return `<div class="user-h-menu" data-user-h-menu>${trigger}<div class="user-h-dropdown" data-user-h-dropdown hidden>${items}</div></div>`;
+}
 
-  if (!canReuseScene) {
-    root.v2WorkspaceInteractionDispose?.();
-    root.v2WorkspaceInteractionDispose = null;
-    root.innerHTML = v2Shell({
-      header,
-      body,
-      deck: deckMarkup,
-      deckOpen: Boolean(state.accountDeckOpen && deck),
-      zEnter: Boolean(state.accountZEnter),
-      className,
-      v: vMarkup,
-    });
-    shell = root.querySelector(':scope > [data-v2-app]');
-  } else {
-    const currentHeader = shell.querySelector(':scope > .v2-header');
-    if (currentHeader) currentHeader.outerHTML = header;
-    const z = shell.querySelector('[data-v2-front] > [data-v2-z]');
-    if (z) z.innerHTML = body;
-    const vHost = shell.querySelector(':scope > [data-v2-v-host]');
-    if (vHost) { vHost.innerHTML = vMarkup; vHost.hidden = !vMarkup; }
+function accountOption(id, label, { icon = '', danger = false, checked = null } = {}) {
+  return `<button type="button" class="user-h-option${danger ? ' is-danger' : ''}" data-user-h-option="${id}"${checked === null ? '' : ` role="checkbox" aria-checked="${Boolean(checked)}"`}>${icon ? accountIcon(icon) : ''}<span>${escapeHtml(label)}</span>${checked === null ? '' : `<span class="user-h-check" aria-hidden="true">${checked ? '✓' : ''}</span>`}</button>`;
+}
 
-    setV2DeckOpen(shell, Boolean(state.accountDeckOpen));
-    shell.classList.toggle('is-z-entering', Boolean(state.accountZEnter && !state.accountDeckOpen));
-    const preserved = ['v2-app', 'v2-app--with-deck'];
-    String(className || '').split(/\s+/).filter(Boolean).forEach((name) => preserved.push(name));
-    [...shell.classList].forEach((name) => {
-      if (name.startsWith('v2-app--') && !preserved.includes(name) && name !== 'v2-app--with-deck') shell.classList.remove(name);
-    });
-    preserved.forEach((name) => shell.classList.add(name));
+function journalPreferenceKey(state) {
+  const account = state.account || {};
+  const identity = account.id || account.globalAccountId || account.uuid || account.phone || account.email;
+  return identity ? `user:personal-journal:${encodeURIComponent(identity)}` : '';
+}
+
+function journalEnabled(state) {
+  if (typeof state.personalJournalEnabled === 'boolean') return state.personalJournalEnabled;
+  const key = journalPreferenceKey(state);
+  try { return Boolean(key && localStorage.getItem(key) === '1'); } catch { return false; }
+}
+
+function setJournalEnabled(state, enabled) {
+  state.personalJournalEnabled = enabled;
+  const key = journalPreferenceKey(state);
+  if (key) try { localStorage.setItem(key, enabled ? '1' : '0'); } catch { /* session choice is still kept */ }
+}
+
+function bindAccountMenus(root, actions) {
+  const shell = root.matches('[data-v2-layer]') ? root : root.querySelector('[data-user-h-shell]');
+  const menus = Array.from(shell.querySelectorAll('[data-user-h-menu]'), (owner) => ({
+    owner,
+    trigger: owner.querySelector('[data-user-h-menu-toggle]'),
+    panel: owner.querySelector('[data-user-h-dropdown]'),
+  }));
+  function show(menu, opened) {
+    menu.panel.hidden = !opened;
+    menu.trigger.setAttribute('aria-expanded', String(opened));
   }
-
-  state.accountZEnter = false;
+  shell.addEventListener('click', (event) => {
+    const current = menus.find((menu) => menu.owner.contains(event.target));
+    const option = event.target.closest('[data-user-h-option]');
+    const toggle = event.target.closest('[data-user-h-menu-toggle]');
+    const shouldOpen = Boolean(current && toggle === current.trigger && current.panel.hidden);
+    menus.forEach((menu) => {
+      if (menu !== current || toggle || option) show(menu, menu === current && shouldOpen);
+    });
+    if (current && option && current.panel.contains(option)) void actions[option.dataset.userHOption]?.();
+  });
+  menus.forEach((menu) => {
+    menu.owner.addEventListener('focusout', (event) => {
+      if (event.relatedTarget && !menu.owner.contains(event.relatedTarget)) show(menu, false);
+    });
+    menu.owner.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !menu.panel.hidden) {
+        event.stopPropagation();
+        show(menu, false);
+        menu.trigger.focus();
+      }
+    });
+  });
 }
 
-function bindWorkspaceInteraction(root, state, handlers, { bindZ = true, onZRight = null, onZLeft = null } = {}) {
-  root.v2WorkspaceInteractionDispose?.();
-  const fallbackF = accountRootForTab(state);
-  const activeF = GLOBAL_ACCOUNT_ROOTS.some((item) => item.id === state.accountDeckActive)
-    ? state.accountDeckActive
-    : fallbackF;
-  state.accountDeckActive = activeF;
-  const dispose = initV2WorkspaceInteraction(root, {
-    activeId: activeF,
-    deckOpen: state.accountDeckOpen,
-    bindZ,
-    onZRight,
-    onZLeft,
-    onDeckOpenChange: (open) => { state.accountDeckOpen = open; },
-    onRootSelect: (id) => {
-      if (!GLOBAL_ACCOUNT_ROOTS.some((item) => item.id === id)) return;
-      state.accountDeckActive = id;
-      state.accountDeckOpen = false;
-      state.accountZEnter = true;
-      state.accountTab = id;
-      void handlers.render();
+function renderHShell(root, state, handlers, { title = '', body = '', tools = '', headerActions = '', home = false, showBack = true, menuActions = {} } = {}) {
+  const photo = accountPhoto(state);
+  const avatar = `<button type="button" class="user-h-avatar" data-user-h-tab="profile" aria-label="Профиль">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : accountIcon('profile')}</button>`;
+  root.innerHTML = `<section class="v2-app user-h-shell" data-v2-app data-user-h-shell>
+    <header class="user-h-header${headerActions ? ' user-h-header--two-rows' : ''}" data-v2-header>
+      <div class="user-h-identity">
+        ${home ? avatar : showBack ? accountControl('back', journalEnabled(state) ? 'Назад в журнал' : 'Назад в обзор', 'data-user-h-tab="home"') : ''}
+        <h1>${escapeHtml(title || accountName(state))}</h1>
+      </div>
+      ${tools ? `<div class="user-h-tools">${tools}</div>` : ''}
+      ${headerActions}
+    </header>
+    <div class="v2-y-host" data-v2-y-host hidden></div>
+    <div class="v2-app__stage user-h-stage">
+      <main class="user-h-body">${body}</main>
+      ${accountNavigation(state)}
+    </div>
+  </section>`;
+  root.querySelectorAll('[data-user-h-tab]').forEach((control) => control.addEventListener('click', () => {
+    const next = control.dataset.userHTab;
+    if (state.accountTab === next) return;
+    state.accountTab = next;
+    if (next === 'contacts') void handlers.onContacts?.();
+    void handlers.render();
+  }));
+  bindAccountMenus(root, Object.assign(menuActions, {
+    integrations: () => openGlobalIntegrations(),
+    journal: () => {
+      const enabled = !journalEnabled(state);
+      setJournalEnabled(state, enabled);
+      state.accountTab = enabled ? 'journal' : 'home';
+      return handlers.render();
+    },
+  }));
+}
+
+
+function accountNavigation(state) {
+  const tab = (id, icon, label) => accountControl(icon, label,
+    `data-user-h-tab="${id}"${state.accountTab === id ? ' aria-current="page"' : ''}`, { caption: true });
+  return `<nav class="user-h-navigation" aria-label="Меню">
+    ${tab('contacts', 'contacts', 'Контакты')}
+    ${journalEnabled(state)
+      ? tab('journal', 'calendar', 'Журнал')
+      : tab('home', 'overview', 'Обзор') + tab('history', 'history', 'История')}
+    ${accountMenu('settings', 'Настройки', [
+      accountOption('integrations', 'Интеграции'),
+      accountOption('journal', 'Личный журнал', { checked: journalEnabled(state) }),
+    ].join(''))}
+  </nav>`;
+}
+
+
+function accountProfileControl() {
+  return accountControl('profile', 'Профиль', 'data-user-h-tab="profile" data-user-h-d');
+}
+
+function overviewBookingRows(records) {
+  return (Array.isArray(records) ? records : []).map((record) => {
+    const date = String(record?.date || '').slice(0, 10);
+    const from = String(record?.from || '00:00').slice(0, 5);
+    const to = String(record?.to || '').slice(0, 5);
+    const starts = Date.parse(`${date}T${from}:00`);
+    let ends = Date.parse(`${date}T${to}:00`);
+    if (!Number.isFinite(ends)) ends = starts;
+    if (Number.isFinite(starts) && ends < starts) {
+      const overnight = new Date(ends);
+      overnight.setDate(overnight.getDate() + 1);
+      ends = overnight.getTime();
+    }
+    return { record, starts, ends };
+  }).filter(({ record, starts }) => Number.isFinite(starts) && !record.deleted
+    && String(record.status || '').toLowerCase() !== 'deleted')
+    .sort((a, b) => a.starts - b.starts);
+}
+
+function activeOverviewBooking({ record, ends }, now) {
+  const state = String(record.status || '').toLowerCase();
+  return ends > now && !record.completed && record.attendance !== 'no-show'
+    && !['cancelled', 'canceled', 'completed', 'no-show'].includes(state);
+}
+
+export function overviewBookings(records, now = Date.now()) {
+  const rows = overviewBookingRows(records);
+  const active = rows.filter((entry) => activeOverviewBooking(entry, now));
+  if (active.length) return active;
+  const last = rows.at(-1);
+  return last ? [{ ...last, past: true }] : [];
+}
+
+function overviewProgramTime(program = {}) {
+  const value = Date.parse(program.issuedAt || program.createdAt || program.fundedAt || '');
+  return Number.isFinite(value) ? value : 0;
+}
+
+function overviewProgramId(program = {}) {
+  return String(program.depositId || '').trim();
+}
+
+function projectOverviewProgramSnapshot(programs, previous, now = Date.now()) {
+  const rows = programs.filter((program) => program?.type === 'deposit' && String(program.status || '').toLowerCase() === 'active' && overviewProgramId(program));
+  const known = new Set((previous?.rows || []).map(overviewProgramId));
+  const firstSeen = new Map(previous?.firstSeen || []);
+  if (previous?.rows) rows.forEach((program) => {
+    const id = overviewProgramId(program);
+    if (!known.has(id)) firstSeen.set(id, now);
+  });
+  return { rows, firstSeen, checkedAt: now };
+}
+
+function overviewIssuedPrograms(relationships, cache) {
+  const entries = new Map();
+  for (const relationship of relationships) {
+    const tenantId = String(relationship?.tenantId || '').trim();
+    if (!tenantId) continue;
+    const snapshot = cache.get(tenantId);
+    for (const program of snapshot?.rows || []) {
+      const id = overviewProgramId(program);
+      const key = JSON.stringify([tenantId, id]);
+      entries.set(key, { key, relationship, program, time: overviewProgramTime(program) || snapshot.firstSeen?.get(id) || 0 });
+    }
+  }
+  return [...entries.values()].sort((a, b) => b.time - a.time);
+}
+
+function overviewDayKey(time = Date.now()) {
+  const date = new Date(time);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((value, index) => String(value).padStart(index ? 2 : 4, '0')).join('-');
+}
+
+function overviewNotes(notes) {
+  return notes.filter((note) => !note.date)
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+function historyNotesTime(note) {
+  const time = Date.parse(note.date ? note.date.slice(0, 10) + 'T00:00:00' : (note.updatedAt || note.createdAt || ''));
+  return Number.isFinite(time) ? time : 0;
+}
+
+function overviewEvents(events, now = Date.now()) {
+  const rows = events.map((event) => {
+    const start = Date.parse(`${event.date}T${event.from || '00:00'}`);
+    const end = new Date(`${event.date}T${event.to || '00:00'}`);
+    if (!event.to || end.getTime() < start) end.setDate(end.getDate() + 1);
+    return { event, start, end: end.getTime() };
+  }).filter(({ event, start }) => !event.deleted
+    && !['deleted', 'cancelled', 'canceled'].includes(String(event.status || '').toLowerCase())
+    && Number.isFinite(start)).sort((a, b) => a.start - b.start);
+  const active = rows.filter(({ end }) => end > now);
+  const last = rows.at(-1);
+  return active.length ? active : last ? [last] : [];
+}
+
+// Three display groups; the key selects the visual variant, not another visit state.
+const USER_VISIT_BADGES = {
+  waiting: { group: 'waiting', key: 'waiting', label: 'Ожидание визита' },
+  confirmed: { group: 'waiting', key: 'confirmed', label: 'Подтверждён' },
+  completed: { group: 'completed', key: 'completed', label: 'Визит завершён' },
+  cancelled: { group: 'cancelled', key: 'cancelled', label: 'Визит отменён' },
+  noShow: { group: 'cancelled', key: 'no-show', label: 'Неявка' },
+  deleted: { group: 'cancelled', key: 'deleted', label: 'Удалён' },
+};
+
+function bookingVisitStatus(record, past, statuses = requestStatuses(record)) {
+  const status = String(record.status || '').toLowerCase();
+  if (record.deleted || status === 'deleted') return USER_VISIT_BADGES.deleted;
+  if (record.attendance === 'no-show' || status === 'no-show' || statuses.visit === 'no-show') return USER_VISIT_BADGES.noShow;
+  if (['cancelled', 'canceled'].includes(status) || statuses.action === 'cancelled') return USER_VISIT_BADGES.cancelled;
+  if (record.completed || status === 'completed' || past) return USER_VISIT_BADGES.completed;
+  if (record.confirmed || status === 'confirmed') return USER_VISIT_BADGES.confirmed;
+  return USER_VISIT_BADGES.waiting;
+}
+
+function bookingVenueKey(record) {
+  return JSON.stringify([String(record.tenantId || ''), String(record.workplaceId || record.workplaceKey || '')]);
+}
+
+function bookingMiniCardAppearance(record, state, projection, past) {
+  const tenantId = String(record.tenantId || '');
+  const workplaceKey = String(record.workplaceId || record.workplaceKey || '');
+  const relationship = (state.relationships || []).find((link) => String(link.tenantId || '') === tenantId);
+  const knownWorkplace = workplaceKey && relationship?.workplaces?.find((item) => String(item.key || item.id || '') === workplaceKey);
+  const venue = visitPlace(record, projection || knownWorkplace);
+  return {
+    place: venue.name || venue.address || 'Место не указано',
+    provider: bookingProfessionalName(record, state),
+    visitStatus: bookingVisitStatus(record, past),
+  };
+}
+
+function renderAccountMenu(root, state, handlers) {
+  const records = () => state.accountRecords;
+  const create = (kind) => {
+    const owner = openRecordCreationOwner({ variant: 'x', bottomTitle: kind === 'event' ? 'Событие' : 'Заметка' });
+    if (!owner) return;
+    const today = new Date();
+    const date = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
+    if (kind === 'event') {
+      owner.setShellHeader?.('<div class="record-creation-step-title">Событие</div>');
+      const proposed = new Date(today);
+      proposed.setMinutes(Math.floor(today.getMinutes() / 30) * 30 + 30, 0, 0);
+      if (proposed.getDate() !== today.getDate() || (proposed.getHours() === 23 && proposed.getMinutes() >= 30)) {
+        proposed.setFullYear(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+        proposed.setHours(9, 0, 0, 0);
+      }
+      const timeHint = [proposed.getHours(), proposed.getMinutes()].map((value) => String(value).padStart(2, '0')).join(':');
+      createUserEventFlow({ owner, date: overviewDayKey(proposed.getTime()), timeHint, chooseDate: true,
+        eventActions: accountEventActions, onCreated: (created) => renderEvents(created.id) });
+    } else {
+      owner.setShellHeader?.('<div class="record-creation-step-title">Заметка</div>');
+      createUserNoteFlow({ owner, bottom: true, noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: () => renderNotes() });
+    }
+  };
+  renderHShell(root, state, handlers, {
+    home: true,
+    tools: accountProfileControl(),
+    headerActions: `<div class="user-overview-actions">${accountMenu('more', 'Действия обзора', [
+      accountOption('overview-book', 'Записаться'),
+      accountOption('overview-event', 'Создать событие'),
+      accountOption('overview-note', 'Создать заметку'),
+    ].join(''))}</div>`,
+    body: `<p data-user-h-record-status role="status" hidden></p>
+    <div class="user-overview-content"><div data-user-overview-notes></div><div data-user-overview-bookings></div><div data-user-overview-events></div><div data-user-overview-programs></div></div>`,
+    menuActions: {
+      'overview-book': () => window.dispatchEvent(new CustomEvent('cova:user-record-open-contacts')),
+      'overview-event': () => create('event'),
+      'overview-note': () => create('note'),
     },
   });
-  root.v2WorkspaceInteractionDispose = dispose;
-  return () => { if (root.v2WorkspaceInteractionDispose === dispose) root.v2WorkspaceInteractionDispose = null; dispose?.(); };
+
+  const host = root.querySelector('[data-user-overview-bookings]');
+  const notesHost = root.querySelector('[data-user-overview-notes]');
+  const eventsHost = root.querySelector('[data-user-overview-events]');
+  const programsHost = root.querySelector('[data-user-overview-programs]');
+  const token = getAccountToken();
+  if (state.overviewPrograms?.token !== token) state.overviewPrograms = { token, tenants: new Map() };
+  const programCache = state.overviewPrograms.tenants;
+  const alive = () => host.isConnected && getAccountToken() === token;
+  const venues = state.overviewVenues ||= new Map();
+  const requestedVenues = new Set();
+  const listener = new AbortController();
+  const animatedNotices = new Set();
+  let requests = Promise.resolve();
+  let programLoad = null;
+  let shown = [];
+  const hiddenBookings = new Set();
+  const bookingKey = (tenantId, id) => JSON.stringify([String(tenantId || ''), String(id || '')]);
+  let expiry = null;
+  let calendarExpiry = null;
+  let leadKey = '';
+  let programLead = '';
+  let programItems = [];
+  const venueKey = bookingVenueKey;
+  const recordId = (record) => String(record.id || record.recordId || record.sourceId || '');
+  const professionalRemindersFor = (record) => getServiceUnseenState().items.filter((notice) =>
+    notice.type === 'booking.reminder' && String(notice.tenantId || '') === String(record.tenantId || '')
+      && notice.recordIds?.includes(recordId(record)));
+  const remindersFor = (record) => [
+    ...professionalRemindersFor(record),
+    ...unreadPersonalReminders('record', recordId(record), record.tenantId),
+  ];
+  const openReceipt = (event) => {
+    const card = event.target.closest('[data-user-overview-receipt]');
+    if (!card || !host.contains(card)) return;
+    if (event.type === 'keydown') {
+      if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+    }
+    const entry = shown[Number(card.dataset.userOverviewReceipt)];
+    const record = entry?.record;
+    const control = event.target.closest('[data-user-overview-record-menu]');
+    if (control) {
+      if (event.type === 'click' && record) openUserRecordActions(control, record, {
+        canRemove: Boolean(entry.past), canRepeat: Boolean(entry.past), clipRoot: host.closest('.user-h-body'),
+      });
+      return;
+    }
+    if (record) {
+      void openHistoryReceiptS(record, state, { overview: true, venue: venues.get(venueKey(record)) });
+      if (professionalRemindersFor(record).length) void markRecordsSeen([recordId(record)]);
+      void markPersonalEntitySeen('record', recordId(record), record.tenantId);
+    }
+  };
+  host.addEventListener('click', openReceipt);
+  host.addEventListener('keydown', openReceipt);
+  window.addEventListener('cova:user-record-hidden', ({ detail }) => {
+    if (!detail?.tenantId || !detail?.recordId) return;
+    hiddenBookings.add(bookingKey(detail.tenantId, detail.recordId));
+    renderBookings();
+  }, { signal: listener.signal });
+  void loadJournalHiddenRecords().then((items) => {
+    if (!alive()) return;
+    for (const item of items) hiddenBookings.add(bookingKey(item.tenantId, item.recordId));
+    renderBookings();
+  }).catch(() => {});
+
+  function renderNotes() {
+    if (!alive()) return;
+    const source = targetSourceFor(records);
+    const offset = notesHost.querySelector('[data-v2-horizontal-rail]')?.scrollLeft || 0;
+    const notes = overviewNotes(getAccountNotes());
+    const markup = noteReels(notes, { targetLabel: (note) => noteTargetLabel(note, { source }), showDate: true });
+    if (notesHost.overviewMarkup === markup) return;
+    notesHost.overviewMarkup = markup;
+    notesHost.innerHTML = markup;
+    const rail = notesHost.querySelector('[data-v2-horizontal-rail]');
+    const lead = String(notes[0]?.id || '');
+    if (rail && notesHost.overviewLead === lead) rail.scrollLeft = offset;
+    notesHost.overviewLead = lead;
+    initNoteReels(notesHost, {
+      onOpen: ({ noteId }) => openUserNoteView(noteId, {
+        noteActions: accountNoteActions, targetSource: source, fromOverview: true, onSaved: renderNotes, onDeleted: renderNotes,
+      }),
+    });
+  }
+
+  function renderEvents(createdId = '') {
+    clearTimeout(calendarExpiry);
+    if (!alive()) return;
+    const now = Date.now();
+    const events = overviewEvents(getAccountEvents(), now);
+    const cards = events.map(({ event }) => {
+      const id = escapeHtml(String(event.id || ''));
+      const menu = accountControl('more', 'Действия события', `data-user-overview-event-menu="${id}"`, { menu: true });
+      return `<div class="user-overview-event-card" data-user-overview-event-id="${id}">
+        ${userEventSticker(event, { interactive: true, inlineMoment: true })}${menu}
+      </div>`;
+    }).join('');
+    const markup = cards ? `<section class="user-overview-section"><h2 class="user-overview-section__title">События</h2>${v2HorizontalRail(cards, { className: 'user-overview-events-rail' })}</section>` : '';
+    if (eventsHost.overviewMarkup !== markup) {
+      eventsHost.overviewMarkup = markup;
+      eventsHost.innerHTML = markup;
+    }
+    eventsHost.querySelectorAll('[data-user-event-sticker]').forEach((card) => {
+      const alerts = unreadPersonalReminders('event', card.dataset.userEventSticker);
+      card.toggleAttribute('data-user-overview-reminder', alerts.length > 0);
+      if (alerts.some((item) => !animatedNotices.has(item.id))) {
+        alerts.forEach((item) => animatedNotices.add(item.id));
+        card.setAttribute('data-user-overview-pulse', '');
+      } else if (!alerts.length) {
+        card.removeAttribute('data-user-overview-pulse');
+      }
+    });
+    const tomorrow = new Date(now);
+    tomorrow.setHours(24, 0, 0, 0);
+    const next = Math.min(tomorrow.getTime(), ...events.map(({ end }) => end).filter((end) => end > now));
+    calendarExpiry = setTimeout(() => { renderNotes(); renderEvents(); }, next - now + 1);
+    if (typeof createdId === 'string' && createdId) {
+      const rail = eventsHost.querySelector('[data-v2-horizontal-rail]');
+      const card = Array.from(rail?.children || []).find((item) => item.dataset.userOverviewEventId === createdId);
+      if (card) rail.scrollLeft += card.getBoundingClientRect().left - rail.getBoundingClientRect().left;
+    }
+  }
+  eventsHost.addEventListener('click', (event) => {
+    const menu = event.target.closest('[data-user-overview-event-menu]');
+    if (menu && eventsHost.contains(menu)) {
+      const id = menu.dataset.userOverviewEventMenu;
+      openUserEventActions(menu, accountEventActions.read(id), {
+        eventActions: accountEventActions, onChanged: renderEvents, clipRoot: eventsHost.closest('.user-h-body'),
+      });
+      return;
+    }
+    const card = event.target.closest('[data-user-event-sticker]');
+    const item = card && eventsHost.contains(card) ? accountEventActions.read(card.dataset.userEventSticker) : null;
+    if (item && openUserEventPreviewS(item)) void markPersonalEntitySeen('event', item.id);
+  });
+
+  function renderPrograms() {
+    if (!alive()) return;
+    const relationships = Array.isArray(state.relationships) ? state.relationships : [];
+    programItems = overviewIssuedPrograms(relationships, programCache);
+    const currentRail = programsHost.querySelector('[data-v2-horizontal-rail]');
+    const scroll = currentRail?.scrollLeft || 0;
+    const nextLead = programItems[0]?.key || '';
+    const cards = programItems.map(({ program }, index) =>
+      contactProgramCard(program, { actionData: `data-user-overview-program-index="${index}"` }));
+    const markup = cards.length ? `<section class="user-overview-section"><h2 class="user-overview-section__title">Программы</h2>${entityCardRail(cards)}</section>` : '';
+    if (programsHost.overviewMarkup !== markup) {
+      programsHost.overviewMarkup = markup;
+      programsHost.innerHTML = markup;
+    }
+    const rail = programsHost.querySelector('[data-v2-horizontal-rail]');
+    if (rail && programLead === nextLead) rail.scrollLeft = scroll;
+    else if (rail) rail.scrollLeft = 0;
+    programLead = nextLead;
+  }
+  programsHost.addEventListener('click', (event) => {
+    const card = event.target.closest('[data-user-overview-program-index]');
+    if (!card || !programsHost.contains(card)) return;
+    const item = programItems[Number(card.dataset.userOverviewProgramIndex)];
+    if (item) void openGlobalContactDepositQ(item.relationship, item.program, { onStartRecord: handlers.onStartRecord });
+  });
+
+  function loadPrograms() {
+    if (!alive() || programLoad) return;
+    const relationships = Array.isArray(state.relationships) ? state.relationships.slice() : [];
+    programLoad = (async () => {
+      for (const relationship of relationships) {
+        const tenantId = String(relationship?.tenantId || '').trim();
+        if (!tenantId || !alive()) continue;
+        const cached = programCache.get(tenantId);
+        if (cached?.loading) { await cached.loading; renderPrograms(); continue; }
+        if (Date.now() - (cached?.checkedAt || 0) < 60_000) continue;
+        if (!cached && Array.isArray(relationship.programs)) {
+          programCache.set(tenantId, projectOverviewProgramSnapshot(relationship.programs, null));
+          renderPrograms();
+          continue;
+        }
+        const loading = getGlobalAccountContact(tenantId).then((detail) => {
+          if (getAccountToken() !== token) return;
+          if (!Array.isArray(detail?.programs)) throw new Error('Missing program projection');
+          programCache.set(tenantId, projectOverviewProgramSnapshot(detail.programs, cached));
+        }).catch(() => {
+          if (getAccountToken() === token) programCache.set(tenantId, { ...cached, loading: null, checkedAt: Date.now() });
+        });
+        programCache.set(tenantId, { ...cached, loading });
+        await loading;
+        renderPrograms();
+      }
+    })().finally(() => { programLoad = null; });
+  }
+
+  function renderBookings() {
+    clearTimeout(expiry);
+    if (!alive()) return;
+    const now = Date.now();
+    const rail = host.querySelector('[data-v2-horizontal-rail]');
+    const offset = rail?.scrollLeft || 0;
+    shown = overviewBookings((records() || []).filter((record) =>
+      !hiddenBookings.has(bookingKey(record.tenantId, recordId(record)))), now);
+    const lead = shown[0]?.record;
+    const newLead = lead ? JSON.stringify([lead.tenantId, recordId(lead)]) : '';
+    const cards = shown.map(({ record, past }, index) => {
+      const display = bookingMiniCardAppearance(record, state, venues.get(venueKey(record)), past);
+      const reminders = remindersFor(record);
+      const reminder = reminders.length ? ' data-user-overview-reminder' : '';
+      return userRecordMiniCard(record, {
+        showActions: Boolean(past) || canSetUserRecordReminder(record, now),
+        overview: { ...display, data: `data-user-overview-receipt="${index}"${reminder}` },
+      });
+    });
+    const markup = cards.length ? `<section class="user-overview-section"><h2 class="user-overview-section__title">Запись</h2>${cards.length > 1 ? miniCardRail(cards, { className: 'user-overview-records-rail' }) : miniCardStack(cards)}</section>` : '';
+    if (host.overviewMarkup !== markup) {
+      host.overviewMarkup = markup;
+      host.innerHTML = markup;
+    }
+    const nextRail = host.querySelector('[data-v2-horizontal-rail]');
+    if (nextRail && leadKey === newLead) nextRail.scrollLeft = offset;
+    else if (nextRail) nextRail.scrollLeft = 0;
+    leadKey = newLead;
+    shown.forEach(({ record }, index) => {
+      const unread = remindersFor(record).filter((notice) => !animatedNotices.has(notice.id));
+      if (!unread.length) return;
+      unread.forEach((notice) => animatedNotices.add(notice.id));
+      host.querySelector(`[data-user-overview-receipt="${index}"]`)?.setAttribute('data-user-overview-pulse', '');
+    });
+    for (const { record } of shown) {
+      const key = venueKey(record);
+      if (visitPlace(record, venues.get(key)).name || requestedVenues.has(key)) continue;
+      if (!record.tenantId || !(record.workplaceId || record.workplaceKey)) continue;
+      requestedVenues.add(key);
+      requests = requests.then(async () => {
+        if (!alive() || venues.has(key)) return;
+        const place = await loadVisitPlace(record).catch(() => null);
+        if (place && alive()) {
+          venues.set(key, place);
+          renderBookings();
+        }
+      });
+    }
+    const boundaries = shown.flatMap(({ starts, ends }) => [starts, ends]).filter((time) => time > now);
+    if (boundaries.length) expiry = setTimeout(renderBookings, Math.min(2147483647, Math.min(...boundaries) - now + 1));
+  }
+
+  const personalChanged = () => {
+    if (!alive()) return;
+    renderBookings();
+    renderEvents();
+    syncPersonalReminderDot(root.querySelector('[data-user-h-notifications]') || root.querySelector('[data-user-h-d]'));
+  };
+  const refresh = () => { renderBookings(); renderNotes(); renderEvents(); renderPrograms(); loadPrograms(); void refreshPersonalReminders().then(personalChanged); };
+  host.userOverviewRefresh = refresh;
+  window.addEventListener('va-tools:service-unseen', renderBookings, { signal: listener.signal });
+  window.addEventListener(PERSONAL_REMINDERS_EVENT, personalChanged, { signal: listener.signal });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); }, { signal: listener.signal });
+  const programRefresh = setInterval(() => {
+    if (!document.hidden) { loadPrograms(); void refreshPersonalReminders(); }
+  }, 60_000);
+  root.accountOverviewDispose = () => { clearTimeout(expiry); clearTimeout(calendarExpiry); clearInterval(programRefresh); listener.abort(); };
+  refresh();
+  void loadAccountNotes().then(renderNotes).catch(() => {});
+  void loadAccountEvents().then(renderEvents).catch(() => {});
+  handlers.onContacts?.();
+  handlers.onRecords?.();
 }
 
 function relationshipProfile(relationship = {}) {
@@ -192,44 +695,21 @@ function relationshipTitle(relationship = {}) {
   return [profile.name, profile.surname].filter(Boolean).join(' ').trim() || 'Профиль';
 }
 
-// Core projects the precise Professional card: its nine lines, ordered values,
-// photo and crop. User must never rearrange or fill any missing positioned field.
-// A legacy fallback is used only while an older API omits card entirely.
-// Never treat a projected card with nine EMPTY rows as a configured
-// Professional design. The source appearance may still be present on the
-// public profile/workplace when the projection is incomplete.
-function professionalContactCard(card = null, source = {}) {
-  const configured = hasConfiguredEntityCardAppearance(card?.appearance)
-    ? card.appearance
-    : hasConfiguredEntityCardAppearance(source.appearance) ? source.appearance : null;
-  if (!configured) return null;
-  const projectedFields = Array.isArray(card?.fields) ? card.fields : [];
-  // When the projection lost ALL values, restore only already-public fields
-  // from the same payload. Never infer positions or expose private fields.
-  const hasProjectedValues = projectedFields.some((item) => String(item?.text ?? '').trim() !== '');
-  const fields = hasProjectedValues ? projectedFields
-    : Array.isArray(source.fields) ? source.fields : projectedFields;
+// Professional owns the published card. Empty lines, values, and photo are intentional.
+function professionalContactCard(card = null) {
   return {
-    appearance: configured,
-    fields,
-    image: String(card?.photo || source.image || ''),
-    imagePosition: String(card?.photoPosition || source.imagePosition || '50% 50%'),
+    appearance: card?.appearance && typeof card.appearance === 'object' && !Array.isArray(card.appearance)
+      ? card.appearance : { lines: [] },
+    fields: Array.isArray(card?.fields) ? card.fields : [],
+    image: String(card?.photo ?? ''),
+    imagePosition: String(card?.photoPosition || '50% 50%'),
   };
 }
 
 function relationshipCard(relationship = {}, { interactive = true, data = '' } = {}) {
   const profile = relationshipProfile(relationship);
   const title = relationshipTitle(relationship);
-  const supplied = {
-    appearance: profile.cardAppearance,
-    fields: profileCardFields(profile, []),
-    image: String(profile.photo || ''),
-    imagePosition: `${Number(profile.photoCropX ?? 50)}% ${Number(profile.photoCropY ?? 50)}%`,
-  };
-  const view = professionalContactCard(profile.card, supplied) || {
-    ...supplied,
-    appearance: profileCardAppearance(profile),
-  };
+  const view = professionalContactCard(profile.card);
   return entityVisualCard({
     ...view,
     interactive,
@@ -274,31 +754,8 @@ function bindGlobalRelationships(root, state, handlers) {
     const tenantId = String(node.dataset.globalRelationship || '');
     if (!tenantId) return;
     state.accountSelectedContactTenantId = tenantId;
-    state.accountDeckActive = 'contacts';
-    state.accountDeckOpen = false;
-    void openGlobalContactDetailZ(root, state, handlers);
+    void openGlobalContactDetail(root, state, handlers);
   });
-}
-
-function bindGlobalProfileSettingsEntry(root, state, handlers) {
-  root.querySelector('[data-account-profile-settings]')?.addEventListener('click', () => {
-    if (document.querySelector('[data-account-profile-settings-menu]')) return;
-    openGlobalProfileSettingsMenu(state, handlers);
-  });
-}
-
-function syncGlobalProfileHeader(root, state, handlers) {
-  const current = root.querySelector('[data-v2-header]');
-  if (!current) return;
-  current.outerHTML = v2Header({
-    a: {
-      kind: 'avatar',
-      label: accountName(state),
-      image: accountPhoto(state),
-    },
-    b: accountName(state),
-  });
-  bindGlobalProfileSettingsEntry(root, state, handlers);
 }
 
 function accountProfileData(state) {
@@ -318,23 +775,58 @@ async function saveAccountPhoto(state, value) {
   return account;
 }
 
-function openAccountPhotoSettings(state, handlers) {
-  return openSharedPhotoAction({
-    photo:accountPhoto(state),
-    onReplace:async(src)=>{
-      await saveAccountPhoto(state,src);
-      await handlers.render?.();
+
+function accountPhotoOptions(state) {
+  return accountPhoto(state)
+    ? accountOption('photo-pick', 'Заменить фото') + accountOption('photo-delete', 'Удалить фото', { danger: true })
+    : accountOption('photo-pick', 'Загрузить фото');
+}
+
+function openProfileCardEditor(root, state, handlers) {
+  if (document.querySelector('[data-account-personal-form]')) return;
+  let changed = false;
+  let photoPending = false;
+  const editor = openAccountPersonalDataZ(root, state, {
+    headerActions: accountMenu('photo', 'Фото', accountPhotoOptions(state)),
+    onClosed: () => queueMicrotask(() => { if (changed) void handlers.render?.(); }),
+    onSaved: () => {
+      changed = false;
+      return handlers.render?.();
     },
-    onDelete:async()=>{
-      await saveAccountPhoto(state,'');
-      await handlers.render?.();
-    },
-    onError:(error)=>openNotice({
-      title:'Фото не сохранено',
-      message:accountErrorMessage(error,'Не удалось изменить фото'),
-      action:'Закрыть',
-      variant:'technical',
-    }),
+  });
+  if (!editor) return;
+  const form = editor.querySelector('[data-account-personal-form]');
+  const save = editor.querySelector('[data-account-personal-save]');
+  const trigger = editor.querySelector('[data-user-h-menu-toggle]');
+  const panel = editor.querySelector('[data-user-h-dropdown]');
+  form?.addEventListener('submit', (event) => {
+    if (!photoPending) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  const updatePhoto = async (remove) => {
+    if (photoPending || save?.disabled) return;
+    photoPending = true;
+    if (save) save.disabled = true;
+    if (trigger) trigger.disabled = true;
+    try {
+      const file = remove ? '' : await selectPhotoFile();
+      if (!editor.isConnected || (!remove && !file)) return;
+      await saveAccountPhoto(state, file);
+      changed = true;
+      if (panel?.isConnected) panel.innerHTML = accountPhotoOptions(state);
+      else void handlers.render?.();
+    } catch (error) {
+      openNotice({ title: 'Фото не сохранено', message: accountErrorMessage(error, 'Не удалось изменить фото'), action: 'Закрыть', variant: 'technical' });
+    } finally {
+      photoPending = false;
+      if (save) save.disabled = false;
+      if (trigger) trigger.disabled = false;
+    }
+  };
+  bindAccountMenus(editor, {
+    'photo-pick': () => updatePhoto(false),
+    'photo-delete': () => updatePhoto(true),
   });
 }
 
@@ -351,14 +843,62 @@ async function loadGlobalNotificationState() {
   return { pushState, emailState };
 }
 
+function syncPersonalReminderDot(control) {
+  if (!control?.isConnected) return;
+  const count = personalReminders().filter((item) => !item.readAt).length;
+  const label = control.dataset.personalReminderLabel || control.getAttribute('aria-label') || 'Уведомления';
+  control.dataset.personalReminderLabel = label;
+  control.toggleAttribute('data-user-personal-unseen', count > 0);
+  control.setAttribute('aria-label', count ? `${label}: непрочитанных напоминаний ${count}` : label);
+}
+
+function personalReminderHistoryMarkup() {
+  const reminders = personalReminders();
+  if (!reminders.length) return '';
+  return v2ListEntries(reminders.map((item) => {
+    const date = new Date(item.occurredAt || item.scheduledFor);
+    return v2ListEntry({
+      overline: item.title,
+      title: item.body || item.title,
+      rightTop: item.readAt ? '' : 'Новое',
+      rightBottom: Number.isFinite(date.getTime()) ? shortDateTime(date) : '',
+      data: `data-user-reminder-notice="${escapeHtml(item.id)}"`,
+    });
+  }));
+}
+
+async function openPersonalReminderNotice(notice, state, session) {
+  if (notice.entityType === 'event') {
+    await loadAccountEvents().catch(() => []);
+    if (getAccountToken() !== session) return null;
+    const event = accountEventActions.read(notice.entityId);
+    if (event) return openUserEventPreviewS(event);
+  } else if (notice.entityType === 'note') {
+    await loadAccountNotes().catch(() => []);
+    if (getAccountToken() !== session) return null;
+    const note = accountNoteActions.read(notice.entityId);
+    if (note) return openUserNoteView(note, {
+      noteActions: accountNoteActions, targetSource: targetSourceFor(() => state.accountRecords), fromOverview: true,
+    });
+  } else if (notice.entityType === 'record') {
+    const record = (state.accountRecords || []).find((item) => String(item.tenantId || '') === notice.tenantId
+      && String(item.id || item.recordId || item.sourceId || '') === notice.entityId);
+    if (record) return openHistoryReceiptS(record, state);
+  }
+  return openNotice({ title: notice.title, message: notice.body });
+}
+
 async function openGlobalAccountControls(root, state) {
+  const session = getAccountToken();
   const existing = root.querySelector('[data-account-controls-modal]');
   if (existing) return existing;
 
   const [notificationState, platformState] = await Promise.all([
     loadGlobalNotificationState(),
     getGlobalAccountPlatformState().catch(() => null),
+    refreshPersonalReminders(),
   ]);
+  if (getAccountToken() !== session) return null;
   const pushSupported = Boolean(notificationState.pushState?.supported && notificationState.pushState?.enabled);
   const pushSubscribed = Boolean(notificationState.pushState?.subscribed);
   const emailAvailable = notificationState.emailState?.unavailable !== true;
@@ -419,7 +959,7 @@ async function openGlobalAccountControls(root, state) {
         disabled: true,
         data: 'data-account-notification-email-status',
       },
-    ]))}
+    ]) + '<div data-user-personal-reminder-history>' + personalReminderHistoryMarkup() + '</div>')}
     ${v2Section('Документы', platformDocuments)}
   </div>`;
 
@@ -428,6 +968,24 @@ async function openGlobalAccountControls(root, state) {
     title: 'Документы / Уведомления',
     className: 'modal--account-controls',
   }));
+
+  const reminderHistory = layer?.querySelector('[data-user-personal-reminder-history]');
+  reminderHistory?.addEventListener('click', async (event) => {
+    const target = event.target.closest('[data-user-reminder-notice]');
+    if (!target || target.disabled || getAccountToken() !== session) return;
+    const notice = personalReminders().find((item) => item.id === target.dataset.userReminderNotice);
+    if (!notice) return;
+    target.disabled = true;
+    try {
+      await openPersonalReminderNotice(notice, state, session);
+      if (getAccountToken() === session) await markPersonalRemindersSeen([notice.id]);
+    } finally {
+      if (getAccountToken() === session && reminderHistory.isConnected) {
+        reminderHistory.innerHTML = personalReminderHistoryMarkup();
+        syncPersonalReminderDot(document.querySelector('[data-user-h-notifications]'));
+      }
+    }
+  });
 
   layer?.querySelector('[data-account-notification-push]')?.addEventListener('change', async (event) => {
     const control = event.currentTarget;
@@ -470,8 +1028,10 @@ async function openGlobalAccountControls(root, state) {
 function confirmDeleteAccount(state, handlers) {
   const content = `<div class="form-grid">
     <div class="muted">Все действующие согласия будут отозваны. Профиль станет недоступен, исторические данные сохранятся.</div>
-    ${button('Удалить профиль', { variant: 'critical', data: 'data-account-delete-confirm' })}
-    ${button('Отмена', { variant: 'outline', data: 'data-account-delete-cancel' })}
+    <div class="modal-actions">
+      ${button('Удалить профиль', { variant: 'critical', data: 'data-account-delete-confirm' })}
+      ${button('Отмена', { variant: 'outline', data: 'data-account-delete-cancel' })}
+    </div>
   </div>`;
   const layer = mountModal(document.body, modal(content, { variant: 'x', title: 'Удалить профиль' }));
   layer?.querySelector('[data-account-delete-cancel]')?.addEventListener('click', () => layer.v2Close?.());
@@ -493,65 +1053,41 @@ function confirmDeleteAccount(state, handlers) {
   });
 }
 
-function openGlobalProfileSettingsMenu(state, handlers) {
-  return openSharedProfileSettingsMenu({
-    actions:[
-      {id:'photo',label:'Фото',onSelect:()=>openAccountPhotoSettings(state,handlers)},
-      {id:'password',label:'Изменить пароль',onSelect:()=>openAccountPasswordSettings(state)},
-      {id:'controls',label:'Документы / Уведомления',onSelect:()=>void openGlobalAccountControls(document.body,state)},
-      {id:'logout',label:'Выход',variant:'danger',onSelect:()=>handlers.onLogout?.()},
-      {id:'delete',label:'Удалить профиль',variant:'critical',onSelect:()=>confirmDeleteAccount(state,handlers)},
-    ],
-    data:'data-account-profile-settings-menu',
-  });
-}
-
-async function renderGlobalProfile(root, state, handlers) {
-  const header = v2Header({
-    a: { kind: 'avatar', label: accountName(state), image: accountPhoto(state) },
-    b: accountName(state),
-  });
-  renderV2Shell(root, state, {
-    header,
-    v: { data: 'data-account-profile-settings', aria: 'Настройки профиля' },
+function renderGlobalProfile(root, state, handlers, { settings = false } = {}) {
+  renderHShell(root, state, handlers, {
+    title: 'Профиль',
+    tools: [
+      accountControl('bell', 'Документы и уведомления', 'data-user-h-notifications'),
+      accountMenu('account', 'Действия профиля', [
+        accountOption('password', 'Изменить пароль', { icon: 'key' }),
+        accountOption('logout', 'Выйти', { icon: 'exit', danger: true }),
+        accountOption('delete', 'Удалить профиль', { icon: 'trash', danger: true }),
+      ].join('')),
+    ].join(''),
     body: entityCardStack([profileSummary(state)]),
+    menuActions: {
+      password: () => openAccountPasswordSettings(state),
+      logout: () => handlers.onLogout?.(),
+      delete: () => confirmDeleteAccount(state, handlers),
+    },
   });
-  bindWorkspaceInteraction(root, state, handlers);
-  bindGlobalProfileSettingsEntry(root, state, handlers);
-
-  root.querySelector('[data-account-profile-card]')?.addEventListener('click', () => {
-    if (root.querySelector('.account-personal-data-z')) return;
-    const editor = openAccountPersonalDataZ(root, state, {
-      onDirtyChange: (dirty) => {
-        if (editor) editor.dataset.accountDirty = dirty ? 'true' : 'false';
-        syncGlobalProfileHeader(root, state, handlers);
-      },
-      onClosed: () => syncGlobalProfileHeader(root, state, handlers),
-      onSaved: () => handlers.render?.(),
-    });
-    if (editor) editor.dataset.accountDirty = 'false';
-    syncGlobalProfileHeader(root, state, handlers);
-  });
+  const notifications = root.querySelector('[data-user-h-notifications]');
+  syncPersonalReminderDot(notifications);
+  void refreshPersonalReminders().then(() => syncPersonalReminderDot(notifications));
+  notifications?.addEventListener('click', () => void openGlobalAccountControls(document.body, state));
+  root.querySelector('[data-account-profile-card]')?.addEventListener('click', () => openProfileCardEditor(root, state, handlers));
+  if (settings) root.querySelector('.user-h-tools [data-user-h-menu-toggle]')?.click();
 }
 
-async function renderGlobalIntegrations(root, state, handlers) {
-  const header = v2Header({
-    a: { kind: 'avatar', label: accountName(state), image: accountPhoto(state) },
-    b: 'Интеграции',
-  });
-  renderV2Shell(root, state, {
-    header,
-    body: '<div data-account-calendar-integrations-root></div>',
-  });
-  bindWorkspaceInteraction(root, state, handlers);
-  const host = root.querySelector('[data-account-calendar-integrations-root]');
+async function openGlobalIntegrations() {
+  const layer = mountModal(document.body, modal('<div data-account-calendar-integrations-root></div>', {
+    title: 'Интеграции',
+    variant: 'q',
+    className: 'user-integrations-q',
+  }));
+  const host = layer?.querySelector('[data-account-calendar-integrations-root]');
   if (host) await renderAccountCalendarIntegrations(host);
-}
-
-async function renderGlobalProfileSettings(root, state, handlers) {
-  state.accountTab = 'profile';
-  await renderGlobalProfile(root, state, handlers);
-  openGlobalProfileSettingsMenu(state, handlers);
+  return layer;
 }
 
 function disposeGlobalAccountJournal(root) {
@@ -559,51 +1095,188 @@ function disposeGlobalAccountJournal(root) {
   root.accountJournalDispose = null;
 }
 
-async function renderGlobalJournal(root, state, handlers) {
-  disposeGlobalAccountJournal(root);
-  const header = v2Header({
-    a: { kind: 'avatar', label: accountName(state), image: accountPhoto(state) },
-    b: 'Журнал',
+const HISTORY_FILTERS = [
+  ['all', 'Всё'], ['records', 'Записи'], ['events', 'События'], ['deleted', 'Удалённые записи'],
+];
+const HISTORY_SORT = [
+  ['newest', 'Сначала новые'], ['oldest', 'Сначала старые'],
+];
+
+function accountListQuery({ section, placeholder, status = '' }) {
+  const label = section === 'contact' ? 'Поиск по имени, телефону или email' : 'Поиск в истории';
+  return `<form class="user-account-query user-${section}-search" data-user-${section}-search role="search">
+    <div class="ui-header-query">
+      <div class="ui-search-field">${field({ name: section === 'contact' ? 'accountContactSearch' : 'accountHistorySearch', type: 'search', placeholder, autocomplete: 'off', data: `data-account-${section}-search aria-label="${escapeHtml(label)}"` })}</div>
+      <div data-user-${section}-filter>${accountMenu('filter', 'Фильтр', '', { compact: true })}</div>
+      <div data-user-${section}-sort>${accountMenu('sort', 'Сортировка', '', { compact: true })}</div>
+    </div>${status}
+  </form>`;
+}
+
+function bindHistoryQuery(root, menuActions, query, refresh) {
+  const toolbar = root.querySelector('[data-user-history-search]');
+  const drawOptions = (key, values) => {
+    const owner = toolbar.querySelector(`[data-user-history-${key}]`);
+    owner.querySelector('[data-user-h-dropdown]').innerHTML = values.map(([value, label]) => {
+      const action = `history-${key}-${value}`;
+      menuActions[action] = () => {
+        if (query[key] === value) return;
+        query[key] = value;
+        drawOptions(key, values);
+        owner.querySelector('[data-user-h-menu-toggle]').focus({ preventScroll: true });
+        refresh();
+      };
+      return accountOption(action, label, { checked: query[key] === value });
+    }).join('');
+    owner.querySelector('[data-user-h-menu-toggle]').classList.toggle('is-active', query[key] !== values[0][0]);
+  };
+  drawOptions('filter', HISTORY_FILTERS);
+  drawOptions('sort', HISTORY_SORT);
+  const input = toolbar.querySelector('[data-account-history-search]');
+  input.addEventListener('input', () => {
+    query.text = input.value;
+    refresh();
   });
-  renderV2Shell(root, state, {
-    header,
-    body: '<div data-account-journal-root></div>',
+  toolbar.addEventListener('submit', (event) => {
+    event.preventDefault();
+    input.blur();
+  });
+}
+
+function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
+  const historyQuery = history ? { text: '', filter: 'all', sort: 'newest' } : null;
+  const menuActions = {};
+  renderHShell(root, state, handlers, {
+    title: history ? 'История' : 'Личный журнал',
+    menuActions,
+    home: !history,
+    showBack: !history,
+    tools: history ? '' : accountProfileControl(),
+    body: history
+      ? `<div class="user-history-screen">
+        ${accountListQuery({ section: 'history', placeholder: 'Поиск по истории' })}
+        <div class="user-history-selection" data-history-selection-toolbar>
+          <div class="user-history-selection__counts">
+            ${selectionCheckbox({ value: 'all', label: 'Выбрать всё' })}
+            <span data-history-count aria-hidden="true">0 / 0</span>
+            <span class="sr-only" data-history-count-label role="status">Всего 0, выбрано 0</span>
+          </div>
+          ${button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-history-remove-selected hidden' })}
+        </div>
+        <div data-user-history-notes></div>
+        <section class="user-h-history"><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>
+      </div>`
+      : `<p class="user-h-journal-note">Это твой календарь, не расписание специалиста.</p>
+        <section class="user-h-journal"><div data-user-h-journal-nav></div><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>`,
   });
   const journalRoot = root.querySelector('[data-account-journal-root]');
-  if (journalRoot) {
-    const workplaceNames = new Map((Array.isArray(state.relationships) ? state.relationships : [])
-      .flatMap((relationship) => (Array.isArray(relationship.workplaces) ? relationship.workplaces : [])
-        .map((workplace) => [
-          JSON.stringify([String(relationship.tenantId || ''), String(workplace.key || '')]),
-          String(workplace.name || ''),
-        ])));
-    root.accountJournalDispose = renderJournal(journalRoot, {
-      context: 'account',
-      initialDate: state.accountJournalDate instanceof Date ? state.accountJournalDate : undefined,
-      records: () => (Array.isArray(state.accountRecords) ? state.accountRecords : []).map((record) => ({
-        ...record,
-        workplaceName: String(record.workplaceName || '') || workplaceNames.get(JSON.stringify([
-          String(record.tenantId || ''), String(record.workplaceId || record.workplaceKey || ''),
-        ])) || '',
-      })),
-    }) || null;
+  const historyNotes = root.querySelector('[data-user-history-notes]');
+  const historyVenues = history ? (state.overviewVenues ||= new Map()) : null;
+  const requestedHistoryVenues = new Set();
+  const historyToken = getAccountToken();
+  let historyRequests = Promise.resolve();
+  function historyRecordAppearance(record) {
+    const key = bookingVenueKey(record);
+    const cached = historyVenues.get(key);
+    const past = !overviewBookingRows([record]).some((entry) => activeOverviewBooking(entry, Date.now()));
+    const display = bookingMiniCardAppearance(record, state, cached, past);
+    if (!cached && display.place === 'Место не указано' && record.tenantId
+      && (record.workplaceId || record.workplaceKey) && !requestedHistoryVenues.has(key)) {
+      requestedHistoryVenues.add(key);
+      historyRequests = historyRequests.then(async () => {
+        if (!journalRoot.isConnected || getAccountToken() !== historyToken || historyVenues.has(key)) return;
+        const place = await loadVisitPlace(record).catch(() => null);
+        if (!place || !journalRoot.isConnected || getAccountToken() !== historyToken) return;
+        historyVenues.set(key, place);
+        journalRoot.userJournalRefresh?.();
+      });
+    }
+    return display;
   }
-  bindWorkspaceInteraction(root, state, handlers);
+  const workplaceNames = new Map((Array.isArray(state.relationships) ? state.relationships : [])
+    .flatMap((relationship) => (Array.isArray(relationship.workplaces) ? relationship.workplaces : [])
+      .map((workplace) => [
+        JSON.stringify([String(relationship.tenantId || ''), String(workplace.key || '')]),
+        String(workplace.name || ''),
+      ])));
+  handlers.onRecords?.();
+  root.accountJournalDispose = renderJournal(journalRoot, {
+    context: 'account',
+    historyOnly: history,
+    historyQuery,
+    onOpenHistoryReceipt: history ? (record) => {
+      void markPersonalEntitySeen('record', record.id || record.recordId || record.sourceId, record.tenantId);
+      return openHistoryReceiptS(record, state);
+    } : null,
+    historySelectionToolbar: history ? root.querySelector('[data-history-selection-toolbar]') : null,
+    historyRecordAppearance: history ? historyRecordAppearance : null,
+    navigationRoot: root.querySelector('[data-user-h-journal-nav]'),
+    initialView: history ? 'list' : undefined,
+    initialDate: state.accountJournalDate instanceof Date ? state.accountJournalDate : undefined,
+    records: () => (Array.isArray(state.accountRecords) ? state.accountRecords : []).map((record) => ({
+      ...record,
+      workplaceName: String(record.workplaceName || '') || workplaceNames.get(JSON.stringify([
+        String(record.tenantId || ''), String(record.workplaceId || record.workplaceKey || ''),
+      ])) || '',
+    })),
+  }) || null;
+  if (historyNotes) {
+    void refreshPersonalReminders();
+    const drawNotes = () => {
+      if (!historyNotes.isConnected || !state.account) return;
+      const records = targetSourceFor(() => state.accountRecords);
+      const notes = getAccountNotes().sort((a, b) => historyNotesTime(b) - historyNotesTime(a)
+        || String(b.createdAt).localeCompare(String(a.createdAt)));
+      const scroll = historyNotes.querySelector('[data-v2-horizontal-rail]')?.scrollLeft || 0;
+      historyNotes.innerHTML = noteReels(notes, { showDate: true, targetLabel: (note) => noteTargetLabel(note, { source: records }) });
+      const rail = historyNotes.querySelector('[data-v2-horizontal-rail]');
+      const lead = String(notes[0]?.id || '');
+      if (rail && historyNotes.leadNote === lead) rail.scrollLeft = scroll;
+      historyNotes.leadNote = lead;
+      initNoteReels(historyNotes, { onOpen: ({ noteId }) => {
+        if (openUserNoteView(noteId, {
+          noteActions: accountNoteActions, targetSource: records, fromOverview: true, onSaved: drawNotes, onDeleted: drawNotes,
+        })) void markPersonalEntitySeen('note', noteId);
+      } });
+    };
+    drawNotes();
+    void loadAccountNotes().then(drawNotes).catch(() => {});
+  }
+  if (historyQuery) bindHistoryQuery(root, menuActions, historyQuery, () => {
+    journalRoot.closest('.user-h-history').scrollTop = 0;
+    journalRoot.userJournalRefresh?.();
+  });
 }
 
-function relationshipSearchText(relationship = {}) {
-  return relationshipTitle(relationship).toLocaleLowerCase('ru-RU');
+
+function displayContactMatches(relationship, raw) {
+  const query = String(raw || '').trim().toLocaleLowerCase('ru-RU');
+  if (!query) return true;
+  const profile = relationshipProfile(relationship);
+  const fields = Array.isArray(profile.card?.fields) ? profile.card.fields : [];
+  const visibleValues = fields
+    .filter((entry) => ['phone', 'email'].includes(String(entry?.value || entry?.key || '')))
+    .map((entry) => String(entry?.text || ''));
+  const searchable = [relationshipTitle(relationship), profile.profession, profile.email, profile.phone, ...visibleValues]
+    .map((part) => String(part || '').toLocaleLowerCase('ru-RU'));
+  if (searchable.some((part) => part.includes(query))) return true;
+  if (!/^[+\d\s().-]+$/.test(query) || !/\d/.test(query)) return false;
+  const digits = (value) => String(value || '').replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7');
+  return [profile.phone, ...visibleValues.filter((value) => /^[+\d\s().-]+$/.test(value))]
+    .some((value) => digits(value).includes(digits(query)));
 }
 
-function contactsBody(relationships = [], query = '') {
-  const needle = String(query || '').trim().toLocaleLowerCase('ru-RU');
-  const filtered = needle
-    ? relationships.filter((relationship) => relationshipSearchText(relationship).includes(needle))
-    : relationships;
-  if (!filtered.length) {
-    return emptyState(needle ? 'Ничего не найдено' : 'Контактов пока нет', needle ? 'Измени имя в поиске.' : 'Новые контакты появятся здесь.');
+function exactDirectoryPhone(value) {
+  const query = String(value || '').trim();
+  if (!/^\+?[\d\s().-]+$/.test(query)) return '';
+  const digits = query.replace(/\D/g, '');
+  if (query.startsWith('+')) {
+    if (!/^[1-9]\d{9,14}$/.test(digits) || (digits.startsWith('7') && digits.length !== 11)) return '';
+    return '+' + digits;
   }
-  return entityCardStack(filtered.map(relationshipCard));
+  if (/^[78]\d{10}$/.test(digits)) return '+7' + digits.slice(1);
+  if (/^\d{10}$/.test(digits)) return '+7' + digits;
+  return '';
 }
 
 async function refreshRelationships(state) {
@@ -625,14 +1298,20 @@ async function getContactRecordAllowed(tenantId) {
   }
 }
 
-function syncContactRecordAction(layer, tenantId, handlers, allowed) {
-  const host = layer?.querySelector('[data-global-contact-record-action]');
-  if (!host) return;
-  host.innerHTML = allowed
-    ? `<div class="modal-actions">${button('Записаться', { data: 'data-global-contact-record' })}</div>`
+function syncContactRecordAction(layer, tenantId, handlers, allowed, relationship, state) {
+  const book = allowed ? button('Записаться', {
+    className: 'ui-button--header-action',
+    data: 'data-global-contact-record',
+  }) : '';
+  const settings = relationship
+    ? accountControl('more', 'Настройки контакта', 'data-global-contact-settings')
     : '';
-  host.querySelector('[data-global-contact-record]')?.addEventListener('click', () => {
+  const actions = setSurfaceHeaderActions(layer, book + settings);
+  actions?.querySelector('[data-global-contact-record]')?.addEventListener('click', () => {
     handlers.onStartRecord?.(tenantId);
+  });
+  actions?.querySelector('[data-global-contact-settings]')?.addEventListener('click', () => {
+    openGlobalContactSettings(state, handlers, relationship, layer);
   });
 }
 
@@ -644,151 +1323,261 @@ async function openContactConsentQ(state, handlers, relationship, detailLayer) {
     getRecordAllowed: () => getContactRecordAllowed(tenantId),
     onRecord: () => handlers.onStartRecord?.(tenantId),
     onChanged: async (_documentId, { recordAllowed } = {}) => {
-      syncContactRecordAction(detailLayer, tenantId, handlers, Boolean(recordAllowed));
+      syncContactRecordAction(detailLayer, tenantId, handlers, Boolean(recordAllowed), relationship, state);
       await refreshRelationships(state).catch(() => []);
     },
   });
 }
 
-function systemSearchResults(results = []) {
-  if (!results.length) return emptyState('Ничего не найдено', 'Проверь номер телефона.');
-  return results.map((relationship, index) => {
-    const status = relationship?.connected ? '<div class="muted">Уже в контактах</div>' : '';
-    return `<div class="form-grid" data-account-system-result="${index}">${relationshipCard(relationship, { interactive: false })}${status}</div>`;
-  }).join('');
-}
 
-function openGlobalSystemSearch(state, handlers) {
-  const content = `<form class="form-grid" data-account-system-search-form>
-    ${field({ label: 'Телефон', name: 'accountSystemPhone', type: 'tel', autocomplete: 'tel', placeholder: '+7 000 000-00-00' })}
-    <div class="form-error" data-account-system-search-error></div>
-    <div data-account-system-search-results></div>
-    ${button('Найти', { data: 'data-account-system-search-action' })}
-  </form>`;
-  const layer = mountModal(document.body, modal(content, { variant: 'x', title: 'Поиск в системе' }));
+function openFoundProfessional(root, state, handlers, relationship) {
+  const tenantId = String(relationship?.tenantId || '').trim();
+  if (!tenantId) return null;
+  const title = relationshipTitle(relationship);
+  const layer = mountModal(document.body, modal(
+    `${entityCardStack([relationshipCard(relationship, { interactive: false })])}<div class="form-error" data-found-professional-error role="status"></div>`,
+    { variant: 'q', title, className: 'account-contact-detail-q' },
+  ));
   if (!layer) return null;
-
-  const form = layer.querySelector('[data-account-system-search-form]');
-  const resultsHost = layer.querySelector('[data-account-system-search-results]');
-  const errorHost = layer.querySelector('[data-account-system-search-error]');
-  const action = layer.querySelector('[data-account-system-search-action]');
-  const phoneInput = form?.querySelector('[name="accountSystemPhone"]');
-  let results = [];
-  let addTarget = null;
-  let actionMode = 'search';
-
-  const setActionMode = (mode = 'search') => {
-    actionMode = mode === 'add' ? 'add' : 'search';
-    if (!action) return;
-    action.textContent = actionMode === 'add' ? 'Добавить' : 'Найти';
-    action.hidden = false;
-    action.disabled = false;
+  const errorHost = layer.querySelector('[data-found-professional-error]');
+  const actions = setSurfaceHeaderActions(layer, [
+    button('Добавить', { variant: 'outline', className: 'ui-button--header-action', data: 'data-found-professional-add' }),
+    button('Записаться', { className: 'ui-button--header-action', data: 'data-found-professional-book' }),
+  ].join(''));
+  const start = () => {
+    layer.v2Close?.();
+    handlers.onStartRecord?.(tenantId);
   };
-
-  const renderResults = () => {
-    if (!resultsHost) return;
-    resultsHost.innerHTML = systemSearchResults(results);
-    addTarget = results.find((relationship) => !relationship?.connected) || null;
-    if (addTarget) setActionMode('add');
-    else if (results.length) {
-      setActionMode('search');
-      if (action) action.hidden = true;
-    } else setActionMode('search');
-  };
-
-  const search = async () => {
-    const phone = String(new FormData(form).get('accountSystemPhone') || '').trim();
+  actions?.querySelector('[data-found-professional-add]')?.addEventListener('click', async (event) => {
+    const control = event.currentTarget;
+    if (control.disabled) return;
     if (errorHost) errorHost.textContent = '';
-    if (resultsHost) resultsHost.innerHTML = '<div class="muted">Поиск…</div>';
-    if (action) action.disabled = true;
+    control.disabled = true;
     try {
-      const payload = await searchGlobalAccountContacts(phone);
-      results = Array.isArray(payload) ? payload : [];
-      renderResults();
-    } catch (error) {
-      results = [];
-      addTarget = null;
-      if (resultsHost) resultsHost.innerHTML = '';
-      if (errorHost) errorHost.textContent = accountErrorMessage(error, 'Не удалось выполнить поиск в системе');
-      setActionMode('search');
-    } finally {
-      if (action && !action.hidden) action.disabled = false;
-    }
-  };
-
-  const add = async () => {
-    const relationship = addTarget;
-    const tenantId = String(relationship?.tenantId || '');
-    if (!tenantId || !action) return;
-    action.disabled = true;
-    if (errorHost) errorHost.textContent = '';
-    try {
+      // This is the existing explicit Add action, not an automatic consent.
       await submitAccountConsents(tenantId, []);
-      await refreshRelationships(state);
-      relationship.connected = true;
-      addTarget = null;
-      renderResults();
-      if (state.accountTab === 'contacts') await handlers.render?.();
+      const current = Array.isArray(state.relationships) ? state.relationships : [];
+      state.relationships = current.some((item) => item?.tenantId === tenantId)
+        ? current : [...current, { ...relationship, connected: true }];
+      root.querySelector('[data-account-contact-list]')?.userContactSearchRefresh?.();
+      control.textContent = 'Добавлено';
+      await refreshRelationships(state).catch(() => []);
+      root.querySelector('[data-account-contact-list]')?.userContactSearchRefresh?.();
     } catch (error) {
-      action.disabled = false;
+      control.disabled = false;
       if (errorHost) errorHost.textContent = accountErrorMessage(error, 'Не удалось добавить контакт');
     }
-  };
-
-  phoneInput?.addEventListener('input', () => {
-    if (!results.length && actionMode === 'search') return;
-    results = [];
-    addTarget = null;
-    if (resultsHost) resultsHost.innerHTML = '';
+  });
+  actions?.querySelector('[data-found-professional-book]')?.addEventListener('click', async (event) => {
+    const control = event.currentTarget;
+    if (control.disabled) return;
+    control.disabled = true;
     if (errorHost) errorHost.textContent = '';
-    setActionMode('search');
-  });
-
-  form?.addEventListener('submit', (event) => {
-    event.preventDefault();
-    if (actionMode === 'add') void add();
-    else void search();
-  });
-  action?.addEventListener('click', (event) => {
-    event.preventDefault();
-    if (actionMode === 'add') void add();
-    else void search();
+    try {
+      const allowed = await getContactRecordAllowed(tenantId);
+      if (!layer.isConnected) return;
+      if (allowed === true) { start(); return; }
+      if (allowed === null) throw new Error('Не удалось проверить доступ к записи. Попробуйте ещё раз.');
+      const consent = await getAccountConsentState(tenantId);
+      if (!layer.isConnected) return;
+      if (consent?.pdnActive === true || !Array.isArray(consent?.consents) || !consent.consents.length) {
+        if (errorHost) errorHost.textContent = 'Онлайн-запись к этому специалисту сейчас недоступна.';
+        return;
+      }
+      await openAccountConsentSettings(state, {
+        tenantId,
+        getRecordAllowed: () => getContactRecordAllowed(tenantId),
+        onRecord: start,
+        onChanged: async () => {
+          await refreshRelationships(state).catch(() => []);
+          root.querySelector('[data-account-contact-list]')?.userContactSearchRefresh?.();
+        },
+      });
+    } catch (error) {
+      if (errorHost) errorHost.textContent = accountErrorMessage(error, 'Не удалось открыть запись');
+    } finally {
+      if (control.isConnected) control.disabled = false;
+    }
   });
   return layer;
 }
 
-function openGlobalContactsSettings(state, handlers) {
-  return openGlobalSystemSearch(state, handlers);
-}
-
-function bindGlobalContactsV(root, state, handlers) {
-  const control = setV2V(root, { data: 'data-global-contacts-settings', aria: 'Действия контактов' });
-  control?.addEventListener('click', () => openGlobalContactsSettings(state, handlers));
-  return control;
-}
-
 async function renderGlobalContacts(root, state, handlers) {
-  const relationships = Array.isArray(state.relationships) ? state.relationships : [];
-  const searchable = relationships.length > 15;
-  const header = v2Header({
-    a: { kind: 'avatar', label: accountName(state), image: accountPhoto(state) },
-    b: 'Контакты',
+  const menuActions = Object.create(null);
+  renderHShell(root, state, handlers, {
+    title: 'Контакты',
+    menuActions,
+    body: `${accountListQuery({
+      section: 'contact',
+      placeholder: 'Имя, телефон или email',
+      status: '<div class="user-contact-search__status" data-user-contact-search-status role="status" aria-live="polite" hidden></div>',
+    })}<div data-account-contact-list></div>`,
   });
-  renderV2Shell(root, state, {
-    header,
-    v: { data: 'data-global-contacts-settings', aria: 'Действия контактов' },
-    body: `${searchable ? field({ name: 'accountContactSearch', type: 'search', placeholder: 'Поиск по имени', autocomplete: 'off', data: 'data-account-contact-search' }) : ''}<div data-account-contact-list>${contactsBody(relationships)}</div>`,
-  });
-  bindWorkspaceInteraction(root, state, handlers);
+  const form = root.querySelector('[data-user-contact-search]');
+  const search = form.querySelector('[data-account-contact-search]');
+  const status = root.querySelector('[data-user-contact-search-status]');
+  const host = root.querySelector('[data-account-contact-list]');
+  let timer = null;
+  let revision = 0;
+  let remote = [];
+  // Coalesce duplicate lookups while staying on this view. No searches are
+  // persisted, and an older reply cannot overwrite a more recent query.
+  let pending = null;
+
+  let pendingPhone = '';
+  const filterPanel = form.querySelector('[data-user-contact-filter] [data-user-h-dropdown]');
+  const sortPanel = form.querySelector('[data-user-contact-sort] [data-user-h-dropdown]');
+  const collator = new Intl.Collator('ru', { sensitivity: 'base' });
+  let profession = state.contactSearchProfession || '';
+  let sort = state.contactSearchSort || '';
+  let directoryResultPhone = '';
+  let directoryResult = null;
+
+  function visibleContacts(relationships) {
+    const filtered = profession ? relationships.filter((item) => relationshipProfile(item).profession === profession) : relationships;
+    if (!sort) return filtered;
+    return [...filtered].sort((a, b) => collator.compare(relationshipTitle(a), relationshipTitle(b)) * (sort === 'desc' ? -1 : 1));
+  }
+
+  function syncMenus(relationships) {
+    const professions = [...new Set(relationships.map((item) => relationshipProfile(item).profession).filter(Boolean))].sort(collator.compare);
+    if (profession && !professions.includes(profession) && state.relationshipsLoaded) {
+      profession = '';
+      state.contactSearchProfession = '';
+    }
+    filterPanel.innerHTML = ['', ...professions].map((value, index) => {
+      const id = 'profession-' + index;
+      menuActions[id] = () => { state.contactSearchProfession = profession = value; update({ immediate: true }); };
+      return accountOption(id, value || 'Все профессии', { checked: value === profession });
+    }).join('');
+    sortPanel.innerHTML = [
+      ['', 'По умолчанию'], ['asc', 'Имя: от А до Я'], ['desc', 'Имя: от Я до А'],
+    ].map(([value, label], index) => {
+      const id = 'sort-' + index;
+      menuActions[id] = () => { state.contactSearchSort = sort = value; update({ immediate: true }); };
+      return accountOption(id, label, { checked: value === sort });
+    }).join('');
+    form.querySelector('[data-user-contact-filter] [data-user-h-menu-toggle]').classList.toggle('is-active', Boolean(profession));
+    form.querySelector('[data-user-contact-sort] [data-user-h-menu-toggle]').classList.toggle('is-active', Boolean(sort));
+  }
+
+  function announce(message) {
+    status.textContent = message;
+    status.hidden = !message;
+  }
+
+  function showCards(relationships, directory = false) {
+    host.innerHTML = entityCardStack(relationships.map((relationship) => {
+      const key = escapeHtml(String(relationship.tenantId || ''));
+      return relationshipCard(relationship, directory ? { data: `data-found-professional="${key}"` } : {});
+    }));
+  }
+
+  function showDirectory(items) {
+    remote = items;
+    const visible = visibleContacts(remote);
+    if (visible.length) {
+      announce('Найдено в приложении');
+      showCards(visible, true);
+    } else {
+      announce(remote.length ? 'Специалист найден, но скрыт фильтром.' : 'По этому номеру специалист не найден.');
+    }
+  }
+
+  async function findDirectory(phone, version) {
+    if (directoryResultPhone === phone && directoryResult) {
+      showDirectory(directoryResult);
+      return;
+    }
+    if (pendingPhone !== phone || !pending) {
+      pendingPhone = phone;
+      const request = searchGlobalAccountContacts(phone);
+      pending = request;
+      void request.catch(() => null).finally(() => { if (pending === request) pending = null; });
+    }
+    try {
+      const result = await pending;
+      if (version !== revision || !host.isConnected || state.accountTab !== 'contacts') return;
+      const seen = new Set();
+      directoryResultPhone = phone;
+      directoryResult = (Array.isArray(result) ? result : []).filter((item) => {
+        const id = String(item?.tenantId || '');
+        if (!id || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+      showDirectory(directoryResult);
+    } catch (error) {
+      if (version !== revision || !host.isConnected || state.accountTab !== 'contacts') return;
+      announce(accountErrorMessage(error, 'Не удалось выполнить поиск. Попробуйте ещё раз.'));
+    }
+  }
+
+  function update({ immediate = false } = {}) {
+    clearTimeout(timer);
+    const version = ++revision;
+    const value = search.value.trim();
+    const relationships = Array.isArray(state.relationships) ? state.relationships : [];
+    remote = [];
+    announce('');
+    syncMenus(relationships);
+    if (!state.relationshipsLoaded) {
+      host.replaceChildren();
+      announce(state.relationshipsError ? 'Не удалось загрузить контакты. Откройте раздел ещё раз.' : 'Загружаем контакты…');
+      return;
+    }
+    const local = relationships.filter((item) => displayContactMatches(item, value));
+    if (local.length) {
+      const visible = visibleContacts(local);
+      if (visible.length) showCards(visible);
+      else {
+        host.replaceChildren();
+        announce('Совпадения в контактах скрыты фильтром.');
+      }
+      return;
+    }
+    if (!value) {
+      host.innerHTML = emptyState('Контактов пока нет', 'Введите полный номер телефона специалиста.');
+      return;
+    }
+    host.replaceChildren();
+    const phone = exactDirectoryPhone(value);
+    if (!phone) {
+      announce(value.includes('@')
+        ? 'Среди ваших контактов такого email нет. Для поиска по всему приложению введите телефон.'
+        : 'Совпадений в контактах нет. Для поиска по всему приложению введите полный номер телефона.');
+      return;
+    }
+    announce('Ищем специалиста…');
+    if (immediate) void findDirectory(phone, version);
+    else timer = setTimeout(() => {
+      if (version === revision && host.isConnected && state.accountTab === 'contacts') void findDirectory(phone, version);
+    }, 500);
+  }
+
   bindGlobalRelationships(root, state, handlers);
-  root.querySelector('[data-global-contacts-settings]')?.addEventListener('click', () => openGlobalContactsSettings(state, handlers));
-  const search = root.querySelector('[data-account-contact-search]');
-  search?.addEventListener('input', () => {
-    const host = root.querySelector('[data-account-contact-list]');
-    if (!host) return;
-    host.innerHTML = contactsBody(relationships, search.value);
-    bindGlobalRelationships(root, state, handlers);
+  host.addEventListener('click', (event) => {
+    const node = event.target.closest('[data-found-professional]');
+    if (!node || !host.contains(node)) return;
+    const tenantId = node.dataset.foundProfessional;
+    const result = remote.find((item) => String(item.tenantId) === tenantId);
+    if (!result) return;
+    const local = state.relationships?.find((item) => String(item.tenantId) === tenantId);
+    if (local || result.connected) {
+      state.accountSelectedContactTenantId = tenantId;
+      void openGlobalContactDetail(root, state, handlers, local || result);
+      return;
+    }
+    openFoundProfessional(root, state, handlers, result);
   });
+  host.userContactSearchRefresh = update;
+  search.addEventListener('input', () => {
+    directoryResultPhone = '';
+    directoryResult = null;
+    update();
+  });
+  form.addEventListener('submit', (event) => { event.preventDefault(); update({ immediate: true }); });
+  update();
 }
 
 function selectedGlobalRelationship(state) {
@@ -856,17 +1645,7 @@ function requestStatuses(request = {}) {
 }
 
 function contactWorkplaceCard(relationship, workplace, { interactive = true } = {}) {
-  const profile = relationshipProfile(relationship);
-  const supplied = {
-    appearance: workplace?.cardAppearance,
-    fields: workplaceCardFields(workplace, profile),
-    image: String(workplace?.photo || ''),
-    imagePosition: `${Number(workplace?.photoCropX ?? 50)}% ${Number(workplace?.photoCropY ?? 50)}%`,
-  };
-  const view = professionalContactCard(workplace?.card, supplied) || {
-    ...supplied,
-    appearance: workplaceCardAppearance(workplace),
-  };
+  const view = professionalContactCard(workplace?.card);
   return entityVisualCard({
     ...view,
     interactive,
@@ -875,41 +1654,16 @@ function contactWorkplaceCard(relationship, workplace, { interactive = true } = 
   });
 }
 
-const CONTACT_PROGRAM_CARD_APPEARANCE = normalizeEntityCardAppearance({
-  lines: [
-    { field: 'title', zone: 'full', align: 'left', size: 'm', color: 'white', bold: true },
-    {}, {}, {}, {}, {},
-    { field: 'balance', zone: 'full', align: 'left', size: 'l', color: 'white', bold: true },
-    { field: 'meta', zone: 'full', align: 'left', size: 's', color: 'white' },
-    {},
-  ],
-});
-
-function contactProgramCard(program = {}) {
+function contactProgramCard(program = {}, { actionData = '' } = {}) {
   const personal = String(program.type || '') === 'personal-account';
   const title = String(program.title || (personal ? 'Личный счёт' : 'Программа'));
-  const meta = personal && Number(program.debtTotal || 0) > 0.009
-    ? `Задолженность ${money(program.debtTotal)}`
-    : personal ? 'Программа' : String(program.status || '');
-  const fallback = {
-    appearance: CONTACT_PROGRAM_CARD_APPEARANCE,
-    fields: [
-      { value: 'title', label: 'Программа', text: title },
-      { value: 'balance', label: 'Остаток', text: money(program.balance) },
-      { value: 'meta', label: 'Состояние', text: meta },
-    ],
-    image: '',
-    imagePosition: '50% 50%',
-  };
-  // Use only the already-public program fields when Core supplies an empty
-  // projection. Nonempty Professional projections remain untouched.
-  const view = professionalContactCard(program.card, { fields: fallback.fields }) || fallback;
+  const view = professionalContactCard(program.card);
   return entityVisualCard({
     ...view,
     interactive: true,
-    data: personal
+    data: actionData || (personal
       ? 'data-global-contact-personal-account'
-      : `data-global-contact-deposit="${escapeHtml(String(program.depositId || ''))}"`,
+      : `data-global-contact-deposit="${escapeHtml(String(program.depositId || ''))}"`),
     aria: `Открыть ${title}`,
   });
 }
@@ -1006,7 +1760,6 @@ function contactRecordMiniCard(workplace, request, {
     status: statuses.action === 'booked' ? '' : (ACTION_STATUS_LABELS[statuses.action] || ''),
     date: formatDate(request?.date),
     from: String(request?.from || ''),
-    to: String(request?.to || ''),
     procedures: services,
     details,
     duration,
@@ -1030,6 +1783,192 @@ function contactHistoryMiniCard(workplace, request, index, { canRepeat = false, 
     data: `data-global-contact-history="${index}"${current ? ' data-v2-rail-current' : ''}`,
     aria: `Открыть запись ${formatDate(request.date)}`,
   });
+}
+
+function receiptAmount(value) {
+  if (value == null || value === '') return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
+}
+
+const historyReceiptMoment = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit',
+});
+
+function receiptMoment(value) {
+  const date = new Date(value || '');
+  return Number.isFinite(date.getTime()) ? historyReceiptMoment.format(date) : '';
+}
+
+function receiptProfessionalName(actor, state, tenantId) {
+  const role = String(actor?.role || actor?.kind || actor?.type || '').toLowerCase();
+  if (['self', 'account', 'user', 'client', 'customer', 'online', 'system', 'booking'].includes(role)) return '';
+  const knownName = String(actor?.displayName || actor?.name || '').trim();
+  if (knownName && !/^(?:admin|owner|администратор|специалист|сотрудник|самозапись|онлайн[- ]запись|[-–—])$/iu.test(knownName)) {
+    return knownName;
+  }
+  const link = (state.relationships || []).find((relation) => String(relation.tenantId || '') === String(tenantId || ''));
+  if (!link || !tenantId) return '';
+  const profile = relationshipProfile(link);
+  const sameProfile = actor?.profileId && String(actor.profileId) === String(profile.id || '');
+  const sameAccount = (actor?.platformAccountId || actor?.accountId)
+    && String(actor.platformAccountId || actor.accountId) === String(profile.platformAccountId || '');
+  return sameProfile || sameAccount ? [profile.name, profile.surname].filter(Boolean).join(' ') : '';
+}
+
+function visitPlace(record, projection = null) {
+  const workplace = record.workplace && typeof record.workplace === 'object' ? record.workplace : {};
+  const name = String(record.workplaceName || record.workplaceTitle || workplace.name || projection?.name || '').trim();
+  const city = String(record.workplaceCity || workplace.city || projection?.city || '').trim();
+  const address = String(record.workplaceAddress || workplace.address || projection?.address || '').trim();
+  return { name, address: [city === address ? '' : city, address].filter(Boolean).join(', ') };
+}
+
+async function loadVisitPlace(record) {
+  const key = String(record.workplaceId || record.workplaceKey || '').trim();
+  if (!record.tenantId || !key) return null;
+  const context = await getContactRecordContext(record.tenantId, key);
+  return context.workplaces.find((item) => item.key === key) || null;
+}
+
+function bookingProfessionalName(record, state) {
+  const tenantId = String(record.tenantId || '').trim();
+  const link = tenantId && (state.relationships || []).find((item) => String(item.tenantId || '') === tenantId);
+  const profile = link ? relationshipProfile(link) : {};
+  return String(record.professionalName || record.providerName || '').trim()
+    || [profile.name, profile.surname].filter(Boolean).join(' ');
+}
+
+function bookingCreationEvent(record) {
+  const events = Array.isArray(record.history) ? record.history : [];
+  return events.filter((event) => event?.type === 'created' && Number.isFinite(Date.parse(event?.at)))
+    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))[0];
+}
+
+function professionalJournalCreation(record, created) {
+  const actor = record.createdBy || {};
+  const recordedActor = created?.actor || {};
+  const source = String(record.source || created?.source || '').trim().toLowerCase();
+  const role = String(actor.type || actor.kind || actor.role || recordedActor.type || recordedActor.kind || recordedActor.role || '').trim().toLowerCase();
+  return source === 'journal' && ['profile', 'professional', 'owner'].includes(role);
+}
+
+function historyReceiptContent(record, state, { overview = false, venue = null } = {}) {
+  const events = Array.isArray(record.history) ? record.history : [];
+  const created = bookingCreationEvent(record);
+  const createdAt = created?.at || record.createdAt;
+  const historicalCreation = record.historicalCreatedDate
+    ? [formatDate(record.historicalCreatedDate), record.historicalCreatedTime].filter(Boolean).join(' ')
+    : '';
+  const createdLabel = historicalCreation || receiptMoment(createdAt);
+  const actor = record.createdBy || {};
+  const recordedActor = created?.actor || {};
+  const actorRole = String(actor.role || actor.kind || actor.type || recordedActor.role || recordedActor.kind || recordedActor.type || '').trim().toLowerCase();
+  const actorProfileId = String(actor.profileId || recordedActor.profileId || '').trim();
+  const creatorId = String(actor.accountId || recordedActor.accountId || '').trim();
+  const self = ['self', 'account', 'user', 'client', 'customer', 'online', 'booking'].includes(actorRole)
+    || (!actorRole && !actorProfileId && Boolean(creatorId && creatorId === String(state.account?.id || '')));
+  const historicalName = String(record.historicalCreatorName || '').trim();
+  const creator = self ? '' : receiptProfessionalName(actor, state, record.tenantId)
+    || receiptProfessionalName(recordedActor, state, record.tenantId)
+    || receiptProfessionalName({ displayName: historicalName, type: actorRole }, state, record.tenantId)
+    || (professionalJournalCreation(record, created) ? bookingProfessionalName(record, state) : '');
+  const removedBy = record.deleted ? receiptProfessionalName(record.deletedBy, state, record.tenantId) : '';
+  const removedAt = record.deleted ? receiptMoment(record.deletedAt) : '';
+  const statuses = requestStatuses(record);
+  const cancelled = ['cancelled', 'canceled'].includes(String(record.status || '').toLowerCase());
+  const expectedVisit = overviewBookingRows([record]).some((entry) => activeOverviewBooking(entry, Date.now()));
+  const recordStatus = bookingVisitStatus(record, !expectedVisit, statuses).label;
+  const payment = record.payment || {};
+  const paid = receiptAmount(payment.paid);
+  const due = receiptAmount(payment.due);
+  const total = receiptAmount(record.finance?.planTotal);
+  const paymentState = String(payment.state || '').toLowerCase();
+  // Merely arriving or passing the scheduled end does not turn the balance into debt.
+  const debt = due > 0.009 && record.completed === true && !record.deleted
+    && !cancelled && statuses.action !== 'cancelled'
+    && record.attendance !== 'no-show' && statuses.visit !== 'no-show';
+  const arrival = String(record.from || '');
+  const visit = [formatDate(record.date), arrival].filter(Boolean).join(' – ');
+  const place = visitPlace(record, venue);
+  const row = (label, value, extra = []) => `<div class="record-confirmation-notice__row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}${extra.filter(Boolean).map((part) => `<br><span>${escapeHtml(part)}</span>`).join('')}</strong></div>`;
+  const changes = events.filter((event) => ['rescheduled', 'cancelled'].includes(event?.type) && Number.isFinite(Date.parse(event?.at)));
+  if ((cancelled || statuses.action === 'cancelled') && !changes.some((event) => event.type === 'cancelled')
+      && Number.isFinite(Date.parse(record.cancelledAt))) {
+    changes.push({ type: 'cancelled', at: record.cancelledAt });
+  }
+  const changeRows = changes.sort((left, right) => Date.parse(left.at) - Date.parse(right.at))
+    .map((event) => row(event.type === 'rescheduled' ? 'Перенос записи' : 'Отмена записи', receiptMoment(event.at))).join('');
+  const serviceRows = [...requestProcedures(record), ...(Array.isArray(record.products) ? record.products : [])]
+    .map((item) => {
+      const title = String(item?.name || item?.title || '').trim();
+      const price = item?.cost ?? item?.price;
+      const amount = receiptAmount(typeof price === 'object' && price !== null ? price.minimum ?? price.amount ?? price.from : price);
+      const text = String(item?.priceText || item?.costText || item?.displayPrice || '').trim();
+      if (!title) return '';
+      const priceLabel = text || (amount == null ? '' : money(amount));
+      return `<div class="history-receipt__service">
+        <span class="history-receipt__service-name" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
+        ${priceLabel ? `<strong class="history-receipt__service-price">${escapeHtml(priceLabel)}</strong>` : ''}
+      </div>`;
+    }).join('');
+  const paymentStatus = paymentState === 'paid' || (paid > 0.009 && due === 0) ? 'Оплачено'
+    : debt ? 'Задолженность'
+    : ['unpaid', 'partial', 'due', 'debt'].includes(paymentState) || due > 0.009 ? 'Не оплачено'
+    : '—';
+  return `<section class="record-confirmation-notice">
+    <h2 class="record-confirmation-notice__headline">Запись</h2>
+    ${row('Запись создана', creator || createdLabel || '—', creator ? [createdLabel] : [])}
+    ${row('Время визита', visit || '—')}
+    ${overview ? `<div class="overview-receipt__place">
+      <div class="record-confirmation-notice__row"><span>Место визита</span><strong class="overview-receipt__place-name history-receipt__service-name" title="${escapeHtml(place.name)}">${escapeHtml(place.name || (place.address ? '' : '—'))}</strong></div>
+      ${place.address ? `<div class="overview-receipt__place-address history-receipt__service-name" title="${escapeHtml(place.address)}">${escapeHtml(place.address)}</div>` : ''}
+    </div>` : ''}
+    ${recordStatus ? row(record.deleted ? 'Статус записи' : 'Статус визита', recordStatus, record.deleted ? [removedBy, removedAt || '—'] : []) : ''}
+    ${changeRows}
+    ${serviceRows ? `<div class="record-confirmation-notice__procedures">${serviceRows}</div>` : ''}
+    ${total == null ? '' : row('Итого', money(total))}
+    ${row('Статус оплаты', paymentStatus)}
+    ${paid > 0.009 ? row(record.completed === true ? 'Оплата' : 'Внесено', money(paid)) : ''}
+    ${due > 0.009 ? row(debt ? 'Задолженность' : 'К оплате', money(due)) : ''}
+  </section>`;
+}
+
+async function openHistoryReceiptS(record, state, { overview = false, venue = null } = {}) {
+  const layer = mountModal(document.body, modal(
+    `<div data-history-receipt>${historyReceiptContent(record, state, { overview, venue })}</div>`,
+    { variant: 's', surface: 'app', title: 'Запись' },
+  ));
+  const host = layer?.querySelector('[data-history-receipt]');
+  let activeRecord = record;
+  let activeVenue = venue;
+  const refresh = () => {
+    if (host?.isConnected) host.innerHTML = historyReceiptContent(activeRecord, state, { overview, venue: activeVenue });
+  };
+  if (host && !state.relationshipsLoaded && professionalJournalCreation(record, bookingCreationEvent(record))
+      && !bookingProfessionalName(record, state)) {
+    void refreshRelationships(state).then(refresh).catch(() => {});
+  }
+  const id = record.id || record.sourceId || record.recordId;
+  if (!host || record.deleted || !record.tenantId || !id) return layer;
+  if (overview) {
+    if (!visitPlace(record, venue).address) {
+      const place = await loadVisitPlace(record).catch(() => null);
+      if (place) { activeVenue = place; refresh(); }
+    }
+    return layer;
+  }
+  try {
+    const detail = await getGlobalContactRecord(record.tenantId, id);
+    if (host.isConnected && detail && typeof detail === 'object' && !Array.isArray(detail)) {
+      activeRecord = { ...record, ...detail };
+      refresh();
+    }
+  } catch {
+    // The contact receipt endpoint exposes only completed bookings. The authorized
+    // History response is still a valid read-only source for the open booking.
+  }
+  return layer;
 }
 
 function contactReceiptBody(workplace, request) {
@@ -1087,11 +2026,12 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, handlers, ac
       const programRail = scopedPrograms.length
         ? v2Section('Программы', entityCardRail(scopedPrograms.map(contactProgramCard)))
         : '';
-      const recordAction = canRecord
-        ? `<div class="modal-actions">${button('Записаться', { data: 'data-contact-workplace-record' })}</div>`
-        : '';
-      host.innerHTML = `${v2Section('История', history)}${programRail}${recordAction}`;
-      host.querySelector('[data-contact-workplace-record]')?.addEventListener('click', () => {
+      const actions = setSurfaceHeaderActions(layer, canRecord ? button('Записаться', {
+        className: 'ui-button--header-action',
+        data: 'data-contact-workplace-record',
+      }) : '');
+      host.innerHTML = `${v2Section('История', history)}${programRail}`;
+      actions?.querySelector('[data-contact-workplace-record]')?.addEventListener('click', () => {
         layer.v2Close?.();
         handlers?.onStartRecord?.(tenantId, { workplaceKey });
       });
@@ -1240,7 +2180,7 @@ function contactDepositHistory(deposit = {}) {
   return rows.length ? v2ListEntries(rows) : emptyState('Истории пока нет', 'Движения программы появятся здесь.');
 }
 
-async function openGlobalContactDepositQ(relationship, program) {
+async function openGlobalContactDepositQ(relationship, program, { onStartRecord = null } = {}) {
   const tenantId = String(relationship?.tenantId || '');
   const depositId = String(program?.depositId || '');
   if (!tenantId || !depositId) return null;
@@ -1256,6 +2196,16 @@ async function openGlobalContactDepositQ(relationship, program) {
       details(contactDepositDetails(deposit, title)),
       v2Section('История', contactDepositHistory(deposit)),
     ]);
+    if (onStartRecord && layer?.isConnected && await getContactRecordAllowed(tenantId) === true && layer.isConnected) {
+      const workplaces = programWorkplaceKeys(program);
+      const actions = setSurfaceHeaderActions(layer, button('Записаться', {
+        className: 'ui-button--header-action', data: 'data-user-overview-program-book',
+      }));
+      actions?.querySelector('[data-user-overview-program-book]')?.addEventListener('click', () => {
+        layer.v2Close?.();
+        onStartRecord(tenantId, workplaces.length === 1 ? { workplaceKey: workplaces[0] } : {});
+      });
+    }
   } catch (error) {
     if (host) host.innerHTML = emptyState('Программа не открыта', accountErrorMessage(error, 'Не удалось открыть программу'));
   }
@@ -1276,8 +2226,7 @@ function confirmDeleteGlobalContact(state, handlers, relationship) {
         .filter((item) => String(item?.tenantId || '') !== tenantId);
       state.accountSelectedContactTenantId = '';
       state.accountTab = 'contacts';
-      state.accountDeckActive = 'contacts';
-      layer.v2Close?.();
+        layer.v2Close?.();
       await handlers.render?.();
     } catch (error) {
       event.currentTarget.disabled = false;
@@ -1300,56 +2249,21 @@ function openGlobalContactSettings(state, handlers, relationship, detailLayer) {
   });
 }
 
-function setContactHeader(root, relationship) {
-  const current = root.querySelector('[data-v2-header]');
-  if (!current) return;
-  const profile = relationshipProfile(relationship);
-  const title = relationshipTitle(relationship);
-  current.outerHTML = v2Header({
-    a: {
-      kind: 'avatar',
-      label: title,
-      image: profile.photo,
-      imagePosition: `${Number(profile.photoCropX || 50)}% ${Number(profile.photoCropY || 50)}%`,
-    },
-    b: {
-      label: title,
-      subtitle: profile.profession,
-    },
-  });
-}
-
-function restoreContactsHeader(root, state) {
-  const current = root.querySelector('[data-v2-header]');
-  if (!current) return;
-  current.outerHTML = v2Header({
-    a: { kind: 'avatar', label: accountName(state), image: accountPhoto(state) },
-    b: 'Контакты',
-  });
-}
-
-async function openGlobalContactDetailZ(root, state, handlers) {
-  let relationship = selectedGlobalRelationship(state);
+async function openGlobalContactDetail(root, state, handlers, found = null) {
+  let relationship = found || selectedGlobalRelationship(state);
   if (!relationship) return null;
 
-  // Open the approved Shared Z immediately. The remote contact payload must
-  // not block tapping the card; its contents appear on the same Z once ready.
   const title = relationshipTitle(relationship);
-  const layer = mountV2ZLayer(root, v2ZLayer(
+  const layer = mountModal(document.body, modal(
     '<div data-contact-detail-content><div class="muted">Загрузка…</div></div>',
-    { className: 'account-contact-detail-z' },
-  ), {
-    stack: false,
-    dismissible: true,
-    onClose: () => {
-      state.accountSelectedContactTenantId = '';
-      restoreContactsHeader(root, state);
-      bindGlobalContactsV(root, state, handlers);
-    },
-  });
+    { variant: 'q', title, className: 'account-contact-detail-q' },
+  ));
   if (!layer) return null;
-  layer.setAttribute('aria-label', title);
-  setContactHeader(root, relationship);
+  const close = layer.v2Close;
+  layer.v2Close = () => {
+    state.accountSelectedContactTenantId = '';
+    close?.();
+  };
 
   try {
     relationship = await loadGlobalContactDetail(state, relationship);
@@ -1380,12 +2294,9 @@ async function openGlobalContactDetailZ(root, state, handlers) {
     || emptyState('Пока пусто', 'Данные взаимодействия появятся здесь.');
   const host = layer.querySelector('[data-contact-detail-content]');
   if (!host) return layer;
-  host.innerHTML = `<div data-global-contact-record-action></div>${relationshipBody}`;
+  host.innerHTML = relationshipBody;
   layer.setAttribute('aria-label', relationshipTitle(relationship));
-  setContactHeader(root, relationship);
-
-  const contactV = setV2V(root, { data: 'data-global-contact-settings', aria: 'Настройки контакта' });
-  contactV?.addEventListener('click', () => openGlobalContactSettings(state, handlers, relationship, layer));
+  syncContactRecordAction(layer, tenantId, handlers, false, relationship, state);
 
   layer.querySelectorAll('[data-global-contact-workplace]').forEach((node) => node.addEventListener('click', () => {
     const workplace = workplaces.find((item) => String(item?.key || '') === String(node.dataset.globalContactWorkplace || ''));
@@ -1403,7 +2314,7 @@ async function openGlobalContactDetailZ(root, state, handlers) {
   const recordAllowed = await getContactRecordAllowed(tenantId);
   if (!layer.isConnected) return layer;
   if (recordAllowed === true) {
-    syncContactRecordAction(layer, tenantId, handlers, true);
+    syncContactRecordAction(layer, tenantId, handlers, true, relationship, state);
   } else if (recordAllowed === false) {
     // Lack of booking access is not proof that a previously accepted consent
     // is missing. Do not ask for the same documents again if PDN is active.
@@ -1416,30 +2327,45 @@ async function openGlobalContactDetailZ(root, state, handlers) {
 }
 async function renderGlobalContactDetail(root, state, handlers) {
   state.accountTab = 'contacts';
-  state.accountDeckActive = 'contacts';
   await renderGlobalContacts(root, state, handlers);
-  return openGlobalContactDetailZ(root, state, handlers);
+  return openGlobalContactDetail(root, state, handlers);
 }
 
 export async function renderGlobalAccount(root, state, callbacks = {}) {
   state.globalAccount = true;
-  state.accountTab ||= 'journal';
-  state.accountDeckOpen = Boolean(state.accountDeckOpen);
-  state.accountZEnter = Boolean(state.accountZEnter);
-  if (!GLOBAL_ACCOUNT_ROOTS.some((item) => item.id === state.accountDeckActive)) state.accountDeckActive = accountRootForTab(state);
-  if (state.accountTab !== 'journal') disposeGlobalAccountJournal(root);
+  state.accountTab ||= 'home';
+  disposeGlobalAccountJournal(root);
+  root.accountOverviewDispose?.();
+  root.accountOverviewDispose = null;
 
   const handlers = {
     render: () => renderGlobalAccount(root, state, callbacks),
     onStartRecord: callbacks.onStartRecord,
     onLogout: callbacks.onLogout,
+    onContacts: callbacks.onContacts,
+    onRecords: callbacks.onRecords,
   };
 
-  if (state.accountTab === 'profile-settings') return renderGlobalProfileSettings(root, state, handlers);
-  if (state.accountTab === 'profile') return renderGlobalProfile(root, state, handlers);
-  if (state.accountTab === 'integrations') return renderGlobalIntegrations(root, state, handlers);
-  if (state.accountTab === 'journal') return renderGlobalJournal(root, state, handlers);
+  if (state.accountTab === 'profile-settings' || state.accountTab === 'profile') {
+    const settings = state.accountTab === 'profile-settings';
+    state.accountTab = 'profile';
+    return renderGlobalProfile(root, state, handlers, { settings });
+  }
+  if (state.accountTab === 'integrations') {
+    state.accountTab = 'home';
+    if (journalEnabled(state)) renderGlobalJournal(root, state, handlers);
+    else renderAccountMenu(root, state, handlers);
+    return openGlobalIntegrations();
+  }
+  if (journalEnabled(state) && ['home', 'journal', 'history'].includes(state.accountTab)) {
+    state.accountTab = 'journal';
+    return renderGlobalJournal(root, state, handlers);
+  }
+  if (state.accountTab === 'history' || state.accountTab === 'journal') {
+    state.accountTab = 'history';
+    return renderGlobalJournal(root, state, handlers, { history: true });
+  }
   if (state.accountTab === 'contact-detail') return renderGlobalContactDetail(root, state, handlers);
   if (state.accountTab === 'contacts') return renderGlobalContacts(root, state, handlers);
-  return renderGlobalJournal(root, state, handlers);
+  return renderAccountMenu(root, state, handlers);
 }

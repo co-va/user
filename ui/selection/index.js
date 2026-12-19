@@ -1,1 +1,1 @@
-export { initMultiSelect } from './multi-select.js';
+export { initMultiSelect, selectionCheckbox } from './multi-select.js';

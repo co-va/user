@@ -1,5 +1,6 @@
 import { escapeHtml } from '../utils/escape-html.js';
-import { compactControl } from '../buttons/index.js';
+import { compactControl, button } from '../buttons/index.js';
+import { selectionCheckbox } from '../selection/index.js';
 
 function attrs(data = '', aria = '') {
   return `${data ? ` ${String(data).trim()}` : ''}${aria ? ` aria-label="${escapeHtml(aria)}"` : ''}`;
@@ -41,7 +42,15 @@ function recordActionMarkup(action, side) {
   if (!action?.data || !action?.label) {
     return `<span class="mini-card__record-action-placeholder mini-card__record-action-placeholder--${side}" aria-hidden="true"></span>`;
   }
-  // The 44px header slots stay fixed; their 28px glyph button comes from Shared Compact.
+  if (action.checkbox) return selectionCheckbox(action.checkbox);
+  // Keep the 44px slots; callers can opt into the standard 36px H1 action.
+  if (action.headerAction) {
+    return button(`<span aria-hidden="true">${escapeHtml(action.label)}</span>`, {
+      className: `ui-button--header-action mini-card__record-action mini-card__record-action--${side} mini-card__record-action--h1`,
+      data: action.data,
+      aria: action.aria || action.label,
+    });
+  }
   const icon = action.icon || (action.label === '↻' ? 'repeat' : 'add');
   const symbol = action.icon || action.label === '↻' ? '' : action.label;
   return compactControl({
@@ -82,12 +91,17 @@ function recordMarkup(layout = {}, { className = '', aria = '', interactive = fa
         ${recordActionMarkup(layout.leftAction, 'left')}
         <div class="mini-card__record-main">
           ${personHeader
-            ? `${layout.identity ? `<strong class="mini-card__record-identity">${escapeHtml(layout.identity)}</strong>` : ''}${layout.phone ? `<span class="mini-card__record-phone">${escapeHtml(layout.phone)}</span>` : ''}`
+            ? `${layout.identity ? `<strong class="mini-card__record-identity">${escapeHtml(layout.identity)}</strong>` : ''}${layout.phone ? `<span class="mini-card__record-phone">${escapeHtml(layout.phone)}</span>` : ''}${layout.status ? `<span class="mini-card__record-status" data-status="${escapeHtml(layout.statusTone || '')}">${escapeHtml(layout.status)}</span>` : ''}`
             : `<strong class="mini-card__record-workplace">${escapeHtml(layout.workplace || '')}</strong><div class="mini-card__record-moment">${escapeHtml(layout.moment || '')}</div>`}
         </div>
         ${recordActionMarkup(layout.rightAction, 'right')}
       </div>
-      ${personHeader && layout.momentParts?.date && layout.momentParts?.start
+      ${personHeader && layout.momentStatus?.label
+        ? `<div class="mini-card__record-moment mini-card__record-moment--with-status">
+            <span class="user-record-moment-text">${escapeHtml(layout.moment || '')}</span>
+            <span class="user-record-status-badge" data-status="${escapeHtml(layout.momentStatus.key || '')}" title="${escapeHtml(layout.momentStatus.label)}">${escapeHtml(layout.momentStatus.label)}</span>
+          </div>`
+        : personHeader && layout.momentParts?.date && layout.momentParts?.start
         ? `<div class="mini-card__record-moment mini-card__record-moment--parts" aria-label="${escapeHtml(layout.moment || '')}">
             <span class="mini-card__record-date">${escapeHtml(layout.momentParts.date)}</span>
             <span class="mini-card__record-time-start">${escapeHtml(layout.momentParts.start)}</span>

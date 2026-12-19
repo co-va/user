@@ -15,6 +15,11 @@ const clone = (value) => value == null ? value : JSON.parse(JSON.stringify(value
 
 function normalize(value = {}) {
   const now = new Date().toISOString();
+  const context = value?.context && typeof value.context === 'object' && !Array.isArray(value.context)
+    ? clone(value.context) : {};
+  const rawReminder = value?.reminder ?? context.reminder;
+  const reminder = rawReminder && typeof rawReminder === 'object' && !Array.isArray(rawReminder)
+    ? clone(rawReminder) : null;
   const targetType = value?.targetType === 'record' || value?.targetType === 'event'
     ? String(value.targetType)
     : '';
@@ -23,10 +28,11 @@ function normalize(value = {}) {
     id: String(value?.id || ''),
     ownerType: 'account',
     ownerId: String(value?.ownerId || ''),
-    context: value?.context && typeof value.context === 'object' && !Array.isArray(value.context)
-      ? { ...clone(value.context), scope: 'account' }
-      : { scope: 'account' },
+    context: { ...context, scope: 'account', ...(reminder ? { reminder } : {}) },
+    ...(reminder ? { reminder } : {}),
     date: String(value?.date || '').slice(0, 10),
+    from: String(value?.from || '').slice(0, 5),
+    to: String(value?.to || '').slice(0, 5),
     targetType,
     targetId,
     title: String(value?.title || ''),

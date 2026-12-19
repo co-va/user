@@ -33,10 +33,19 @@
    second footer. There is no scrollable blank area after the button. */
 .v2-layer--bottom .modal-actions{
   position:static;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:flex-end;
   box-sizing:border-box;
   margin-top:8px;
   padding:0;
   background:var(--v2-inner-surface,#F5F5F3);
+}
+
+/* Two compact X actions occupy opposite ends; one stays at the end. */
+.v2-layer--bottom .modal-actions:has(> .ui-button:not([hidden]):first-child + .ui-button:not([hidden]):last-child){
+  justify-content:space-between;
 }
 
 .modal-sheet input,.modal-sheet select,.modal-sheet textarea{font-size:16px;max-width:100%;min-width:0}.modal-sheet input:focus,.modal-sheet select:focus,.modal-sheet textarea:focus{font-size:16px}
@@ -68,3 +77,22 @@
 
 /* The locked Email status keeps its check visible; it is not an opt-in. */
 .modal--account-controls [data-account-notification-email-status]:checked:disabled{background:var(--text);border-color:var(--text);opacity:.65}
+
+/* Compact X actions stay in the natural footer, aligned to the right. */
+.v2-layer--bottom .ui-button.ui-button {
+  inline-size:max-content;max-inline-size:100%;height:var(--ui-header-action-size);min-height:var(--ui-header-action-size);
+  border-radius:10px;padding:0 12px;margin-inline:auto 0;white-space:nowrap;line-height:1;
+}
+.v2-layer--bottom .modal-actions > .ui-button.ui-button { margin-inline:0; }
+.v2-layer--bottom .ui-button:not(:is(.ui-button--secondary,.ui-button--outline,.ui-button--danger,.ui-button--critical,:disabled)){
+  background:var(--surface-dark);border-color:var(--surface-dark);
+}
+:is([data-v2-q-body],[data-v2-z-body]) .modal-actions.ui-surface-destructive-actions {
+  position:static;display:flex;justify-content:flex-end;margin-top:12px;
+}
+:is([data-v2-q-body],[data-v2-z-body]):has(.ui-surface-destructive-actions):not(:has(.modal-actions:not(.ui-surface-destructive-actions))){
+  padding-bottom:0;scroll-padding-bottom:0;
+}
+:is([data-v2-q-body],[data-v2-z-body]) .modal-actions.ui-surface-destructive-actions .ui-button {
+  margin-inline:0;max-inline-size:100%;
+}

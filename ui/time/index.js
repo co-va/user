@@ -1,5 +1,6 @@
 import { modal, mountModal } from '../modals/index.js';
 import { button } from '../buttons/index.js';
+import { openAnchoredPicker } from '../selectors/anchored.js';
 
 const esc=(v='')=>String(v).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#039;'}[c]));
 const normalize=v=>{const m=String(v||'').match(/^(\d{1,2}):(\d{2})$/);if(!m)return {h:0,min:0};return {h:Math.min(23,Number(m[1])),min:Number(m[2])<60?Number(m[2]):0}};
@@ -17,22 +18,24 @@ export function wheel({values,selected,type,formatter=(v)=>String(v).padStart(2,
   return Array.from({length:CYCLES},(_,cycle)=>base.map((value,index)=>`<button type="button" class="time-wheel__item${cycle===MIDDLE_CYCLE&&String(value)===String(selected)?' is-selected':''}" data-time-wheel-item data-time-wheel-type="${esc(type)}" data-value="${esc(value)}" data-cycle="${cycle}" data-index="${index}">${esc(formatter(value))}</button>`).join('')).join('');
 }
 
-export function timePicker({name,label,value='',minuteStep=15,min='00:00',max='23:59',allowEmpty=false,placeholder='—'}={}){
+export function timePicker({name,label,value='',minuteStep=15,min='00:00',max='23:59',allowEmpty=false,clearable=allowEmpty,placeholder='—',selector=false}={}){
   const raw=String(value||'').trim();
   const stored=allowEmpty&&!raw?'':text(raw);
   const visible=stored||placeholder;
-  return `<div class="time-picker" data-time-picker="${esc(name)}" data-time-minute-step="${Number(minuteStep)||15}" data-time-min="${esc(min)}" data-time-max="${esc(max)}" data-time-allow-empty="${allowEmpty?'true':'false'}" data-time-placeholder="${esc(placeholder)}"><span class="time-picker__label">${esc(label)}</span><button type="button" class="time-picker__button" data-time-open>${esc(visible)}</button><input type="hidden" name="${esc(name)}" value="${esc(stored)}" data-time-value></div>`;
+  return `<div class="time-picker" data-time-picker="${esc(name)}" data-time-minute-step="${Number(minuteStep)||15}" data-time-min="${esc(min)}" data-time-max="${esc(max)}" data-time-allow-empty="${allowEmpty?'true':'false'}" data-time-clearable="${clearable?'true':'false'}" data-time-placeholder="${esc(placeholder)}"><span class="time-picker__label">${esc(label)}</span><button type="button" class="time-picker__button${selector ? ' ui-select__control' : ''}" data-time-open aria-expanded="false" aria-haspopup="dialog" aria-label="${esc(label || 'Время')}">${selector ? `<span class="ui-select__value" data-time-visible>${esc(visible)}</span><span class="ui-select__chevron" aria-hidden="true">⌄</span>` : esc(visible)}</button><input type="hidden" name="${esc(name)}" value="${esc(stored)}" data-time-value></div>`;
 }
 
 export function initTimePickers(root){root.querySelectorAll('[data-time-picker]').forEach(host=>host.querySelector('[data-time-open]')?.addEventListener('click',()=>open(host)))}
 
 function openPicker({
+  anchor=null,
   currentValue='00:00',
   minuteStep=15,
   minValue='00:00',
   maxValue='23:59',
   title='Время',
   allowEmpty=false,
+  clearable=allowEmpty,
   onSave=()=>{},
   onClear=()=>{},
 }={}){
@@ -46,8 +49,10 @@ function openPicker({
   const initialHour=hours.includes(current.h)?current.h:hours[0];
   const initialMinute=minutes.includes(current.min)?current.min:minutes[0];
   const selectedValues={hours:String(initialHour),minutes:String(initialMinute)};
-  const content=`<div class="modal-title"><h2>${esc(title)}</h2></div><div class="time-wheel" data-time-wheel><div class="time-wheel__column" data-time-wheel-column="hours"><span class="time-wheel__label">Часы</span><div class="time-wheel__viewport">${wheel({values:hours,selected:initialHour,type:'hours'})}</div></div><div class="time-wheel__column" data-time-wheel-column="minutes"><span class="time-wheel__label">Минуты</span><div class="time-wheel__viewport">${wheel({values:minutes,selected:initialMinute,type:'minutes'})}</div></div></div>${allowEmpty?button('Очистить',{variant:'secondary',data:'data-time-clear'}):''}${button('Сохранить',{data:'data-time-save'})}`;
-  const modalRoot=mountModal(document.body,modal(content,{variant:'x',title,className:'modal--time-picker-sheet',xRole:'picker'}));
+  const content=`<div class="time-wheel" data-time-wheel><div class="time-wheel__column" data-time-wheel-column="hours"><span class="time-wheel__label">Часы</span><div class="time-wheel__viewport">${wheel({values:hours,selected:initialHour,type:'hours'})}</div></div><div class="time-wheel__column" data-time-wheel-column="minutes"><span class="time-wheel__label">Минуты</span><div class="time-wheel__viewport">${wheel({values:minutes,selected:initialMinute,type:'minutes'})}</div></div></div><div class="ui-anchored-picker__actions">${clearable?button('Очистить',{variant:'secondary',data:'data-time-clear'}):''}${button('Сохранить',{className:'ui-button--header-action',data:'data-time-save'})}</div>`;
+  const modalRoot=anchor
+    ? openAnchoredPicker(anchor, content, { kind: 'time', label: title, minWidth: 200, maxWidth: 300 })
+    : mountModal(document.body,modal(content,{variant:'x',title,className:'modal--time-picker-sheet',xRole:'picker'}));
   if(!modalRoot)return null;
 
   const nearestItem=(viewport)=>{
@@ -113,7 +118,7 @@ function openPicker({
 
   modalRoot.querySelector('[data-time-clear]')?.addEventListener('click',()=>{
     onClear();
-    modalRoot.v2Close?.();
+    (modalRoot.closePicker || modalRoot.v2Close)?.();
   });
   modalRoot.querySelector('[data-time-save]')?.addEventListener('click',()=>{
     const hour=selectedValues.hours;
@@ -121,7 +126,7 @@ function openPicker({
     if(hour==null||minute==null)return;
     const value=`${String(Number(hour)).padStart(2,'0')}:${String(Number(minute)).padStart(2,'0')}`;
     onSave(value);
-    modalRoot.v2Close?.();
+    (modalRoot.closePicker || modalRoot.v2Close)?.();
   });
   return modalRoot;
 }
@@ -130,21 +135,23 @@ function open(host){
   const hidden=host.querySelector('[data-time-value]');
   if(!hidden)return null;
   return openPicker({
+    anchor:host.querySelector('[data-time-open]'),
     currentValue:hidden.value,
     minuteStep:host.dataset.timeMinuteStep,
     minValue:host.dataset.timeMin||'00:00',
     maxValue:host.dataset.timeMax||'23:59',
     title:host.querySelector('.time-picker__label')?.textContent||'Время',
     allowEmpty:host.dataset.timeAllowEmpty==='true',
+    clearable:host.dataset.timeClearable == null ? host.dataset.timeAllowEmpty === 'true' : host.dataset.timeClearable === 'true',
     onClear:()=>{
       hidden.value='';
-      host.querySelector('[data-time-open]').textContent=host.dataset.timePlaceholder||'—';
+      (host.querySelector('[data-time-visible]') || host.querySelector('[data-time-open]')).textContent=host.dataset.timePlaceholder||'—';
       hidden.dispatchEvent(new Event('input',{bubbles:true}));
       hidden.dispatchEvent(new Event('change',{bubbles:true}));
     },
     onSave:(value)=>{
       hidden.value=value;
-      host.querySelector('[data-time-open]').textContent=value;
+      (host.querySelector('[data-time-visible]') || host.querySelector('[data-time-open]')).textContent=value;
       hidden.dispatchEvent(new Event('input',{bubbles:true}));
       hidden.dispatchEvent(new Event('change',{bubbles:true}));
     },
@@ -152,6 +159,7 @@ function open(host){
 }
 
 export function openTimePickerAction({
+  anchor=null,
   value='',
   minuteStep=1,
   min='00:00',
@@ -160,6 +168,7 @@ export function openTimePickerAction({
   onSave=()=>{},
 }={}){
   return openPicker({
+    anchor,
     currentValue:text(value),
     minuteStep,
     minValue:min,

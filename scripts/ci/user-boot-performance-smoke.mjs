@@ -5,11 +5,25 @@ import { resolve, extname, sep } from 'node:path';
 import { chromium } from 'playwright';
 
 // Real User module graph, but an intentionally blocked /account/records reply.
-// A usable Journal must render before history arrives; it must not remount
+// Overview starts loading bookings without blocking the H menu; navigation must not remount
 // the whole shell after the response. No live customer data is involved.
 const baseDir = process.cwd();
+const index = await readFile(resolve(baseDir, 'index.html'), 'utf8');
+assert.ok(!index.includes('apple-mobile-web-app-status-bar-style'), 'User must not request the translucent iPhone status bar');
+const styles = [...index.matchAll(/<link\s+rel="stylesheet"\s+href="[^"]+"[^>]*>/g)].map(([link]) => link).join('');
 let releaseHistory;
 let recordsRequested = 0;
+const directoryQueries = [];
+const localProfessional = { tenantId: 'own-pro', profile: { name: 'Свой специалист', profession: 'Парикмахер', phone: '+79951112233' }, connected: true };
+const secondProfessional = { tenantId: 'second-pro', profile: { name: 'Другой специалист', profession: 'Барбер', phone: '+79951112244' }, connected: true };
+const directoryProfessional = { tenantId: 'directory-pro', profile: { name: 'Новый специалист', phone: '+79101112233' }, connected: false };
+let consentWrites = 0;
+let accepted = false;
+const hiddenRecords = [];
+let eventDeleted = false;
+function consentState() {
+  return { pdnActive: accepted, consents: [{ documentId: 'pdn-consent', title: 'Согласие на обработку данных', documentVersion: 1, accepted }] };
+}
 const pendingHistory = new Promise((resolve) => { releaseHistory = resolve; });
 const send = (res, data) => {
   res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -19,20 +33,69 @@ const server = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://127.0.0.1').pathname;
   if (path === '/__performance__') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"><main id="user-content"></main></div></body></html>');
+    res.end(`<!doctype html><html><head><base href="/"><meta name="viewport" content="width=device-width,initial-scale=1">${styles}</head><body><div id="app" class="app-shell"><main id="user-content" class="app-content"></main></div></body></html>`);
     return;
   }
-  if (path === '/account/me') return send(res, { id: 'perf-account', name: 'Тест', surname: 'Скорость' });
+  if (path === '/account/me') return send(res, { id: 'perf-account', name: 'Тест', surname: 'Скорость', email: 'fixture@example.com' });
+  if (path === '/account/email-verification/status') return send(res, { verified: true, email: 'fixture@example.com' });
   if (path === '/account/platform-state') return send(res, { accepted: true, document: {} });
   if (path === '/account/records') {
     recordsRequested++;
     await pendingHistory;
     return send(res, [{ tenantId: 'perf-tenant', id: 'perf-record', date: '2026-11-11', from: '11:00', to: '12:00',
-      procedures: [{ name: 'Тест' }], payment: { state: 'due' } }]);
+      workplaceName: 'Тестовое место', professionalName: 'Анна Орлова', completed: true,
+      procedures: [{ name: 'Тест' }], payment: { state: 'due' } },
+      { tenantId: 'perf-tenant', id: 'perf-paid', date: '2026-11-10', from: '10:00', to: '11:00', completed: true,
+        createdBy: { role: 'professional', displayName: 'Анна Орлова' }, payment: { state: 'paid' } },
+      { tenantId: 'perf-tenant', id: 'perf-debt', date: '2026-11-09', from: '10:00', to: '11:00', completed: true, payment: { state: 'debt', due: 2000 } },
+    ]);
   }
-  if (path === '/account/contacts') return send(res, []);
-  if (path === '/account/journal-hidden-records') return send(res, { items: [] });
-  if (path === '/account/deleted-record-history') return send(res, { items: [] });
+  if (path === '/account/contacts/perf-tenant/records/perf-record') return send(res, {
+    id: 'perf-record', date: '2026-11-11', from: '11:00', to: '12:00',
+    createdAt: '2026-11-03T17:00:00Z', createdBy: { type: 'account', accountId: 'perf-account' }, completed: true, attendance: 'arrived',
+    finance: { planTotal: 6000 }, payment: { state: 'partial', paid: 1000, due: 5000 },
+    procedures: [
+      { name: 'Стрижка-Мужская' },
+      { name: 'Длинное название услуги, которое не может поместиться целиком даже без переноса', price: 6000 },
+      { name: 'Укладка' },
+    ],
+  });
+  if (path === '/account/contacts') return send(res, accepted
+    ? [localProfessional, secondProfessional, { ...directoryProfessional, connected: true }] : [localProfessional, secondProfessional]);
+  if (path === '/account/contacts/search') {
+    const phone = new URL(req.url, 'http://127.0.0.1').searchParams.get('phone');
+    directoryQueries.push(phone);
+    return send(res, phone === '+79101112233' ? [directoryProfessional] : []);
+  }
+  if (path === '/account/record-targets') return send(res, accepted ? [{ tenantId: 'directory-pro' }] : []);
+  if (path === '/account/contacts/directory-pro/consents') {
+    if (req.method === 'POST') { consentWrites++; accepted = true; }
+    return send(res, consentState());
+  }
+  if (path === '/account/journal-hidden-records') {
+    if (req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      hiddenRecords.push(JSON.parse(body));
+      return send(res, { hidden: true });
+    }
+    return send(res, { items: hiddenRecords });
+  }
+  if (path === '/account/events/perf-event' && req.method === 'DELETE') {
+    eventDeleted = true;
+    return send(res, {});
+  }
+  if (path === '/account/events') return send(res, eventDeleted ? [] : [
+    { id: 'perf-event', date: '2026-10-27', from: '09:30', to: '10:00', title: 'Консультация', color: '#FFFF00' },
+  ]);
+  if (path === '/account/notes') return send(res, [
+    { id: 'perf-note', date: '2026-10-26', title: 'Заметка с датой', text: 'Текст заметки' },
+  ]);
+  if (path === '/account/deleted-record-history') return send(res, { items: [
+    { tenantId: 'perf-tenant', recordId: 'perf-deleted', date: '2026-11-08', from: '10:00', to: '11:00',
+      createdAt: '2026-11-01T10:00:00Z', createdBy: { type: 'self' },
+      deletedAt: '2026-11-09T12:00:00Z', deletedBy: { type: 'professional', displayName: 'Анна Орлова' }, removedAt: '2026-11-10T12:00:00Z' },
+  ] });
   if (path === '/account/service-unseen') return send(res, { items: [] });
   if (path.startsWith('/account/')) return send(res, []);
   const file = resolve(baseDir, '.' + decodeURIComponent(path));
@@ -55,14 +118,245 @@ try {
     window.__USER_API_BASE__ = location.origin;
     localStorage.setItem('user.account.token', 'perf-only-token');
   });
-  await page.goto(pageUrl, { waitUntil: 'domcontentloaded' });
+  await page.goto(pageUrl, { waitUntil: 'load' });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.evaluate(() => {
     window.__perfRender = import('/user/app.js').then(({ renderUser }) =>
       renderUser(document.querySelector('#user-content')));
   });
+  const h = page.locator('[data-user-h-shell]');
+  await h.waitFor({ state: 'attached', timeout: 12000 });
+  assert.equal(await h.locator('[data-v2-z], [data-v2-card-deck]').count(), 0, 'H menu needs neither Z nor cards');
+  assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 0, 'Personal Journal is opt-in');
+  const overview = h.getByRole('navigation', { name: 'Меню' }).getByRole('button', { name: 'Обзор' });
+  assert.equal(await overview.count(), 1, 'Overview belongs in bottom navigation when Journal is off');
+  assert.equal(await h.locator('.user-h-header').getByRole('button', { name: 'Обзор', exact: true }).count(), 0, 'Overview navigation remains only in the bottom bar');
+  assert.equal(await overview.locator('svg rect').count(), 4, 'Overview icon has four squares');
+  assert.equal(await h.locator('[data-user-overview-bookings]').count(), 1, 'Overview shows bookings without waiting for its API');
+  const overviewActions = h.getByRole('button', { name: 'Действия обзора' });
+  assert.equal(await overviewActions.count(), 1);
+  assert.equal(await h.locator('.user-h-header').getByRole('button', { name: 'Действия обзора' }).count(), 1,
+    'Overview actions live in fixed H, outside the scrolling body');
+  assert.equal(await h.locator('.user-h-body').getByRole('button', { name: 'Действия обзора' }).count(), 0);
+  await overviewActions.click();
+  for (const action of ['Записаться', 'Создать событие', 'Создать заметку']) {
+    assert.equal(await h.getByRole('button', { name: action, exact: true }).isVisible(), true);
+  }
+  await overviewActions.click();
+  const overviewIds = await page.evaluate(async () => {
+    const { overviewBookings } = await import('/user/account-shell.js');
+    const now = new Date('2026-12-19T15:00:00').getTime();
+    const make = (id, from, to, extra = {}) => ({ id, date: '2026-12-19', from, to, ...extra });
+    return overviewBookings([
+      make('upcoming', '16:00', '17:00'), make('ongoing', '14:00', '16:00'),
+      make('ended', '14:00', '15:00'), make('cancelled', '17:00', '18:00', { status: 'cancelled' }),
+    ], now).map(({ record }) => record.id);
+  });
+  assert.deepEqual(overviewIds, ['ongoing', 'upcoming']);
+  for (const width of [320, 390, 1280]) {
+    const height = width === 1280 ? 900 : 844;
+    await page.setViewportSize({ width, height });
+    const nav = h.getByRole('navigation', { name: 'Меню' });
+    const menuButton = nav.getByRole('button', { name: 'Настройки' });
+    if (width === 390) await page.evaluate(() => {
+      // Reproduce an earlier cached iOS viewport without changing the visible viewport.
+      document.documentElement.style.setProperty('--app-stable-vh', '785px');
+    });
+    const navbar = await nav.boundingBox();
+    assert.ok(navbar.y > height * 0.8 && Math.abs(navbar.y + navbar.height - height) < 1,
+      'User navigation should stay at the bottom of the visible screen: ' + JSON.stringify({ width, navbar }));
+    await menuButton.click();
+    const dropdown = await nav.locator('[data-user-h-dropdown]').boundingBox();
+    assert.ok(dropdown && dropdown.y + dropdown.height < navbar.y + 7 && dropdown.x >= 0
+      && dropdown.x + dropdown.width <= width + 1, 'Bottom settings menu opens fully upward: ' + JSON.stringify(dropdown));
+    await menuButton.click();
+    if (width === 390) await page.evaluate(() => document.documentElement.style.removeProperty('--app-stable-vh'));
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await h.getByRole('navigation', { name: 'Меню' }).getByRole('button', { name: 'Профиль' }).count(), 0, 'Profile is not a bottom menu item');
+  const profileD = h.locator('.user-h-header [data-user-h-d]');
+  const profileBox = await profileD.boundingBox();
+  assert.ok(profileBox && profileBox.x > 300 && profileBox.y < 160, 'Profile button belongs at top right in D');
+  await profileD.click();
+  await h.getByRole('heading', { name: 'Профиль' }).waitFor();
+  await h.getByRole('button', { name: 'Назад в обзор' }).click();
+  const columns = () => h.getByRole('navigation', { name: 'Меню' }).evaluate((nav) =>
+    getComputedStyle(nav).gridTemplateColumns.split(/\s+/).length);
+  const bottomLabels = () => h.getByRole('navigation', { name: 'Меню' }).locator('.user-h-control').evaluateAll(
+    (controls) => controls.map((control) => control.getAttribute('aria-label')));
+  assert.equal(await columns(), 4, 'Only four columns for four visible buttons when Journal is off');
+  assert.deepEqual(await bottomLabels(), ['Контакты', 'Обзор', 'История', 'Настройки']);
+  await h.locator('.user-h-avatar').click();
+  assert.equal(await h.getByRole('heading', { name: 'Профиль' }).count(), 1);
+  await h.getByRole('button', { name: 'Действия профиля' }).click();
+  for (const text of ['Изменить пароль', 'Выйти', 'Удалить профиль']) assert.equal(await h.getByRole('button', { name: text, exact: true }).count(), 1);
+  assert.equal(await h.getByRole('button', { name: 'Фото', exact: true }).count(), 0, 'No separate Photo control in the H profile');
+  const bottomMenu = h.getByRole('navigation', { name: 'Меню' });
+  assert.equal(await bottomMenu.isVisible(), true, 'Bottom navigation stays visible on Profile');
+  const profileNavBox = await bottomMenu.boundingBox();
+  assert.ok(Math.abs(profileNavBox.y + profileNavBox.height - 844) < 1);
+  assert.equal(await bottomMenu.locator('[aria-current="page"]').count(), 0, 'Profile is still opened from D, not a bottom tab');
+  const hBack = h.getByRole('button', { name: 'Назад в обзор' });
+  assert.equal(await hBack.locator('svg path').getAttribute('d'), 'm9 10-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4');
+  await h.getByRole('button', { name: 'Действия профиля' }).click();
+  await h.locator('[data-account-profile-card]').click();
+  const editor = page.locator('.modal--profile-editor');
+  await editor.waitFor({ state: 'visible' });
+  const toolbar = editor.locator('[data-v2-q-header]');
+  const backShapes = await page.evaluate(async () => {
+    const { v2QHeader, v2ZHeader } = await import('/ui/v2/z-layout.js');
+    const parse = (html) => {
+      const probe = document.createElement('template');
+      probe.innerHTML = html;
+      const back = probe.content.querySelector('[data-v2-z-dismiss]');
+      return [back.getAttribute('aria-label'), back.querySelector('path').getAttribute('d')];
+    };
+    return [parse(v2QHeader()), parse(v2ZHeader())];
+  });
+  assert.deepEqual(backShapes, [
+    ['Назад', 'm9 10-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4'],
+    ['Назад', 'm9 10-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4'],
+  ], 'All standard Q and Z headers use the single common back icon');
+  const photo = toolbar.getByRole('button', { name: 'Фото', exact: true });
+  assert.deepEqual(await photo.evaluate((button) => {
+    const paint = getComputedStyle(button);
+    return [paint.backgroundColor, paint.borderTopColor];
+  }), ['rgb(255, 255, 255)', 'rgb(47, 51, 56)'], 'Photo has white fill and the H outline');
+  // Measure the settled Q, not its shared slide-in animation.
+  await editor.evaluate((sheet) => Promise.all(sheet.getAnimations().map((animation) => animation.finished.catch(() => {}))));
+  const photoBeforeChange = await photo.boundingBox();
+  assert.ok(Math.abs(photoBeforeChange.width - 36) < 0.6 && Math.abs(photoBeforeChange.height - 36) < 0.6,
+    'Photo is a square 36×36 header button');
+  const save = toolbar.getByRole('button', { name: 'Сохранить', exact: true });
+  assert.equal(await save.count(), 0, 'Save is absent before any edit');
+  const assertPicker = async (trigger, kind) => {
+    await trigger.click();
+    const popup = page.locator('[data-anchored-picker="' + kind + '"]').last();
+    const [anchorBox, popupBox] = await Promise.all([trigger.boundingBox(), popup.boundingBox()]);
+    assert.ok(anchorBox && popupBox && (Math.abs(popupBox.y - anchorBox.y - anchorBox.height - 4) < 2 ||
+      Math.abs(anchorBox.y - popupBox.y - popupBox.height - 4) < 2), 'Picker opens directly next to its trigger');
+    assert.equal(await page.locator('[data-v2-x-role="picker"]').count(), 0, 'Opening a selector must not open XModal');
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+    return popup;
+  };
+  const gender = editor.locator('.ui-select:has(input[name="gender"]) [data-ui-select-trigger]');
+  assert.deepEqual(await gender.evaluate((node) => [node.offsetHeight, parseFloat(getComputedStyle(node).borderRadius)]), [36, 10]);
+  await assertPicker(gender, 'options');
+  await page.keyboard.press('Escape');
+  assert.equal(await gender.getAttribute('aria-expanded'), 'false');
+  assert.equal(await editor.count(), 1, 'Closing a selector must not close the editor');
+  const date = editor.locator('[data-date-picker-open]');
+  const calendarPopup = await assertPicker(date, 'calendar');
+  const year = calendarPopup.locator('[data-ui-select-trigger]');
+  const yearPopup = await assertPicker(year, 'options');
+  await yearPopup.locator('[data-ui-select-option]').first().click();
+  assert.equal(await calendarPopup.count(), 1, 'Changing year leaves the calendar open');
+  await page.keyboard.press('Escape');
+  const phone = editor.locator('.phone-input__country [data-ui-select-trigger]').first();
+  assert.deepEqual(await phone.evaluate((node) => [node.offsetHeight,
+    node.closest('.phone-input').querySelector('.phone-input__national').offsetHeight,
+    parseFloat(getComputedStyle(node).borderRadius)]), [46, 46, 10]);
+  await assertPicker(phone, 'options');
+  await page.keyboard.press('Escape');
+  assert.equal(await editor.count(), 1);
+  assert.equal(await save.count(), 0, 'Opening and leaving pickers does not edit the profile');
+  await editor.locator('input[name="name"]').fill('Черновик');
+  const saveBox = await save.boundingBox();
+  const photoAfterChange = await photo.boundingBox();
+  assert.ok(saveBox && Math.abs(saveBox.height - 36) < 0.6 && saveBox.x + saveBox.width < photoAfterChange.x,
+    'Compact 36px Save belongs directly left of Photo: ' + JSON.stringify({ saveBox, photoAfterChange }));
+  assert.ok(Math.abs(photoBeforeChange.x - photoAfterChange.x) < 0.6 && Math.abs(photoBeforeChange.y - photoAfterChange.y) < 0.6,
+    'Photo must not move when Save appears: ' + JSON.stringify({ photoBeforeChange, photoAfterChange }));
+  assert.equal(await save.getAttribute('form'), 'account-personal-data-form');
+  assert.equal(await save.evaluate((button) => getComputedStyle(button).backgroundColor), 'rgb(47, 51, 56)', 'Header Save uses H background');
+  assert.equal(await editor.locator('[data-v2-q-body] [data-account-personal-save]').count(), 0, 'No footer Save in personal data');
+  await photo.click();
+  await toolbar.getByRole('button', { name: 'Загрузить фото', exact: true }).waitFor({ state: 'visible', timeout: 5000 }).catch(async (error) => {
+    const expanded = await photo.getAttribute('aria-expanded');
+    const menus = await h.locator('[data-user-h-dropdown]').evaluateAll((nodes) => nodes.map((node) => [node.hidden, node.textContent]));
+    throw new Error('Photo menu: ' + JSON.stringify({ expanded, menus }) + '\\n' + error.message);
+  });
+  assert.equal(await editor.locator('input[name="name"]').inputValue(), 'Черновик', 'Photo menu must not replace the form draft');
+  await editor.getByRole('button', { name: 'Назад', exact: true }).click();
+  await editor.waitFor({ state: 'detached' });
+  await h.getByRole('button', { name: 'Действия профиля' }).click();
+  await h.getByRole('button', { name: 'Удалить профиль', exact: true }).click();
+  const confirmX = page.getByRole('dialog', { name: 'Удалить профиль' });
+  await confirmX.waitFor({ state: 'visible' });
+  await confirmX.evaluate((sheet) => Promise.all(sheet.getAnimations().map((animation) => animation.finished.catch(() => {}))));
+  const remove = await confirmX.getByRole('button', { name: 'Удалить профиль' }).boundingBox();
+  const cancelButton = confirmX.getByRole('button', { name: 'Отмена' });
+  const cancel = await cancelButton.boundingBox();
+  const sheetBox = await confirmX.boundingBox();
+  assert.ok(remove && cancel && sheetBox && Math.abs(remove.height - 36) < 0.6
+    && Math.abs(cancel.height - 36) < 0.6 && Math.abs(remove.y - cancel.y) < 0.6
+    && remove.x + remove.width < cancel.x && cancel.x + cancel.width > sheetBox.x + sheetBox.width - 30,
+    'X confirmation needs compact Delete on the left and Cancel on the right, aligned at the right edge: ' + JSON.stringify({ remove, cancel, sheetBox }));
+  await cancelButton.click();
+  await bottomMenu.getByRole('button', { name: 'Контакты' }).click();
+  assert.equal(await h.getByRole('heading', { name: 'Контакты' }).count(), 1);
+  assert.equal(await bottomMenu.getByRole('button', { name: 'Контакты' }).getAttribute('aria-current'), 'page');
+  assert.deepEqual(await bottomMenu.boundingBox(), profileNavBox, 'Profile and Contacts keep the bar in exactly the same place');
+  const search = h.getByRole('searchbox');
+  await search.waitFor();
+  await h.getByRole('button', { name: 'Открыть Свой специалист' }).waitFor();
+  const toolbarFilter = h.getByRole('button', { name: 'Фильтр', exact: true });
+  const toolbarSort = h.getByRole('button', { name: 'Сортировка', exact: true });
+  const geometry = await search.evaluate((input) => {
+    const row = input.closest('.ui-header-query');
+    return [getComputedStyle(input).borderRadius, input.offsetHeight,
+      ...Array.from(row.querySelectorAll('button[data-user-h-menu-toggle]'), (button) =>
+        Math.round((input.getBoundingClientRect().top + input.offsetHeight / 2)
+          - (button.getBoundingClientRect().top + button.offsetHeight / 2)))];
+  });
+  assert.deepEqual(geometry, ['10px', 36, 0, 0], 'Professional-style rounded search, Filter and Sort share one row');
+  await toolbarFilter.click();
+  await h.getByRole('checkbox', { name: 'Барбер' }).click();
+  assert.equal(await h.getByRole('button', { name: 'Открыть Свой специалист' }).count(), 0, 'Profession filter is functional');
+  await toolbarFilter.click();
+  await h.getByRole('checkbox', { name: 'Все профессии' }).click();
+  await toolbarSort.click();
+  await h.getByRole('checkbox', { name: 'Имя: от А до Я' }).click();
+  assert.equal(await h.locator('[data-global-relationship]').first().getAttribute('data-global-relationship'), 'second-pro', 'Alphabetic sort is functional');
+  await search.fill('8 (995) 111-22-33');
+  await search.press('Enter');
+  await h.getByRole('button', { name: 'Открыть Свой специалист' }).waitFor();
+  assert.deepEqual(directoryQueries, [], 'Own Contacts always win; exact local number never calls directory');
+  await search.fill('Новый специалист');
+  await search.press('Enter');
+  assert.deepEqual(directoryQueries, [], 'No directory scan by partial name');
+  await search.fill('new@example.com');
+  await search.press('Enter');
+  assert.deepEqual(directoryQueries, [], 'No unsupported backend email query');
+  await search.fill('+7 910 111-22-33');
+  await search.press('Enter');
+  await h.getByRole('button', { name: 'Открыть Новый специалист' }).waitFor();
+  assert.deepEqual(directoryQueries, ['+79101112233'], 'The directory receives the exact normalized full number');
+  await h.getByRole('button', { name: 'Открыть Новый специалист' }).click();
+  const foundCard = page.getByRole('dialog', { name: 'Новый специалист' });
+  assert.equal(consentWrites, 0, 'Reading a found card does not add a relationship or grant consent');
+  assert.equal(await foundCard.locator('[data-v2-q-header] [data-found-professional-book]').count(), 1);
+  await page.evaluate(() => {
+    window.__foundBooking = null;
+    window.addEventListener('cova:user-record-start', (event) => { window.__foundBooking = event.detail.contactId; }, { once: true });
+  });
+  await foundCard.getByRole('button', { name: 'Записаться' }).click();
+  const requiredConsent = page.getByRole('dialog', { name: 'Согласия' });
+  await requiredConsent.waitFor();
+  assert.equal(consentWrites, 0, 'Booking does not skip existing consent flow');
+  await requiredConsent.locator('[data-account-consent-toggle]').click();
+  await requiredConsent.getByRole('button', { name: 'Записаться' }).click();
+  assert.equal(consentWrites, 1, 'Only the explicit user consent is stored');
+  assert.equal(await page.evaluate(() => window.__foundBooking), 'directory-pro');
+  await foundCard.waitFor({ state: 'detached' });
+  await bottomMenu.getByRole('button', { name: 'Настройки' }).click();
+  const toggle = h.getByRole('checkbox', { name: 'Личный журнал' });
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  await toggle.click();
+  await h.getByRole('heading', { name: 'Личный журнал' }).waitFor();
   await page.locator('[data-account-journal-root]').waitFor({ state: 'attached', timeout: 12000 });
+  for (let attempt = 0; recordsRequested === 0 && attempt < 20; attempt++) await new Promise((resolve) => setTimeout(resolve, 25));
   const wasUnblocked = await page.evaluate(() =>
     Promise.race([
       window.__perfRender.then(() => true),
@@ -83,6 +377,277 @@ try {
   assert.equal(await page.evaluate(() => window.__journalSurface.isConnected), true,
     'History hydration must not rebuild the whole Journal shell');
   assert.equal(recordsRequested, 1, 'History must be fetched only once');
+  assert.equal(await overview.count(), 0, 'Overview is replaced when Journal is enabled');
+  assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 1);
+  await h.getByRole('button', { name: 'Контакты' }).click();
+  await bottomMenu.getByRole('button', { name: 'Журнал' }).click();
+  await h.getByRole('heading', { name: 'Личный журнал' }).waitFor();
+  assert.equal(await overview.count(), 0, 'Returning to active Journal must not open Overview');
+  assert.equal(await columns(), 3, 'Journal replaces both Overview and History');
+  assert.deepEqual(await bottomLabels(), ['Контакты', 'Журнал', 'Настройки']);
+  await h.getByRole('button', { name: 'Настройки' }).click();
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+  await toggle.click();
+  assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 0);
+  assert.deepEqual(await bottomLabels(), ['Контакты', 'Обзор', 'История', 'Настройки']);
+  assert.equal(await overview.count(), 1, 'Turning Journal off restores Overview');
+  await overview.click();
+  assert.equal(await overview.getAttribute('aria-current'), 'page');
+  await h.getByRole('button', { name: 'История' }).click();
+  assert.equal(await h.getByRole('heading', { name: 'История' }).count(), 1);
+  assert.equal(await h.locator('.user-h-header').getByRole('button', { name: /^Назад/ }).count(), 0, 'History has tab navigation instead of a Back action');
+  assert.equal(await bottomMenu.getByRole('button', { name: 'История' }).getAttribute('aria-current'), 'page');
+  assert.deepEqual(await bottomMenu.boundingBox(), profileNavBox, 'History keeps the same bar position');
+  await bottomMenu.getByRole('button', { name: 'Настройки' }).click();
+  assert.equal(await toggle.isVisible(), true, 'Settings opens directly from History');
+  await bottomMenu.getByRole('button', { name: 'Настройки' }).click();
+  assert.equal(await h.locator('[data-view="day"], [data-view="month"]').count(), 0, 'History must not look like the appointment calendar');
+  assert.equal(await h.getByRole('button', { name: 'Поток' }).count(), 0, 'History has no Flow switch');
+  assert.equal(await h.getByRole('button', { name: 'По времени' }).count(), 0, 'History has no Time switch');
+  assert.equal(await h.locator('.user-h-journal').count(), 0, 'History does not sit inside the white Journal panel');
+  const historyList = h.locator('.user-h-history');
+  assert.equal(await historyList.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');
+  const cards = historyList.locator('[data-user-history-event], [data-user-history-record]');
+  await cards.nth(1).waitFor();
+  assert.equal(await cards.first().locator('.record-summary-mini-card--confirmation').count(), 1, 'Newest entry first, using the existing record mini-card directly');
+  assert.equal(await cards.first().getByRole('button', { name: 'Действия записи' }).count(), 1, 'The inline mini-card has an actions menu');
+  assert.equal(await historyList.locator('.journal-list-record').count(), 0, 'No intermediate V2 record row');
+  const historySearch = h.getByRole('searchbox', { name: 'Поиск в истории' });
+  assert.equal(await historySearch.evaluate((node) => node.offsetHeight), 36, 'History uses the standard search');
+  const status = (key) => historyList.locator('.user-record-status-badge[data-status="' + key + '"]');
+  const historyRecord = (id) => historyList.locator('[data-user-history-record=' + JSON.stringify(JSON.stringify(['perf-tenant', id])) + ']');
+  const filterHistory = async (label) => {
+    await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
+    await h.getByRole('checkbox', { name: label, exact: true }).click();
+  };
+  assert.deepEqual(await status('completed').allTextContents(), Array(3).fill('Визит завершён'),
+    'Visit badges are not affected by three different payment states');
+  assert.equal(await status('deleted').count(), 0, 'Deleted records are excluded from the default list');
+  assert.equal(await historyList.locator('.mini-card__record-status').count(), 0, 'No fourth line or payment status on the mini-card');
+  const example = historyRecord('perf-record');
+  assert.equal(await example.locator('.mini-card__record-identity').textContent(), 'Тестовое место');
+  assert.equal(await example.locator('.mini-card__record-phone').textContent(), 'Анна Орлова');
+  assert.equal(await example.locator('.user-record-moment-text').textContent(), '11.11.26 · 11:00');
+  const historyNote = h.locator('[data-user-history-notes] [data-note-reel="perf-note"]');
+  await historyNote.waitFor();
+  assert.ok(await h.locator('.user-history-screen').evaluate((screen) => {
+    const order = ['[data-user-history-search]', '[data-history-selection-toolbar]', '[data-user-history-notes]', '.user-h-history'];
+    return order.map((selector) => [...screen.children].indexOf(screen.querySelector(selector))).join() === '0,1,2,3';
+  }), 'Search, counter, horizontal notes and scrolling records/events stay in the approved order');
+  const controls = [historySearch, h.getByRole('button', { name: 'Фильтр', exact: true }), h.getByRole('button', { name: 'Сортировка', exact: true })];
+  const toolbarBeforeScroll = await Promise.all(controls.map((control) => control.boundingBox()));
+  assert.ok(await historyList.evaluate((node) => { node.scrollTop = node.scrollHeight; return node.scrollTop > 0; }),
+    'History list really scrolled');
+  assert.deepEqual(await Promise.all(controls.map((control) => control.boundingBox())), toolbarBeforeScroll, 'Search, filter and sort stay pinned while cards scroll');
+  await historySearch.fill('консультация 27.10.26');
+  assert.equal(await cards.count(), 1);
+  assert.equal(await cards.first().locator('.note-sticker--event .note-sticker__title').textContent(), 'Консультация');
+  await historySearch.fill('несуществующее');
+  await h.getByText('Ничего не найдено').waitFor();
+  assert.equal(await h.locator('[data-history-count]').textContent(), '0 / 0', 'The total follows search too');
+  await historySearch.fill('');
+  await filterHistory('События');
+  assert.equal(await historyList.locator('[data-user-history-record]').count(), 0, 'Event filter hides records');
+  assert.equal(await historyList.locator('[data-user-history-event]').count(), 1);
+  assert.equal(await h.locator('[data-history-count]').textContent(), '1 / 0', 'The total follows the event filter');
+  assert.equal(await historyNote.count(), 1, 'Filtering events does not remove the separate notes rail');
+  await filterHistory('Записи');
+  assert.equal(await h.locator('[data-history-count]').textContent(), '3 / 0', 'Records filter excludes events and deleted notices');
+  await filterHistory('Всё');
+  await h.getByRole('button', { name: 'Сортировка', exact: true }).click();
+  await h.getByRole('checkbox', { name: 'Сначала старые', exact: true }).click();
+  assert.equal(await cards.first().locator('.note-sticker--event .note-sticker__title').textContent(), 'Консультация', 'Oldest entry first when selected');
+  assert.equal(await h.getByRole('button', { name: 'Настройки' }).count(), 1, 'Bottom navigation stays available');
+  const sticker = historyList.locator('[data-user-history-event] .note-sticker--event');
+  assert.equal(await sticker.count(), 1);
+  assert.equal(await historyList.locator('.journal-list-event').count(), 0, 'No intermediate V2 event row');
+  const eventMenu = historyList.locator('[data-user-history-event]').getByRole('button', { name: 'Действия события' });
+  const dimensions = (locator) => locator.evaluate((node) => [node.offsetWidth, node.offsetHeight, getComputedStyle(node).borderRadius]);
+  const recordMenu = example.getByRole('button', { name: 'Действия записи' });
+  assert.deepEqual(await dimensions(eventMenu), [36, 36, '10px']);
+  assert.deepEqual(await dimensions(recordMenu), await dimensions(eventMenu), 'Both menus use the same H1 geometry');
+  const miniWidth = (await dimensions(example.locator('.mini-card')))[0];
+  assert.deepEqual(await dimensions(sticker), [miniWidth, 116, '16px'], 'History event uses the approved rounded compact sticker');
+  assert.equal(await sticker.locator('.note-sticker__title').evaluate((node) => getComputedStyle(node).fontSize), '16px');
+  const moment = sticker.locator('.event-sticker__meta .note-sticker__date');
+  assert.equal(await moment.textContent(), '27.10.26 – 09:30–10:00');
+  assert.equal(await moment.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return range.getClientRects().length;
+  }), 1, 'Event date and time fit on one line');
+  assert.equal(await historyList.getByRole('button', { name: 'Удалить', exact: true }).count(), 0, 'No Delete action in the History list');
+  const menu = page.locator('.ui-anchored-picker');
+  await eventMenu.click();
+  const edit = menu.getByRole('button', { name: 'Редактировать', exact: true });
+  assert.equal(await edit.locator('svg').count(), 1);
+  const eventDelete = menu.getByRole('button', { name: 'Удалить', exact: true });
+  assert.equal(await eventDelete.locator('svg').count(), 0);
+  for (const option of [edit, eventDelete]) {
+    assert.equal(await option.evaluate((node) => getComputedStyle(node).justifyContent), 'center');
+  }
+  assert.match(await eventDelete.getAttribute('class'), /is-danger/);
+  await edit.click();
+  const eventEditor = page.locator('.user-overview-event-x');
+  await eventEditor.locator('[data-user-event-edit-form]').waitFor();
+  assert.equal(await eventEditor.locator('.note-sticker').count(), 0, 'Pencil opens the editor directly');
+  assert.equal(await eventEditor.getByRole('button', { name: 'Удалить', exact: true }).count(), 1, 'Delete is inside the editor');
+  await eventEditor.evaluate((sheet) => Promise.all(sheet.getAnimations().map((animation) => animation.finished.catch(() => {}))));
+  const eventEditorBox = await eventEditor.boundingBox();
+  assert.ok(eventEditorBox && eventEditorBox.y > 4, 'Bottom event editor leaves dismissible space above it');
+  await page.mouse.click(eventEditorBox.x + eventEditorBox.width / 2, eventEditorBox.y / 2);
+  await eventEditor.waitFor({ state: 'detached' });
+  await eventMenu.click();
+  const remindAction = menu.locator('[data-history-action="remind"]');
+  assert.equal(await remindAction.locator('svg').count(), 1, 'Reminder lives in the same event menu, with the shared bell');
+  await remindAction.click();
+  const reminderForm = page.locator('[data-user-reminder-edit]');
+  await reminderForm.waitFor();
+  assert.deepEqual(await reminderForm.locator('[name="reminderOffset"]').evaluateAll((fields) => fields.map((item) => item.value)), ['1440', '180', '60']);
+  assert.deepEqual(await reminderForm.locator('[data-reminder-row] .ui-select__value').allTextContents(), ['За сутки', 'За 3 часа', 'За час']);
+  await reminderForm.getByRole('button', { name: 'Отменить', exact: true }).click();
+  await reminderForm.waitFor({ state: 'detached' });
+  await page.evaluate(() => document.documentElement.style.setProperty('--v2-s-safe-top', '54px'));
+  await example.getByRole('button', { name: 'Открыть запись' }).getByText('Тест', { exact: true }).click();
+  const receipt = page.locator('.modal--top [data-history-receipt]');
+  try {
+    await receipt.getByRole('heading', { name: 'Запись', exact: true }).waitFor({ timeout: 6000 });
+    // The mini-card's cached row opens immediately; exact payment comes from record detail.
+    await receipt.getByText(/^1\s*000\s*₽$/).waitFor({ timeout: 6000 });
+  } catch (error) {
+    throw new Error('Receipt missing or incorrect: ' + JSON.stringify({
+      runtime: errors,
+      layers: await page.locator('[data-v2-layer]').allTextContents(),
+    }), { cause: error });
+  }
+  assert.match(await receipt.textContent(), /1\s*000/, 'Receipt shows the actual paid amount');
+  assert.match(await receipt.textContent(), /5\s*000/, 'Receipt shows the actual balance');
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: originalViewport.height });
+  const receiptServices = receipt.locator('.history-receipt__service');
+  assert.equal(await receiptServices.count(), 3, 'One row per service');
+  const layout = await receiptServices.evaluateAll((rows) => rows.map((row) => {
+    const name = row.querySelector('.history-receipt__service-name');
+    const price = row.querySelector('.history-receipt__service-price');
+    const style = getComputedStyle(name);
+    return { noWrap: style.whiteSpace === 'nowrap', height: name.clientHeight, lineHeight: Number.parseFloat(style.lineHeight),
+      fits: name.scrollWidth <= name.clientWidth, fullWidth: Math.abs(name.clientWidth - row.clientWidth) <= 1,
+      price: Boolean(price), ellipsis: style.textOverflow };
+  }));
+  assert.ok(layout.every((entry) => entry.noWrap && Math.abs(entry.height - entry.lineHeight) <= 1),
+    'Every service occupies exactly one line: ' + JSON.stringify(layout));
+  assert.ok(layout[0].fits && layout[0].fullWidth && !layout[0].price, 'A service with no price gets the full width');
+  assert.ok(!layout[1].fits && layout[1].price && layout[1].ellipsis === 'ellipsis', 'Long titles truncate without moving the price');
+  await page.setViewportSize(originalViewport);
+  const receiptRows = receipt.locator('.record-confirmation-notice__row');
+  assert.match(await receiptRows.filter({ hasText: 'Статус визита' }).textContent(), /Статус визита\s*Визит завершён/);
+  assert.match(await receiptRows.filter({ hasText: 'Статус оплаты' }).textContent(), /Статус оплаты\s*Задолженность/);
+  assert.equal(await receipt.getByText('Записался', { exact: true }).count(), 0);
+  assert.equal(await receipt.getByText('Частично оплачено', { exact: true }).count(), 0);
+  assert.equal(await receipt.getByText('Кто записал', { exact: true }).count(), 0);
+  assert.equal(await receipt.getByText('Ты', { exact: true }).count(), 0, 'Own booking displays the date without the client name');
+  assert.doesNotMatch(await receipt.textContent(), /Работа (не )?закрыта/, 'Do not invent a separate work status');
+  assert.equal(await receipt.getByText('Запись создана', { exact: true }).count(), 1);
+  assert.match(await receipt.textContent(), /03\.11\.26.*11\.11\.26/s, 'Creation stays separate from the visit');
+  assert.equal(await receipt.getByText('Задолженность', { exact: true }).count(), 2, 'Debt appears in payment status and balance only');
+  assert.equal(await receipt.getByRole('button').count(), 0, 'S receipt is informational only');
+  assert.equal(await receipt.evaluate((node) => getComputedStyle(node.closest('.modal--top')).top), '54px');
+  await page.waitForFunction(() => document.querySelector('[data-history-receipt] h2')?.getBoundingClientRect().top >= 54);
+  assert.equal(await receipt.evaluate((node) => getComputedStyle(node.closest('.modal--top')).backdropFilter), 'none');
+  await page.evaluate(() => document.documentElement.style.removeProperty('--v2-s-safe-top'));
+  await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  await receipt.waitFor({ state: 'detached' });
+  await historyRecord('perf-paid').locator('.mini-card__record-identity').click();
+  await receipt.getByText('Анна Орлова', { exact: true }).waitFor();
+  await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  await receipt.waitFor({ state: 'detached' });
+  await page.evaluate(() => {
+    window.__historyRepeat = null;
+    window.addEventListener('cova:user-record-start', (event) => {
+      window.__historyRepeat = event.detail;
+    }, { once: true });
+  });
+  await recordMenu.click();
+  assert.equal(await menu.getByRole('button', { name: 'Убрать из списка', exact: true }).count(), 0, 'User cannot hide a valid booking from History');
+  await menu.getByRole('button', { name: 'Повторить запись' }).click();
+  assert.equal(await page.evaluate(() => window.__historyRepeat?.repeatRequest?.id), 'perf-record', 'Repeat works without opening a preview');
+  assert.equal(await page.locator('[data-user-journal-record-preview]').count(), 0);
+  await filterHistory('Удалённые записи');
+  assert.equal(await h.locator('[data-history-count]').textContent(), '1 / 0');
+  assert.equal(await sticker.count(), 0, 'Deleted filter excludes other items');
+  await historyList.getByRole('button', { name: 'Открыть удалённую запись' }).click();
+  await receipt.getByText('Анна Орлова', { exact: true }).waitFor();
+  const deletedReceipt = await receipt.textContent();
+  assert.doesNotMatch(deletedReceipt, /Кто записал|Кто удалил|Когда удалили|Ты|Нет данных об оплате/);
+  assert.match(deletedReceipt, /Статус записи.*Удалён.*Анна Орлова.*09\.11\.26/s);
+  assert.match(deletedReceipt, /Статус оплаты\s*—/);
+  assert.match(await receipt.textContent(), /01\.11\.26.*08\.11\.26.*09\.11\.26/s, 'Creation, visit and deletion retain their separate dates');
+  assert.doesNotMatch(await receipt.textContent(), /10\.11\.26/, 'Never show the notification time as deletion');
+  await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  await receipt.waitFor({ state: 'detached' });
+  assert.equal(await status('deleted').textContent(), 'Удалён');
+  const deletedMenu = historyRecord('perf-deleted').getByRole('button', { name: 'Действия записи' });
+  await deletedMenu.click();
+  await menu.getByRole('button', { name: 'Убрать из списка', exact: true }).click();
+  await page.getByRole('heading', { name: 'Убрать запись из списка?', exact: true }).waitFor();
+  const confirmRemove = page.locator('[data-user-confirm-removal]');
+  const cancelRemove = page.locator('[data-user-cancel-removal]');
+  const [confirmBox, cancelBox, actionsBox] = await Promise.all([
+    confirmRemove.boundingBox(), cancelRemove.boundingBox(), page.locator('.modal--bottom .modal-actions').boundingBox(),
+  ]);
+  assert.ok(confirmBox && cancelBox && actionsBox, 'Both confirmation actions are visible');
+  assert.ok(Math.abs(confirmBox.x - actionsBox.x) < 1, 'Delete is aligned to the left edge');
+  assert.ok(Math.abs(cancelBox.x + cancelBox.width - actionsBox.x - actionsBox.width) < 1, 'Cancel is aligned to the right edge');
+  assert.ok(Math.abs(confirmBox.y - cancelBox.y) < 1 && confirmBox.x + confirmBox.width < cancelBox.x, 'Both compact actions share one row');
+  await cancelRemove.click();
+  assert.equal(hiddenRecords.length, 0, 'Cancelling does not hide a record');
+  await filterHistory('Всё');
+  await eventMenu.click();
+  await eventDelete.click();
+  await cancelRemove.click();
+  assert.equal(eventDeleted, false, 'Cancelling does not delete the event');
+
+  const count = h.locator('[data-history-count]');
+  const selectAll = h.getByRole('checkbox', { name: 'Выбрать всё', exact: true });
+  const bulk = h.getByRole('button', { name: 'Удалить', exact: true });
+  assert.equal(await count.textContent(), '4 / 0', 'The visible counter contains numbers only and excludes notes/deleted records');
+  assert.equal(await bulk.count(), 0, 'Delete does not appear until an item is picked');
+  assert.equal(await historyList.getByRole('checkbox').count(), 1, 'Only the event can be picked in the default view');
+  const eventSelect = historyList.getByRole('checkbox', { name: 'Выбрать событие' });
+  await eventSelect.check();
+  assert.equal(await count.textContent(), '4 / 1');
+  assert.equal(await selectAll.isChecked(), true, 'Select all follows the only removable entry');
+  await selectAll.uncheck();
+  assert.equal(await count.textContent(), '4 / 0', 'Deselect all clears the selection');
+  await selectAll.check();
+  assert.equal(await count.textContent(), '4 / 1', 'Select all excludes valid records');
+  assert.equal(await eventSelect.isChecked(), true);
+  const [counterBox, bulkBox] = await Promise.all([count.boundingBox(), bulk.boundingBox()]);
+  assert.ok(counterBox.x < bulkBox.x && Math.abs(counterBox.y + counterBox.height / 2 - bulkBox.y - bulkBox.height / 2) < 2,
+    'Count is on the left and compact bulk Delete is on the right');
+  assert.equal(await page.locator('[data-history-receipt]').count(), 0, 'Selection does not open a receipt');
+  await bulk.click();
+  await confirmRemove.click();
+  await sticker.waitFor({ state: 'detached' });
+  assert.equal(hiddenRecords.length, 0, 'Bulk delete of an event must not hide a record');
+  assert.equal(eventDeleted, true, 'Bulk delete removes the selected event through the event endpoint');
+  assert.equal(await count.textContent(), '3 / 0', 'The total updates after bulk removal');
+  assert.equal(await bulk.count(), 0, 'Selection clears after removal');
+  await filterHistory('Удалённые записи');
+  const deleteSelect = historyList.getByRole('checkbox', { name: 'Выбрать удалённую запись' });
+  await selectAll.check();
+  assert.equal(await deleteSelect.isChecked(), true);
+  assert.equal(await count.textContent(), '1 / 1');
+  await bulk.click();
+  await confirmRemove.click();
+  await status('deleted').waitFor({ state: 'detached' });
+  assert.deepEqual(hiddenRecords, [{ tenantId: 'perf-tenant', recordId: 'perf-deleted' }], 'Bulk hide writes only account history visibility');
+  assert.equal(await count.textContent(), '0 / 0');
+  await bottomMenu.getByRole('button', { name: 'Обзор' }).click();
+  await bottomMenu.getByRole('button', { name: 'История' }).click();
+  await status('completed').first().waitFor();
+  await filterHistory('Удалённые записи');
+  assert.equal(await status('deleted').count(), 0, 'Removed record stays hidden after re-entering History');
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
   await page.close();

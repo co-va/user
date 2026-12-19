@@ -323,7 +323,7 @@ try {
   assert.equal(dimensions.middle, 'auto');
   assert.equal(dimensions.nowrap, 'nowrap');
   assert.equal(dimensions.provider, 'Бьюти тория', 'The receiver sees the workplace, not their own repeated identity');
-  assert.equal(dimensions.period, '07.11.26 · 12:00–15:00');
+  assert.equal(dimensions.period, '07.11.26 · 12:00', 'Client mini-card gives arrival time only; duration remains in the footer');
   assert.equal(dimensions.titleFont, '16px');
   assert.equal(dimensions.serviceFont, '15px');
   assert.equal(dimensions.priceFont, '15px');

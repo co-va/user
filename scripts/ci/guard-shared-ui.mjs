@@ -81,8 +81,14 @@ assert(read('ui/time/time.css').includes('.time-timeline{position:relative;displ
 assert(shellStyles.includes('--ui-field-height:46px;') && shellStyles.includes('--ui-control-height:48px;'), '46px fields must be independent of unchanged buttons');
 assert(inputsStyles.includes('height:var(--ui-field-height);min-height:var(--ui-field-height);max-height:var(--ui-field-height)'), 'Form fields must stay exactly 46px');
 assert(profileStyles.includes('height:var(--ui-field-height);min-height:var(--ui-field-height);max-height:var(--ui-field-height)') && !profileStyles.includes('[data-v2-q-body]{padding-top:6px}'), 'Profile inputs must stay exactly 46px without Q gap');
-assert(selectorStyles.includes('--ui-selector-control-height:var(--ui-field-height)') && ['.ui-select__control{','.ui-selector__option{','.ui-selector__search{'].every(selector=>{const value=selectorStyles.split(selector)[1]?.split('}')[0]||'';return value.includes('height:var(--ui-selector-control-height);min-height:var(--ui-selector-control-height);max-height:var(--ui-selector-control-height)')}), 'Selector trigger, options and search must stay exactly 46px');
-assert(selectorStyles.includes('-webkit-line-clamp:2'), 'Selectors must fit two-line labels in 46px');
+assert(selectorStyles.includes('--ui-selector-control-height:var(--ui-header-action-size)') &&
+  selectorStyles.includes('border-radius:var(--ui-selector-radius)') &&
+  inputsStyles.includes('.phone-input__country .ui-select__control{--ui-selector-control-height:var(--ui-field-height);'),
+  'Compact selectors use the action size and rounded corners; phone codes match the field height');
+assert(read('ui/selectors/index.js').includes('openAnchoredPicker(trigger, content') &&
+  !read('ui/selectors/index.js').includes('mountModal('),
+  'Shared option lists must be anchored rather than mounted as modals');
+assert(selectorStyles.includes('-webkit-line-clamp:2'), 'Selectors must still fit two-line labels');
 assert(!authStyles.includes('min-height:52px'), 'Account form must use shared 46px fields');
 assert(read('ui/buttons/buttons.css').includes('--ui-button-height:var(--ui-control-height)'), 'Buttons must remain independent of fields');
 
@@ -97,7 +103,7 @@ assert(rootSelectorCount(entity, '.entity-visual-card') === 1, 'Entity card geom
 
 // Approved across the platform: a single 290×200 Shared MiniCard shell for every data variant.
 assert(rootSelectorCount(mini, '.mini-card') === 1, 'Mini card geometry must have one owner');
-assert(mini.includes('.mini-card{--mini-card-width:290px;--mini-card-height:200px;'),
+assert(mini.includes('.mini-card,.mini-card-footprint{--mini-card-width:290px;--mini-card-height:200px}'),
   'ALL MiniCards must use exactly the approved 290×200 geometry');
 assert(mini.includes('grid-template-rows:auto minmax(0,1fr) auto'),
   'Shared MiniCard must keep fixed header, scrollable center and fixed footer');
@@ -125,7 +131,11 @@ assert(userHistory.includes('function contactRecordMiniCard(') &&
        !userHistory.includes('.slice(0, 4)'),
   'Contact History and its Q details must reuse one complete Record MiniCard and preserve repeat separately');
 assert(userRecordRuntime.includes('return miniCard({') &&
-       userJournal.includes('const card = recordMiniCard({') &&
+       userJournal.includes('function userRecordMiniCard(record,') &&
+       userJournal.includes('userRecordMiniCard(record, { history: true })') &&
+       userJournal.includes('return recordMiniCard({') &&
+       userJournal.includes('${userRecordMiniCard(record)}') &&
+       userJournal.includes('ordered.map(historyItemCard)') &&
        userConfirmation.includes('recordMiniCard({') &&
        userIntegrations.includes('return miniCard({'),
   'Journal, confirmation, History, and Calendar integrations must all use the one shared MiniCard renderer');
@@ -237,11 +247,11 @@ assert(modalStyles.includes('[data-v2-z-body]{--ui-action-shift:') &&
   modalStyles.includes('var(--ui-action-inset)'),
   'Shared footer must keep centered token-based Z/Q alignment');
 assert(selectorCss.includes('min-height:var(--ui-selector-control-height)') &&
-  read('ui/time/time.css').includes('.time-picker__button{width:100%;height:var(--ui-field-height);min-height:var(--ui-field-height)') &&
-  read('ui/duration/duration.css').includes('.duration-picker__button{width:100%;height:var(--ui-field-height);min-height:var(--ui-field-height)') &&
+  read('ui/time/time.css').includes('.time-picker__button{width:100%;height:var(--ui-selector-control-height);min-height:var(--ui-selector-control-height)') &&
+  read('ui/duration/duration.css').includes('.duration-picker__button{width:100%;height:var(--ui-selector-control-height);min-height:var(--ui-selector-control-height)') &&
   read('ui/inputs/inputs.css').includes('min-height:var(--ui-field-height)') &&
-  read('ui/colors/colors.css').includes('height:var(--ui-field-height);min-height:var(--ui-field-height)'),
-  'Shared form, selector, time, duration and color pickers must all be exactly 46px');
+  read('ui/colors/colors.css').includes('height:var(--ui-selector-control-height);min-height:var(--ui-selector-control-height)'),
+  'Form inputs retain their size while shared selectors, time, duration and color are compact');
 
 // All small glyph controls are literally one 28×28 button; only the icon,
  // accessible label and event hook vary. No button-size subclasses are allowed.
@@ -277,7 +287,7 @@ assert(inputControlsCss.includes('.array-group[data-repeated-add-placement="head
   'All compact action slots must be 28px with no local size overrides');
 const calendarControls = read('ui/calendar/calendar.js');
 const calendarControlsCss = read('ui/calendar/calendar.css');
-assert(miniMarkup.includes("import { compactControl } from '../buttons/index.js';") &&
+assert(miniMarkup.includes("import { compactControl, button } from '../buttons/index.js';") &&
   count(miniMarkup, 'compactControl({') >= 2 &&
   !miniMarkup.includes('<button type="button" class="mini-card__record-action') &&
   !miniMarkup.includes('class="mini-card__compact-action') &&
@@ -285,7 +295,7 @@ assert(miniMarkup.includes("import { compactControl } from '../buttons/index.js'
   mini.includes('.mini-card__record-action-placeholder{width:44px') &&
   !/\.mini-card__record-action\{[^}]*\b(?:width|height):/.test(mini) &&
   !/\.mini-card__compact-action\{[^}]*\b(?:width|height):/.test(mini),
-  'MiniCard actions must use Compact 28px without modifying 290×200 card or 44px layout slots');
+  'MiniCard defaults to Compact 28px and allows standard H1 without modifying the 290×200 card or 44px slots');
 assert(calendarControls.includes("import { button, compactControl } from '../buttons/index.js';") &&
   calendarControls.includes("const previous = compactControl({ icon: 'previous'") &&
   calendarControls.includes("const following = compactControl({ icon: 'next'") &&

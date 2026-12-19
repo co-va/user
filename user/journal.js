@@ -17,7 +17,9 @@ import {
   v2ListEntry,
   viewNavigation,
 } from '../ui/user-ui.js';
-import { getServiceUnseenState, loadDeletedRecordHistory, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
+import { accountRequest, getAccountToken } from '../core/account/index.js';
+import { markPersonalEntitySeen } from '../core/notifications/personal-reminders.js';
+import { getServiceUnseenState, hideJournalRecord, loadDeletedRecordHistory, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { setViewNotification } from '../ui/view-navigation/view-navigation.js';
 import { clearV2Y, setV2Y } from '../ui/v2/index.js';
 import { clearV2ZHeaderRows, setV2ZHeaderRows } from '../ui/v2/z-layout.js';
@@ -44,10 +46,14 @@ import {
 } from '../core/note/account-owner.js';
 import { syncAccountCalendars } from '../core/calendar-sync/account.js';
 import { createUserEventFlow } from './event-create.js';
-import { openUserEventView } from './event-view.js';
+import { openUserEventActions, openUserEventPreviewS, openUserEventView, userEventSticker } from './event-view.js';
+import { confirmRemoval } from '../ui/modals/index.js';
+import { openAnchoredPicker } from '../ui/selectors/anchored.js';
+import { selectionCheckbox } from '../ui/selection/index.js';
 import { createUserNoteFlow } from './note-create.js';
 import { openUserNoteView } from './note-view.js';
 import { noteTargetLabel } from './note-target.js';
+import { openPersonalReminderEditor, paintReminderIndicator, reminderMenuAction } from './personal-reminder.js';
 
 const VIEWS = [
   { id: 'day', label: 'День' },
@@ -146,12 +152,21 @@ function journalRecordPriceText(item = {}) {
   return `${variable ? 'от ' : ''}${money(amount)}`;
 }
 
-function openUserRecord(record) {
+function userHistoryRecordStatus(record) {
+  if (record?.deleted === true) return { label: 'Удалена', key: 'deleted' };
+  const state = String(record?.status || '').toLowerCase();
+  if (state === 'cancelled' || state === 'canceled') return { label: 'Отменена', key: 'cancelled' };
+  return recordPaymentLabel(record, paymentFor(record));
+}
+
+export function userRecordMiniCard(record, { history = false, showActions = true, overview = null } = {}) {
+  const presentation = overview || (history ? record?.historyPresentation : null);
   const deleted = record?.deleted === true;
   const cancelled = String(record?.status || '').toLowerCase() === 'cancelled';
   const canRepeat = Boolean(recordId(record) && String(record?.tenantId || ''));
   const workplace = String(record?.workplaceName || record?.workplace?.name || record?.workplaceTitle || '').trim();
   const status = deleted ? 'Удалена' : cancelled ? 'Отменена' : '';
+  const historyStatus = history ? userHistoryRecordStatus(record) : null;
   const procedures = (Array.isArray(record?.procedures) ? record.procedures : []).map((item) => ({
     name: String(item?.name || 'Процедура'),
     priceText: deleted ? '' : journalRecordPriceText(item),
@@ -159,14 +174,16 @@ function openUserRecord(record) {
   const person = record?.person && typeof record.person === 'object' ? record.person : {};
   const finance = record?.finance && typeof record.finance === 'object' ? record.finance : {};
   const shownDiscount = Number(finance.serviceTotal) - Number(finance.planTotal);
-  const card = recordMiniCard({
+  return recordMiniCard({
     confirmation: true,
     viewer: true,
-    workplace: workplace || 'Запись',
-    status,
+    workplace: presentation?.place || workplace || 'Запись',
+    status: presentation?.visitStatus?.label || (historyStatus?.label ?? status),
+    statusTone: presentation?.visitStatus?.key || historyStatus?.key,
+    viewerSubtitle: presentation?.provider || '',
+    momentStatus: presentation?.visitStatus || (history && deleted ? historyStatus : null),
     date: shortDate(record?.date, ''),
     from: String(record?.from || ''),
-    to: String(record?.to || ''),
     identity: [person.uei, person.name, person.surname].map((part) => String(part || '').trim()).filter(Boolean).join(' '),
     phone: String(person.phone || ''),
     procedures,
@@ -174,14 +191,32 @@ function openUserRecord(record) {
     // The shared three-column footer already owns the caption «Скидка».
     discount: !deleted && Number.isFinite(shownDiscount) && shownDiscount > 0.009 ? money(shownDiscount) : '',
     total: deleted ? '' : money(amountDue(record)),
-    compactAction: canRepeat ? {
-      label: '↻',
-      data: 'data-user-record-repeat',
-      aria: 'Повторить запись',
-    } : null,
+    interactive: history || Boolean(overview),
+    selectionAction: history && deleted && canRepeat ? { value: 'r' + recordKey(record), label: 'Выбрать удалённую запись' } : null,
+    data: overview?.data || (history ? 'data-user-history-record-open' : ''),
+    aria: overview ? 'Открыть запись' : history ? (deleted ? 'Открыть удалённую запись' : 'Открыть запись') : '',
+    compactAction: showActions && canRepeat ? ((history || overview) ? {
+      label: '⋯',
+      data: overview ? 'data-user-overview-record-menu aria-expanded="false"' : 'data-user-history-menu="record" aria-expanded="false"',
+      aria: 'Действия записи',
+      headerAction: true,
+    } : { label: '↻', data: 'data-user-record-repeat', aria: 'Повторить запись' }) : null,
   });
+}
+
+function repeatUserRecord(record) {
+  window.dispatchEvent(new CustomEvent('cova:user-record-start', {
+    detail: {
+      contactId: String(record?.tenantId || ''),
+      workplaceKey: String(record?.workplaceId || record?.workplaceKey || ''),
+      ...(record?.deleted === true ? {} : { repeatRequest: record }),
+    },
+  }));
+}
+
+function openUserRecord(record) {
   const layer = mountModal(document.body, modal(
-    `<div class="record-confirmation-view__card" data-user-journal-record-preview>${card}</div>`, {
+    `<div class="record-confirmation-view__card" data-user-journal-record-preview>${userRecordMiniCard(record)}</div>`, {
       variant: 'q',
       surface: 'app',
       title: '',
@@ -189,13 +224,7 @@ function openUserRecord(record) {
   ));
   layer?.querySelector('[data-user-record-repeat]')?.addEventListener('click', () => {
     layer.v2Close?.();
-    window.dispatchEvent(new CustomEvent('cova:user-record-start', {
-      detail: {
-        contactId: String(record?.tenantId || ''),
-        workplaceKey: String(record?.workplaceId || record?.workplaceKey || ''),
-        ...(deleted ? {} : { repeatRequest: record }),
-      },
-    }));
+    repeatUserRecord(record);
   });
   return layer;
 }
@@ -243,7 +272,7 @@ function withOverlaps(values = []) {
   return usages;
 }
 
-function targetSourceFor(records) {
+export function targetSourceFor(records) {
   const allRecords = readRecords(records);
   return {
     readRecord: (id) => {
@@ -264,7 +293,7 @@ function openDayAction({ root, day, from, targetSource, rerender }) {
   const layer = mountModal(document.body, modal(`<div class="modal-actions">
     ${button('Событие', { variant: 'secondary', data: 'data-user-day-event' })}
     ${button('Заметка', { variant: 'secondary', data: 'data-user-day-note' })}
-    ${button('Записаться', { data: 'data-user-day-record' })}
+    ${button('Выбрать специалиста', { data: 'data-user-day-record' })}
   </div>`, {
     variant: 'x',
     xRole: 'action',
@@ -617,7 +646,29 @@ function listItemEntry(item) {
     : listEntry(item?.value);
 }
 
-function bindListItems(root, records, events, deletedNotices, rerender) {
+function historyItemRecord(item) {
+  return item.type === 'deleted-notice'
+    ? { ...item.value, id: item.value.recordId, deleted: true }
+    : item.value;
+}
+
+function historyItemCard(item) {
+  if (item.type === 'event') {
+    const action = eventId(item.value) ? button('<span aria-hidden="true">⋯</span>', {
+      className: 'ui-button--header-action user-history-event__menu',
+      data: 'data-user-history-menu="event" aria-expanded="false"', aria: 'Действия события',
+    }) : '';
+    const id = eventId(item.value);
+    const select = id ? selectionCheckbox({ value: 'e' + id, label: 'Выбрать событие' }) : '';
+    return `<div class="user-history-event" data-user-history-event="${escapeHtml(id)}">${userEventSticker(item.value, { interactive: true, inlineMoment: true })}${select}${action}</div>`;
+  }
+  const record = historyItemRecord(item);
+  return `<article class="user-history-record" data-user-history-record="${escapeHtml(recordKey(record))}">
+    ${userRecordMiniCard(record, { history: true })}
+  </article>`;
+}
+
+function bindListItems(root, records, events, deletedNotices, rerender, onOpenHistoryReceipt) {
   const allRecords = [
     ...records,
     ...deletedNotices.map((notice) => ({ ...notice, id: notice.recordId, deleted: true })),
@@ -628,14 +679,241 @@ function bindListItems(root, records, events, deletedNotices, rerender) {
     if (record) openUserRecord(record);
   }));
 
+  root.querySelectorAll('[data-user-history-record-open]').forEach((card) => {
+    const open = () => {
+      const row = card.closest('[data-user-history-record]');
+      const record = recordById.get(row?.dataset.userHistoryRecord);
+      if (!record) return;
+      if (onOpenHistoryReceipt) void onOpenHistoryReceipt(record);
+      else openUserRecord(record);
+    };
+    card.addEventListener('click', (event) => {
+      if (!event.target.closest('button, [data-selection-action]')) open();
+    });
+    card.addEventListener('keydown', (event) => {
+      if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
+      event.preventDefault();
+      open();
+    });
+  });
   const eventById = new Map(events.map((event) => [eventId(event), event]).filter(([id]) => Boolean(id)));
   root.querySelectorAll('[data-user-journal-event]').forEach((node) => node.addEventListener('click', () => {
     const event = eventById.get(String(node.dataset.userJournalEvent || ''));
     if (event) openUserEventView(event, { eventActions: accountEventActions, onClose: rerender });
   }));
+  root.querySelectorAll('[data-user-history-event] [data-user-event-sticker]').forEach((card) => {
+    card.addEventListener('click', () => {
+      const key = card.dataset.userEventSticker;
+      if (openUserEventPreviewS(eventById.get(key))) void markPersonalEntitySeen('event', key);
+    });
+  });
+  root.querySelectorAll('[data-user-history-menu]').forEach((control) => {
+    control.addEventListener('click', () => {
+      const isEvent = control.dataset.userHistoryMenu === 'event';
+      const row = control.closest(isEvent ? '[data-user-history-event]' : '[data-user-history-record]');
+      const item = isEvent ? eventById.get(row?.dataset.userHistoryEvent) : recordById.get(row?.dataset.userHistoryRecord);
+      if (!item) return;
+      if (isEvent) return openUserEventActions(control, item, {
+        eventActions: accountEventActions, onChanged: rerender, clipRoot: control.closest('.user-h-history'),
+      });
+      openUserRecordActions(control, item, { canRemove: item.deleted === true });
+    });
+  });
 }
 
-function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory }) {
+export function canSetUserRecordReminder(record, now = Date.now()) {
+  const status = String(record?.status || '').toLowerCase();
+  const startsAt = recordAppointmentTime(record, 'from');
+  return Boolean(recordId(record) && record?.tenantId && !record.deleted && !record.completed
+    && record.attendance !== 'no-show' && !['cancelled', 'canceled', 'completed', 'deleted', 'no-show'].includes(status)
+    && Number.isFinite(startsAt) && startsAt > now);
+}
+
+function userRecordReminderPath(record) {
+  return `/account/contacts/${encodeURIComponent(String(record.tenantId))}/records/${encodeURIComponent(recordId(record))}/personal-reminder`;
+}
+
+async function openUserRecordReminder(record, pending = null) {
+  const token = getAccountToken();
+  if (!token || !recordId(record) || !record?.tenantId) return;
+  const path = userRecordReminderPath(record);
+  try {
+    const current = await (pending || accountRequest(path, { auth: true }, 'Не удалось загрузить напоминание.'));
+    if (getAccountToken() !== token) return;
+    if (current?.canEdit !== true) return openNotice({ title: 'Напоминание', message: 'Уже поздно менять напоминание об этом визите.' });
+    openPersonalReminderEditor({
+      kind: 'record', initial: current.reminder, date: String(record.date || '').slice(0, 10), from: record.from,
+      save: async (reminder) => {
+        if (getAccountToken() !== token) throw new Error('Войди снова, чтобы сохранить напоминание.');
+        const result = await accountRequest(path, {
+          auth: true, method: 'PUT',
+          body: JSON.stringify({ reminder: {
+            enabled: reminder.enabled, offsetsMinutes: reminder.offsetsMinutes,
+            disabledOffsetsMinutes: reminder.disabledOffsetsMinutes,
+          } }),
+        }, 'Не удалось сохранить напоминание.');
+        return result?.reminder;
+      },
+    });
+  } catch (error) {
+    if (getAccountToken() === token) openNotice({ title: 'Напоминание', message: String(error?.message || 'Не удалось загрузить напоминание.') });
+  }
+}
+
+export function openUserRecordActions(control, item, { canRemove = false, canRepeat = true, clipRoot = control.closest('.user-h-history') } = {}) {
+  const canRemind = canSetUserRecordReminder(item);
+  if (!canRepeat && !canRemind && !canRemove) return null;
+  const panel = openAnchoredPicker(control, `
+    ${canRepeat ? '<button type="button" class="user-h-option" data-history-action="repeat"><span class="user-history-menu-icon" aria-hidden="true">↻</span><span>Повторить запись</span></button>' : ''}
+    ${canRemind ? reminderMenuAction(null) : ''}
+    ${canRemove ? '<button type="button" class="user-h-option is-danger" data-history-action="delete">Убрать из списка</button>' : ''}
+  `, { minWidth: 188, list: true, clipRoot });
+  if (!panel) return;
+  const token = getAccountToken();
+  const pending = token && canRemind
+    ? accountRequest(userRecordReminderPath(item), { auth: true }, 'Не удалось загрузить напоминание.') : null;
+  pending?.then((current) => {
+    if (getAccountToken() === token && panel.isConnected) {
+      paintReminderIndicator(panel.querySelector('[data-history-action="remind"]'), current?.reminder?.enabled ?? null);
+    }
+  }, () => {});
+  panel.querySelector('button')?.focus({ preventScroll: true });
+  panel.addEventListener('click', (click) => {
+    const action = click.target.closest('[data-history-action]')?.dataset.historyAction;
+    if (!action) return;
+    panel.closePicker();
+    if (action === 'repeat' && canRepeat) return repeatUserRecord(item);
+    if (action === 'remind' && canRemind) return void openUserRecordReminder(item, pending);
+    if (action !== 'delete' || !canRemove) return;
+    const tenantId = String(item.tenantId || '');
+    const id = recordId(item);
+    return confirmRemoval({
+      title: 'Убрать запись из списка?',
+      message: 'Запись исчезнет из твоего списка. У специалиста ничего не изменится.',
+      onConfirm: () => hideJournalRecord(tenantId, id),
+      onRemoved: () => window.dispatchEvent(new CustomEvent('cova:user-record-hidden', { detail: { tenantId, recordId: id } })),
+    });
+  });
+}
+
+function searchHistoryText(value) {
+  return String(value || '').toLocaleLowerCase('ru').replaceAll('ё', 'е');
+}
+
+function historyItems(items, query) {
+  const words = searchHistoryText(query.text).trim().split(/\s+/).filter(Boolean);
+  return items.filter((item) => {
+    const value = item.value;
+    const event = item.type === 'event';
+    const deleted = item.type === 'deleted-notice' || value.deleted === true;
+    if (query.filter === 'deleted' ? !deleted : deleted) return false;
+    if (query.filter === 'events' && !event) return false;
+    if (query.filter === 'records' && event) return false;
+    if (!words.length) return true;
+    const name = event ? value.title : (Array.isArray(value.procedures) ? value.procedures.map((item) => item?.name || '').join(' ') : '');
+    const label = event ? 'Событие' : `Запись ${userHistoryRecordStatus(deleted ? { deleted: true } : value).label}`;
+    const text = searchHistoryText([label, name, event ? value.description : '', value.date, shortDate(value.date, ''), value.from].join(' '));
+    return words.every((word) => text.includes(word));
+  }).sort((a, b) => {
+    const left = listItemAppointmentTime(a, 'from');
+    const right = listItemAppointmentTime(b, 'from');
+    if (!Number.isFinite(left)) return Number.isFinite(right) ? 1 : 0;
+    if (!Number.isFinite(right)) return -1;
+    return query.sort === 'oldest' ? left - right : right - left;
+  });
+}
+
+function historyRemovable(item) {
+  if (item.type === 'event') {
+    const id = eventId(item.value);
+    return id ? { key: 'e' + id, id, type: 'event' } : null;
+  }
+  if (item.type !== 'deleted-notice' && item.value?.deleted !== true) return null;
+  const tenantId = String(item.value?.tenantId || '');
+  const id = recordId(item.type === 'deleted-notice' ? { id: item.value.recordId } : item.value);
+  const hidden = recordKey({ tenantId, id });
+  return tenantId && id ? { key: 'r' + hidden, tenantId, id, hidden, type: 'record' } : null;
+}
+
+function bindHistorySelection(root, selection, ordered, hiddenKeys, draw) {
+  if (!selection) return;
+  const { toolbar, keys } = selection;
+  const allowed = new Map(ordered.map(historyRemovable).filter(Boolean).map((item) => [item.key, item]));
+  for (const key of keys) if (!allowed.has(key)) keys.delete(key);
+
+  const counter = toolbar.querySelector('[data-history-count]');
+  const counterLabel = toolbar.querySelector('[data-history-count-label]');
+  const selectAll = toolbar.querySelector('[data-selection-value="all"]');
+  const remove = toolbar.querySelector('[data-history-remove-selected]');
+  const controls = Array.from(root.querySelectorAll('[data-selection-value]'));
+  const total = ordered.length.toLocaleString('ru-RU');
+  const sync = () => {
+    const selected = keys.size.toLocaleString('ru-RU');
+    counter.textContent = `${total} / ${selected}`;
+    counterLabel.textContent = `Всего ${total}, выбрано ${selected}`;
+    selectAll.disabled = !allowed.size || selection.busy;
+    selectAll.checked = allowed.size > 0 && keys.size === allowed.size;
+    selectAll.indeterminate = keys.size > 0 && !selectAll.checked;
+    remove.hidden = !keys.size;
+    remove.disabled = selection.busy;
+    controls.forEach((control) => {
+      control.checked = keys.has(control.dataset.selectionValue);
+      control.disabled = selection.busy;
+    });
+  };
+  sync();
+  selectAll.onchange = () => {
+    if (selection.busy) return sync();
+    const checked = selectAll.checked;
+    keys.clear();
+    if (checked) for (const key of allowed.keys()) keys.add(key);
+    sync();
+  };
+  controls.forEach((control) => control.addEventListener('change', () => {
+    const key = control.dataset.selectionValue;
+    if (!allowed.has(key) || selection.busy) return sync();
+    if (control.checked) keys.add(key);
+    else keys.delete(key);
+    sync();
+  }));
+
+  remove.onclick = () => {
+    const targets = [...keys].map((key) => allowed.get(key)).filter(Boolean);
+    if (!targets.length || selection.busy) return;
+    confirmRemoval({
+      title: 'Удалить выбранное?',
+      message: `Выбрано: ${targets.length}. События будут удалены, а удалённые записи исчезнут только из твоей истории.`,
+      onConfirm: async () => {
+        if (selection.busy) return;
+        selection.busy = true;
+        sync();
+        let failures = 0;
+        try {
+          for (const target of targets) {
+            if (!keys.has(target.key)) continue;
+            try {
+              if (target.type === 'event') {
+                if (!await accountEventActions.remove(target.id)) throw new Error('Событие не удалено');
+              } else {
+                await hideJournalRecord(target.tenantId, target.id);
+                hiddenKeys.add(target.hidden);
+              }
+              keys.delete(target.key);
+            } catch {
+              failures++;
+            }
+          }
+        } finally {
+          selection.busy = false;
+          draw();
+        }
+        if (failures) throw new Error(`Не удалось удалить: ${failures}. Эти позиции остались выбранными. Можно повторить.`);
+      },
+    });
+  };
+}
+
+function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery, onOpenHistoryReceipt, historySelection, historyRecordAppearance }) {
   let disposed = false;
   // Keep the same deleted rows while switching List modes; never flash them away.
   let deletedNotices = deletedHistory.items;
@@ -657,7 +935,22 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
     ];
 
     if (!items.length) {
-      root.innerHTML = emptyState('Список', 'Записей и событий пока нет.');
+      root.innerHTML = emptyState(historyQuery ? 'История пуста' : 'Список', 'Записей и событий пока нет.');
+      if (historyQuery) bindHistorySelection(root, historySelection, items, hiddenKeys, draw);
+      return;
+    }
+
+    if (historyQuery) {
+      const ordered = historyItems(items, historyQuery).map((item) => {
+        if (item.type === 'event' || !historyRecordAppearance) return item;
+        const historyPresentation = historyRecordAppearance(historyItemRecord(item));
+        return { ...item, value: { ...item.value, historyPresentation } };
+      });
+      root.innerHTML = ordered.length
+        ? v2ListEntries(ordered.map(historyItemCard))
+        : emptyState('Ничего не найдено', 'Измените запрос или фильтр.');
+      bindListItems(root, recordRows, eventRows, deletedRows, draw, onOpenHistoryReceipt);
+      bindHistorySelection(root, historySelection, ordered, hiddenKeys, draw);
       return;
     }
 
@@ -748,6 +1041,9 @@ export function renderJournal(root, options = {}) {
     : new Date();
   let disposeView = () => {};
   const records = options.records;
+  const historySelection = options.historySelectionToolbar
+    ? { toolbar: options.historySelectionToolbar, keys: new Set(), busy: false }
+    : null;
   const hiddenKeys = new Set();
   // One Account history request per mounted Journal; List modes share its
   // result and don't replay the same expensive Core call.
@@ -774,7 +1070,16 @@ export function renderJournal(root, options = {}) {
     const views = VIEWS.map((view) => view.id === 'list'
       ? { ...view, notification: getServiceUnseenState().total > 0 }
       : view);
-    const rows = setV2ZHeaderRows(root, [viewNavigation({ views, activeView }), secondary]);
+    const primary = options.historyOnly ? '' : viewNavigation({ views, activeView });
+    let rows;
+    if (options.historyOnly) {
+      rows = [];
+    } else if (options.navigationRoot) {
+      options.navigationRoot.innerHTML = `<div>${primary}</div><div>${secondary}</div>`;
+      rows = Array.from(options.navigationRoot.children);
+    } else {
+      rows = setV2ZHeaderRows(root, [primary, secondary]);
+    }
     const primaryRoot = rows[0] || null;
     const secondaryRoot = rows[1] || null;
     root.innerHTML = '<div data-user-journal-view></div>';
@@ -808,7 +1113,7 @@ export function renderJournal(root, options = {}) {
         },
       });
     } else {
-      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory });
+      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery, onOpenHistoryReceipt: options.onOpenHistoryReceipt, historySelection, historyRecordAppearance: options.historyRecordAppearance });
       if (secondaryRoot) initViewNavigation(secondaryRoot, {
         views: LIST_MODES,
         activeView: listMode,
@@ -819,7 +1124,7 @@ export function renderJournal(root, options = {}) {
       });
     }
 
-    if (primaryRoot) initViewNavigation(primaryRoot, {
+    if (primaryRoot && !options.historyOnly) initViewNavigation(primaryRoot, {
       views: VIEWS,
       activeView,
       onChange: (nextView) => {

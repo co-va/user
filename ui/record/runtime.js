@@ -1,6 +1,7 @@
 import { workspaceHeaderContext } from '../header/index.js';
 import { mountV2ZLayer, v2ZLayer } from '../v2/index.js';
 import { modal, mountModal } from '../modals/index.js';
+import { setSurfaceHeaderActions } from '../v2/z-layout.js';
 import { bindCalendarHeaderHost } from '../calendar/index.js';
 import { entityVisualCard } from '../cards/entity-card-constructor.js';
 import { miniCard } from '../cards/mini-card.js';
@@ -194,11 +195,13 @@ export function recordTimeRows(items = [], {
 export function recordMiniCard({
   confirmation = false,
   viewer = false,
+  viewerSubtitle = '',
+  momentStatus = null,
   workplace = '',
   status = '',
+  statusTone = '',
   date = '',
   from = '',
-  to = '',
   identity = '',
   phone = '',
   procedures = [],
@@ -207,6 +210,7 @@ export function recordMiniCard({
   total = '',
   details = [],
   compactAction = null,
+  selectionAction = null,
   interactive = false,
   data = '',
   aria = '',
@@ -222,9 +226,13 @@ export function recordMiniCard({
       // presenting the provider/workplace instead of duplicating the user's own name.
       workplace: viewer ? '' : workplace,
       headerMode: viewer ? 'person' : '',
-      moment: [date, to && from && to !== from ? `${from}–${to}` : from].filter(Boolean).join(' · '),
+      // A client card shows arrival; elapsed time belongs in the duration footer.
+      moment: [date, from].filter(Boolean).join(' · '),
       identity: viewer ? (workplace || 'Рабочее пространство') : identity,
-      phone: viewer ? status : phone,
+      phone: viewer ? (viewerSubtitle || (statusTone ? '' : status)) : phone,
+      status: viewer && statusTone && !momentStatus?.label ? status : '',
+      momentStatus: viewer ? momentStatus : null,
+      statusTone: viewer ? statusTone : '',
       services: serviceLines,
       details,
       duration: confirmation ? duration : 'Стоимость',
@@ -232,6 +240,7 @@ export function recordMiniCard({
       discount,
       total,
       rightAction: compactAction,
+      leftAction: selectionAction ? { label: selectionAction.label, data: 'data-selection-action', checkbox: selectionAction } : null,
     },
     interactive,
     data,
@@ -346,15 +355,27 @@ export function setRecordPrimaryAction(layerRoot, {
   const host = recordZHost(layerRoot);
   if (!host) return;
   host.querySelector('[data-record-owner-primary-actions]')?.remove();
-  if (!label || typeof onClick !== 'function') return;
-  host.insertAdjacentHTML('beforeend', actionBlock(button(label, {
+  if (!label || typeof onClick !== 'function') {
+    setSurfaceHeaderActions(layerRoot);
+    return;
+  }
+  const markup = button(label, {
     data: 'data-record-owner-primary',
     aria: label,
     variant,
-  })));
-  const actions = host.querySelector('.modal-actions:last-of-type');
-  if (actions) actions.dataset.recordOwnerPrimaryActions = '';
-  host.querySelector('[data-record-owner-primary]')?.addEventListener('click', onClick);
+    className: 'ui-button--header-action',
+  });
+  const destructive = ['danger', 'critical'].includes(variant);
+  let container;
+  if (destructive) {
+    setSurfaceHeaderActions(layerRoot);
+    host.insertAdjacentHTML('beforeend', actionBlock(markup, { className: 'ui-surface-destructive-actions' }));
+    container = host.querySelector('.modal-actions:last-of-type');
+    if (container) container.dataset.recordOwnerPrimaryActions = '';
+  } else {
+    container = setSurfaceHeaderActions(layerRoot, markup);
+  }
+  container?.querySelector('[data-record-owner-primary]')?.addEventListener('click', onClick);
 }
 
 export function bindRecordSettings(layerRoot, onOpen) {

@@ -1,7 +1,25 @@
 .color-picker{display:grid;gap:8px}
-.color-picker__trigger{width:100%;height:var(--ui-field-height);min-height:var(--ui-field-height);max-height:var(--ui-field-height);border:1px solid var(--border);border-radius:0;padding:0 12px;display:flex;align-items:center;gap:10px;background:var(--white);color:var(--text);font:inherit;text-align:left}
+.color-picker__trigger{width:100%;height:var(--ui-selector-control-height);min-height:var(--ui-selector-control-height);max-height:var(--ui-selector-control-height);border:1px solid var(--border);border-radius:var(--ui-selector-radius);padding:0 12px;display:flex;align-items:center;gap:10px;background:var(--white);color:var(--text);font:inherit;text-align:left}
 .color-picker__swatch{width:58px;height:28px;border:1px solid var(--border);border-radius:4px;flex:0 0 58px}
 .color-picker__palette{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:6px 0}
 .color-picker__option{width:100%;aspect-ratio:1;border:1px solid var(--border);border-radius:0;padding:5px;background:var(--white)}
 .color-picker__option span{display:block;width:100%;height:100%;border-radius:4px;border:1px solid rgba(17,17,17,.08)}
 .color-picker__option.is-selected{outline:2px solid var(--text);outline-offset:2px}
+
+.color-picker__swatch{height:22px}
+.color-picker__compact .color-picker__swatch{flex:1 1 auto;min-width:0;width:auto;height:calc(var(--ui-selector-control-height) / 2)}
+
+.ui-anchored-picker[data-anchored-picker="color"]:has(> .color-picker__palette--compact) {
+  border: 0;
+  border-radius: var(--ui-button-radius);
+}
+.color-picker__palette--compact {
+  grid-auto-rows: 36px;
+  align-content: start;
+  padding: 18px 12px 12px;
+}
+.color-picker__palette--compact .color-picker__option {
+  box-sizing: border-box; display: block; min-width: 0; height: 100%; min-height: 0; aspect-ratio: auto;
+  margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; box-shadow: none;
+}
+.color-picker__palette--compact .color-picker__option span { box-sizing: border-box; }

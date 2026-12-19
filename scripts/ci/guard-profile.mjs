@@ -4,9 +4,10 @@ const shell = read('user/account-shell.js');
 const personal = read('user/personal-data.js');
 const presentation = read('core/profile/card-presentation.js');
 
-assert(count(shell, "{ id: 'profile', label: 'Профиль' }") === 1, 'Profile root must exist exactly once');
-assert(shell.includes("return 'journal';"), 'Journal must remain the default User root');
-assert(count(shell, 'async function renderGlobalProfile(') === 1, 'Profile renderer must have one owner');
+assert(count(shell, "accountControl('profile', 'Профиль'") === 1, 'Profile menu entry must exist exactly once');
+assert(read('user/app.js').includes("initial.tab || 'home'"), 'H menu must be the default User root');
+assert(!shell.includes('v2CardDeck'), 'User H menu must not keep the old card deck');
+assert(count(shell, 'function renderGlobalProfile(') === 1, 'Profile renderer must have one owner');
 assert(count(shell, 'const ACCOUNT_PROFILE_CARD_APPEARANCE') === 1, 'Profile summary appearance must have one owner');
 assert(shell.includes("data: 'data-account-profile-card'"), 'Approved profile card entry is missing');
 assert(shell.includes('openAccountPersonalDataZ(root, state'), 'Profile card must open the canonical personal-data editor');
@@ -22,9 +23,14 @@ assert(personal.includes('changeAccountEmail(requestedEmail)'), 'Email change mu
 assert(count(presentation, 'export function profileCardAppearance') === 1, 'Profile card appearance must have one owner');
 assert(presentation.includes('return hasConfiguredEntityCardAppearance(value)'),
   'Professional 9x3 appearances must not be mistaken for missing legacy row-only cards');
-assert(shell.includes('hasConfiguredEntityCardAppearance(card?.appearance)') &&
-  shell.includes('hasConfiguredEntityCardAppearance(source.appearance)'),
-  'A blank Core projection must not hide an existing saved Professional layout');
+const publishedCardSelector = shell.match(/function professionalContactCard\(card = null\) \{([\s\S]*?)\n\}/)?.[1] || '';
+assert(publishedCardSelector.includes('? card.appearance : { lines: [] }') &&
+  publishedCardSelector.includes('Array.isArray(card?.fields) ? card.fields : []') &&
+  publishedCardSelector.includes("String(card?.photo ?? '')") &&
+  !/hasConfiguredEntityCardAppearance|source\.appearance|fallback/.test(publishedCardSelector),
+  'User must preserve the published Professional card, including a deliberately blank appearance or photo');
+assert(!/CONTACT_PROGRAM_CARD_APPEARANCE|profileCardAppearance\(profile\)|workplaceCardAppearance\(workplace\)/.test(shell),
+  'User must not replace a published card with a local template');
 assert(presentation.includes("{row:7,field:'name',zone:'full',align:'left',size:'l',bold:true}"), 'Approved profile name row changed');
 assert(presentation.includes("{row:9,field:'phone',zone:'full',align:'left',size:'m'}"), 'Approved profile phone row changed');
 

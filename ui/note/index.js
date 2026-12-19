@@ -41,21 +41,23 @@ function noteSticker(note = {}, {
   return `<article class="${classes}" style="${style}">${content}</article>`;
 }
 
-export function noteCard(note = {}, { targetLabel = '' } = {}) {
+export function noteCard(note = {}, { targetLabel = '', showDate = false } = {}) {
   const id = String(note?.id || '');
   return noteSticker(note, {
     variant: 'compact',
     interactive: true,
     dataAttribute: `data-note-reel="${escapeHtml(id)}"`,
     targetLabel,
+    showDate,
   });
 }
 
-export function noteReels(notes = [], { targetLabel = () => '' } = {}) {
+export function noteReels(notes = [], { targetLabel = () => '', showDate = false } = {}) {
   const values = Array.isArray(notes) ? notes : [];
   if (!values.length) return '';
   const cards = values.map((note) => noteCard(note, {
     targetLabel: targetLabel(note),
+    showDate,
   })).join('');
   return `<section class="note-reels" aria-label="Заметки">${v2HorizontalRail(cards, { className: 'note-reels__rail' })}</section>`;
 }
