@@ -18,3 +18,14 @@
 .journal-record--event-overlap{box-shadow:0 0 0 2px #C96C6C,0 2px 6px rgba(17,17,17,.08)}
 .journal-event__time{font-size:.78em;opacity:.75}
 .journal-event__title{font-weight:700}
+
+/* Anchored time selector: the active value and one neighbor on either side. */
+[data-anchored-picker="time"] .time-wheel { --time-picker-row: 36px; }
+[data-anchored-picker="time"] .time-wheel__viewport {
+  box-sizing: border-box;
+  height: calc(var(--time-picker-row) * 3 + 2px);
+  padding-block: var(--time-picker-row);
+}
+[data-anchored-picker="time"] .time-wheel__item { height: var(--time-picker-row); }
+[data-anchored-picker="time"] .time-wheel__viewport::before,
+[data-anchored-picker="time"] .time-wheel__viewport::after { height: var(--time-picker-row); }
