@@ -1885,21 +1885,24 @@ function historyReceiptContent(record, state, { showVenue = false, venue = null 
   const removedAt = record.deleted ? receiptMoment(record.deletedAt) : '';
   const statuses = requestStatuses(record);
   const cancelled = ['cancelled', 'canceled'].includes(String(record.status || '').toLowerCase());
-  const expectedVisit = overviewBookingRows([record]).some((entry) => activeOverviewBooking(entry, Date.now()));
+  const now = Date.now();
+  const booking = overviewBookingRows([record])[0];
+  const expectedVisit = Boolean(booking && activeOverviewBooking(booking, now));
   const recordStatus = bookingVisitStatus(record, !expectedVisit, statuses).label;
   const payment = record.payment || {};
   const paid = receiptAmount(payment.paid);
   const due = receiptAmount(payment.due);
   const total = receiptAmount(record.finance?.planTotal);
   const paymentState = String(payment.state || '').toLowerCase();
-  // Merely arriving or passing the scheduled end does not turn the balance into debt.
-  const debt = due > 0.009 && record.completed === true && !record.deleted
+  // A receipt labels an existing unpaid balance; it does not create debt or change attendance.
+  const visitEnded = record.completed === true || (booking && booking.ends <= now);
+  const debt = due > 0.009 && visitEnded && !record.deleted
     && !cancelled && statuses.action !== 'cancelled'
     && record.attendance !== 'no-show' && statuses.visit !== 'no-show';
   const arrival = String(record.from || '');
   const visit = [formatDate(record.date), arrival].filter(Boolean).join(' – ');
   const place = visitPlace(record, venue);
-  const row = (label, value, extra = []) => `<div class="record-confirmation-notice__row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}${extra.filter(Boolean).map((part) => `<br><span>${escapeHtml(part)}</span>`).join('')}</strong></div>`;
+  const row = (label, value, extra = [], tone = '') => `<div class="record-confirmation-notice__row ${tone}"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}${extra.filter(Boolean).map((part) => `<br><span>${escapeHtml(part)}</span>`).join('')}</strong></div>`;
   const changes = events.filter((event) => ['rescheduled', 'cancelled'].includes(event?.type) && Number.isFinite(Date.parse(event?.at)));
   if ((cancelled || statuses.action === 'cancelled') && !changes.some((event) => event.type === 'cancelled')
       && Number.isFinite(Date.parse(record.cancelledAt))) {
@@ -1937,8 +1940,8 @@ function historyReceiptContent(record, state, { showVenue = false, venue = null 
     ${serviceRows ? `<div class="record-confirmation-notice__procedures">${serviceRows}</div>` : ''}
     ${total == null ? '' : row('Итого', money(total))}
     ${row('Статус оплаты', paymentStatus)}
-    ${paid > 0.009 ? row(record.completed === true ? 'Оплата' : 'Внесено', money(paid)) : ''}
-    ${due > 0.009 ? row(debt ? 'Задолженность' : 'К оплате', money(due)) : ''}
+    ${paid > 0.009 ? row(visitEnded ? 'Оплата' : 'Внесено', money(paid), [], 'finance-amount--credit') : ''}
+    ${due > 0.009 ? row(debt ? 'Задолженность' : 'К оплате', money(due), [], debt ? 'finance-amount--debit' : '') : ''}
   </section>`;
 }
 
@@ -2079,6 +2082,11 @@ function financeMovementAmount(movement) {
   return (String(movement.direction || '').toUpperCase() === 'IN' ? '+' : '−') + money(movement.amount);
 }
 
+function financeMovementTone(movement) {
+  if (['deposit-benefit', 'deposit-benefit-reversal'].includes(movement.kind)) return 'finance-amount--benefit';
+  return String(movement.direction || '').toUpperCase() === 'IN' ? 'finance-amount--credit' : 'finance-amount--debit';
+}
+
 function financePaymentMethod(movement) {
   if (movement.paymentMethod === 'cash') return 'Наличными';
   if (movement.paymentMethod === 'cashless') return 'Безналичный расчёт';
@@ -2087,8 +2095,8 @@ function financePaymentMethod(movement) {
 }
 
 function openFinanceReceipt(title, rows) {
-  const values = rows.map(({ label, value }) =>
-    `<div class="record-confirmation-notice__row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('');
+  const values = rows.map(({ label, value, tone = '' }) =>
+    `<div class="record-confirmation-notice__row ${tone}"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('');
   return mountModal(document.body, modal(
     `<section class="record-confirmation-notice" data-contact-finance-receipt><h2 class="record-confirmation-notice__headline">${escapeHtml(title)}</h2>${values}</section>`,
     { variant: 's', surface: 'app', title },
@@ -2104,9 +2112,10 @@ function financeHistoryMarkup(kind, movements) {
     const value = financeMovementAmount(movement);
     const data = `data-contact-finance-movement="${index}"`;
     const aria = `Открыть ${title.toLowerCase()}`;
+    const className = financeMovementTone(movement);
     return kind === 'deposit'
-      ? v2ListEntry({ title, subtitle, rightTop: value, rightBottom: movement.origin === 'excel_import' ? 'Excel' : '', interactive: true, data, aria })
-      : miniCard({ title, subtitle, value, rows: movement.balanceAfter == null ? [] : [{ label: 'Остаток', value: money(movement.balanceAfter) }], interactive: true, data, aria });
+      ? v2ListEntry({ title, subtitle, rightTop: value, rightBottom: movement.origin === 'excel_import' ? 'Excel' : '', interactive: true, data, aria, className })
+      : miniCard({ title, subtitle, value, rows: movement.balanceAfter == null ? [] : [{ label: 'Остаток', value: money(movement.balanceAfter) }], interactive: true, data, aria, className });
   });
   return kind === 'deposit' ? v2ListEntries(cards) : miniCardRail(cards);
 }
@@ -2125,14 +2134,14 @@ function bindFinanceViewer(host, kind, movements, title, summary) {
       : movement.status === 'pending' ? 'Не оплачено' : '';
     const rows = [
       { label: 'Дата', value: shortDateTime(movement.occurredAt, '—') },
-      { label: 'Сумма', value: financeMovementAmount(movement) },
+      { label: 'Сумма', value: financeMovementAmount(movement), tone: financeMovementTone(movement) },
       ...(paymentStatus ? [{ label: 'Статус оплаты', value: paymentStatus }] : []),
       ...(method ? [{ label: 'Способ оплаты', value: method }] : []),
       ...(movement.paymentMethod === 'transfer' && movement.paymentDestination
         ? [{ label: 'Куда перевели', value: String(movement.paymentDestination) }] : []),
       ...(movement.origin === 'excel_import' ? [{ label: 'Источник', value: 'Импорт Excel' }] : []),
       ...(movement.balanceAfter == null ? [] : [{ label: 'Остаток', value: money(movement.balanceAfter) }]),
-      ...(movement.dueToFund == null ? [] : [{ label: 'К оплате', value: money(movement.dueToFund) }]),
+      ...(Number(movement.dueToFund) > 0.009 ? [{ label: 'Задолженность', value: money(movement.dueToFund), tone: 'finance-amount--debit' }] : []),
       ...(!movement.recordedAt ? [] : [{ label: 'Дата формирования', value: shortDateTime(movement.recordedAt, '—') }]),
     ];
     openFinanceReceipt(financeMovementLabel(kind, movement), rows);
@@ -2157,7 +2166,7 @@ async function openGlobalContactPersonalAccountQ(relationship, program) {
       contactProgramCard(program, { actionData: 'data-contact-finance-summary' }),
       debts.length ? v2Section('Задолженности', v2ListEntries(debts.map((debt, index) => v2ListEntry({
         title: 'Задолженность', subtitle: shortDateTime(debt.occurredAt, '—'),
-        rightTop: money(debt.outstandingAmount), rightBottom: 'К оплате', interactive: true,
+        rightTop: money(debt.outstandingAmount), interactive: true, className: 'finance-amount--debit',
         data: `data-contact-finance-debt="${index}"`, aria: 'Открыть задолженность',
       })))) : '',
       v2Section('История', financeHistoryMarkup('personal', movements)),
@@ -2168,7 +2177,7 @@ async function openGlobalContactPersonalAccountQ(relationship, program) {
       openFinanceReceipt('Задолженность', [
         ...(debt.occurredAt ? [{ label: 'Дата', value: shortDateTime(debt.occurredAt, '—') }] : []),
         { label: 'Статус оплаты', value: 'Не оплачено' },
-        { label: 'К оплате', value: money(debt.outstandingAmount) },
+        { label: 'Задолженность', value: money(debt.outstandingAmount), tone: 'finance-amount--debit' },
       ]);
     }));
     bindFinanceViewer(host, 'personal', movements, title, [

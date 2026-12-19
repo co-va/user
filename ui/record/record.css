@@ -38,3 +38,9 @@
 .history-receipt__service-name,.history-receipt__service-price{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .history-receipt__service-name{flex:1 1 0%}
 .history-receipt__service-price{max-width:45%;text-align:right}
+
+/* Receipt and ledger amounts: keep metadata and ordinary balances neutral. */
+.finance-amount--credit{--finance-amount-color:#18713d}
+.finance-amount--debit{--finance-amount-color:#b3242b}
+.finance-amount--benefit{--finance-amount-color:#1769ae}
+:is(.finance-amount--credit,.finance-amount--debit,.finance-amount--benefit) :is(.record-confirmation-notice__row > strong,.list-entry__right > strong,.mini-card__value){color:var(--finance-amount-color)}

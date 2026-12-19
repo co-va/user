@@ -221,7 +221,7 @@ try{
     await page.route('**/account/contacts/fixture',route=>json(route,contact));
     await page.route('**/account/record-targets',route=>json(route,[{tenantId:'fixture'}]));
     await page.route('**/account/contacts/fixture/workplaces/space/history',route=>json(route,[
-      {id:'visit',date:'2026-12-19',from:'19:15',to:'20:15',
+      {id:'visit',date:viewport.width===320?'2099-12-19':'2026-12-19',from:'19:15',to:'20:15',
         procedures:[{name:'Стрижка',price:7000,variable:true}],
         finance:{serviceTotal:7000,planTotal:5600},
         payment:viewport.width===320?{state:'unpaid',paid:0,due:5600}:{state:'paid',paid:5600,due:0}},
@@ -245,8 +245,9 @@ try{
       programName:'Зима 2026',balance:2000,fundedAmount:2000,
       status:viewport.width===320?'expired':'active',benefitMode:'discount',discountPercent:viewport.width===320?0:20,
       terms:{benefit:'На обслуживание 20%'},
-      history:[{...payment,kind:'deposit-funding',status:'completed'},
-        {...payment,kind:'payment',amount:500,direction:'OUT',status:'completed',occurredAt:'2026-12-08T15:40:00Z'}],
+      history:[{...payment,kind:'deposit-funding',status:'completed',dueToFund:73000},
+        {...payment,kind:'payment',amount:500,direction:'OUT',status:'completed',occurredAt:'2026-12-08T15:40:00Z'},
+        {...payment,kind:'deposit-benefit',amount:100,status:'completed',occurredAt:'2026-12-07T15:40:00Z'}],
     }));
     await page.evaluate(async contact=>{
       const {renderGlobalAccount}=await import('/user/account-shell.js');
@@ -363,11 +364,19 @@ try{
         assert.equal(await financeReceipt.getByText('Не указан',{exact:true}).count(),0);
         await financeReceipt.getByText('+2 000 ₽',{exact:true}).waitFor();
         assert.match(await financeReceipt.textContent(),/09\.12\.26/);
+        const color = locator => locator.evaluate(node=>getComputedStyle(node).color);
+        assert.equal(await color(financeReceipt.getByText('+2 000 ₽',{exact:true})),'rgb(24, 113, 61)');
+        if (name==='Депозит') {
+          await financeReceipt.getByText('Задолженность',{exact:true}).waitFor();
+          assert.equal(await color(financeReceipt.getByText('73 000 ₽',{exact:true})),'rgb(179, 36, 43)');
+          assert.equal(await financeReceipt.getByText('К оплате',{exact:true}).count(),0);
+        }
         assert.doesNotMatch(await financeReceipt.textContent(),/Кошелёк|Закрытый|internal-wallet-id/);
         assert.equal(await financeReceipt.getByRole('button').count(),0);
         await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
         await sheet.locator('[data-contact-finance-movement="1"]').click();
         await financeReceipt.getByText('−500 ₽',{exact:true}).waitFor();
+        assert.equal(await color(financeReceipt.getByText('−500 ₽',{exact:true})),'rgb(179, 36, 43)');
         if (name==='Депозит') {
           await financeReceipt.getByRole('heading',{name:'Списание',exact:true}).waitFor();
           await financeReceipt.getByText('Оплачено',{exact:true}).waitFor();
@@ -377,7 +386,12 @@ try{
           assert.equal(await financeReceipt.getByText('Оплачено',{exact:true}).count(),0);
         }
         await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
-        if (name!=='Депозит') {
+        if (name==='Депозит') {
+          await sheet.locator('[data-contact-finance-movement="2"]').click();
+          await financeReceipt.getByText('+100 ₽',{exact:true}).waitFor();
+          assert.equal(await color(financeReceipt.getByText('+100 ₽',{exact:true})),'rgb(23, 105, 174)');
+          await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
+        } else {
           await sheet.locator('[data-contact-finance-debt]').click();
           await financeReceipt.getByText('Не оплачено',{exact:true}).waitFor();
           await financeReceipt.getByText('1 500 ₽',{exact:true}).waitFor();
