@@ -47,6 +47,13 @@ export function userEventSticker(event, { action = '', inlineMoment = false, int
   </${tag}>`;
 }
 
+export function openUserEventPreviewS(event) {
+  if (!event) return null;
+  return mountModal(document.body, modal(userEventSticker(event, { inlineMoment: true }), {
+    variant: 's', surface: 'app', title: 'Событие', className: 'user-overview-event-preview-s',
+  }));
+}
+
 export function confirmUserEventRemoval(eventId, eventActions, onRemoved) {
   return confirmRemoval({
     title: 'Удалить событие?',

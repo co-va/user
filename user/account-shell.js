@@ -70,7 +70,7 @@ import { v2HorizontalRail } from '../ui/v2/index.js';
 import { initNoteReels, noteReels } from '../ui/note/index.js';
 import { openUserNoteView } from './note-view.js';
 import { noteTargetLabel } from './note-target.js';
-import { confirmUserEventRemoval, openUserEventView, userEventSticker } from './event-view.js';
+import { confirmUserEventRemoval, openUserEventPreviewS, openUserEventView, userEventSticker } from './event-view.js';
 import { accountNoteActions, getAccountNotes, loadAccountNotes } from '../core/note/account-owner.js';
 import { createUserEventFlow } from './event-create.js';
 import { createUserNoteFlow } from './note-create.js';
@@ -460,9 +460,7 @@ function renderAccountMenu(root, state, handlers) {
     }
     const card = event.target.closest('[data-user-event-sticker]');
     const item = card && eventsHost.contains(card) ? accountEventActions.read(card.dataset.userEventSticker) : null;
-    if (item) mountModal(document.body, modal(userEventSticker(item, { inlineMoment: true }), {
-      variant: 's', surface: 'app', title: 'Событие', className: 'user-overview-event-preview-s',
-    }));
+    if (item) openUserEventPreviewS(item);
   });
 
   function renderPrograms() {
@@ -1021,6 +1019,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     tools: history ? '' : accountProfileControl(),
     body: history
       ? `<div class="user-history-screen">
+        <div data-user-history-notes></div>
         ${accountListQuery({ section: 'history', placeholder: 'Поиск по истории' })}
         <div class="user-history-selection" data-history-selection-toolbar>
           <div class="user-history-selection__counts">
@@ -1036,6 +1035,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
         <section class="user-h-journal"><div data-user-h-journal-nav></div><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>`,
   });
   const journalRoot = root.querySelector('[data-account-journal-root]');
+  const historyNotes = root.querySelector('[data-user-history-notes]');
   const workplaceNames = new Map((Array.isArray(state.relationships) ? state.relationships : [])
     .flatMap((relationship) => (Array.isArray(relationship.workplaces) ? relationship.workplaces : [])
       .map((workplace) => [
@@ -1059,6 +1059,22 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
       ])) || '',
     })),
   }) || null;
+  if (historyNotes) {
+    const drawNotes = () => {
+      if (!historyNotes.isConnected || !state.account) return;
+      const records = targetSourceFor(() => state.accountRecords);
+      const notes = getAccountNotes().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      const scroll = historyNotes.querySelector('[data-v2-horizontal-rail]')?.scrollLeft || 0;
+      historyNotes.innerHTML = noteReels(notes, { showDate: true, targetLabel: (note) => noteTargetLabel(note, { source: records }) });
+      const rail = historyNotes.querySelector('[data-v2-horizontal-rail]');
+      if (rail) rail.scrollLeft = scroll;
+      initNoteReels(historyNotes, { onOpen: ({ noteId }) => openUserNoteView(noteId, {
+        noteActions: accountNoteActions, targetSource: records, fromOverview: true, onSaved: drawNotes, onDeleted: drawNotes,
+      }) });
+    };
+    drawNotes();
+    void loadAccountNotes().then(drawNotes).catch(() => {});
+  }
   if (historyQuery) bindHistoryQuery(root, menuActions, historyQuery, () => {
     journalRoot.closest('.user-h-history').scrollTop = 0;
     journalRoot.userJournalRefresh?.();
