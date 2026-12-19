@@ -1,6 +1,8 @@
 import {
   accountErrorMessage,
   getAccountConsentState,
+  getContactNotificationChannels,
+  setContactNotificationChannel,
   revokeAccountConsent,
   submitAccountConsents,
 } from '../core/account/index.js';
@@ -89,8 +91,12 @@ export async function openAccountConsentSettings(state, {
   }
 
   let consentState;
+  let delivery = null;
   try {
-    consentState = await getAccountConsentState(scopeTenantId);
+    [consentState, delivery] = await Promise.all([
+      getAccountConsentState(scopeTenantId),
+      contactControls ? getContactNotificationChannels(scopeTenantId).catch(() => null) : null,
+    ]);
   } catch (error) {
     return openNotice({
       title: 'Согласия недоступны',
@@ -109,6 +115,7 @@ export async function openAccountConsentSettings(state, {
   const host = layer?.querySelector('[data-account-consent-content]');
   if (!layer || !host) return layer;
 
+  const pendingChannels = new Set();
   const refresh = async (documentId = '') => {
     consentState = await getAccountConsentState(scopeTenantId);
     consents = Array.isArray(consentState?.consents) ? consentState.consents : [];
@@ -151,6 +158,34 @@ export async function openAccountConsentSettings(state, {
     };
     host.querySelectorAll('[data-account-consent-toggle]').forEach((node) => node.addEventListener('click', () =>
       void updateConsent(node, consents[Number(node.dataset.accountConsentToggle)])));
+    host.querySelectorAll('[data-contact-notification-channel]').forEach((control) => {
+      control.addEventListener('change', async () => {
+        const channel = control.dataset.contactNotificationChannel;
+        const key = channel.toLowerCase();
+        if (pendingChannels.has(channel) || typeof delivery?.[key] !== 'boolean') return;
+        pendingChannels.add(channel);
+        const previous = delivery[key];
+        const requested = control.checked;
+        const status = host.querySelector('[data-notification-status]');
+        control.checked = previous;
+        control.disabled = true;
+        if (status) status.textContent = '';
+        try {
+          const saved = await setContactNotificationChannel(scopeTenantId, channel, requested);
+          if (typeof saved?.enabled !== 'boolean') throw new Error('Сервер не подтвердил изменение');
+          delivery[key] = saved.enabled;
+          control.checked = saved.enabled;
+        } catch (error) {
+          control.checked = previous;
+          const currentStatus = host.querySelector('[data-notification-status]');
+          if (currentStatus) currentStatus.textContent = accountErrorMessage(error, 'Не удалось изменить уведомления');
+        } finally {
+          pendingChannels.delete(channel);
+          const current = host.querySelector(`[data-contact-notification-channel="${channel}"]`);
+          if (current) { current.checked = delivery[key]; current.disabled = false; }
+        }
+      });
+    });
     host.querySelector('[data-contact-message-consent]')?.addEventListener('change', (event) => {
       const node = event.currentTarget;
       const consent = consents.find((item) => item?.documentId === 'messages-consent');
@@ -167,12 +202,20 @@ export async function openAccountConsentSettings(state, {
   function render() {
     const messages = consents.find((item) => item?.documentId === 'messages-consent');
     const documents = consentCards(consents, { contactControls });
+    const deliveryAvailable = typeof delivery?.push === 'boolean' && typeof delivery?.email === 'boolean';
+    const rows = deliveryAvailable ? [
+      { label: 'Push', description: 'На устройствах, где включён Push.', checked: delivery.push, disabled: pendingChannels.has('PUSH'), data: 'data-contact-notification-channel="PUSH"' },
+      { label: 'Email', description: 'Письма от этого профессионала.', checked: delivery.email, disabled: pendingChannels.has('EMAIL'), data: 'data-contact-notification-channel="EMAIL"' },
+    ] : [];
+    if (messages) rows.push({
+      label: 'Согласие на уведомления',
+      checked: Boolean(messages.accepted),
+      data: 'data-contact-message-consent',
+    });
+    const notifications = (deliveryAvailable ? '' : '<p class="muted">Не удалось загрузить настройки Push и Email.</p>')
+      + notificationSettings(rows);
     host.innerHTML = contactControls
-      ? v2Section('Уведомления', messages ? notificationSettings([{
-        label: 'Уведомления от профессионала',
-        checked: Boolean(messages.accepted),
-        data: 'data-contact-message-consent',
-      }]) : '<p class="muted">Нет доступных настроек уведомлений.</p>') + v2Section('Документы', documents)
+      ? v2Section('Уведомления', notifications) + v2Section('Документы', documents)
       : documents;
     if (!contactControls) setSurfaceHeaderActions(layer, recordAllowed ? button('Записаться', {
       className: 'ui-button--header-action',

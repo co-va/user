@@ -323,6 +323,24 @@ export async function getGlobalAccountRecords() {
   }
 }
 
+export async function getContactNotificationChannels(tenantId) {
+  return jsonResponse(
+    await request(`/account/contacts/${encodeURIComponent(tenantId)}/notification-channels`, { auth: true }),
+    'Не удалось загрузить каналы уведомлений',
+  );
+}
+
+export async function setContactNotificationChannel(tenantId, channel, enabled) {
+  return jsonResponse(
+    await request(`/account/contacts/${encodeURIComponent(tenantId)}/notification-channels/${encodeURIComponent(channel)}`, {
+      auth: true,
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    }),
+    'Не удалось сохранить настройку уведомлений',
+  );
+}
+
 export async function getAccountConsentState(tenantId) {
   return jsonResponse(
     await request(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}/consents`, {

@@ -1303,7 +1303,7 @@ function setContactBookingAvailability(screen, allowed) {
   if (action) action.hidden = !allowed;
 }
 
-async function openContactConsentQ(state, handlers, relationship, screen) {
+async function openContactConsentX(state, handlers, relationship, screen) {
   const tenantId = String(relationship?.tenantId || '').trim();
   if (!tenantId) return null;
   return openAccountConsentSettings(state, {
@@ -2287,7 +2287,7 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
   const screen = root.querySelector('[data-user-h-shell]');
   const host = screen.querySelector('[data-contact-detail-content]');
   screen.querySelector('[data-global-contact-record]').addEventListener('click', () => handlers.onStartRecord?.(tenantId));
-  screen.querySelector('[data-contact-controls]').addEventListener('click', () => void openContactConsentQ(state, handlers, relationship, screen));
+  screen.querySelector('[data-contact-controls]').addEventListener('click', () => void openContactConsentX(state, handlers, relationship, screen));
 
   try {
     relationship = await loadGlobalContactDetail(state, relationship);

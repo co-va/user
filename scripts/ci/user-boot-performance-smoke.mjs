@@ -14,6 +14,8 @@ const styles = [...index.matchAll(/<link\s+rel="stylesheet"\s+href="[^"]+"[^>]*>
 let releaseHistory;
 let recordsRequested = 0;
 const directoryQueries = [];
+const contactDelivery = { push:true, email:true };
+const channelWrites = [];
 const localProfessional = { tenantId: 'own-pro', profile: { name: 'Свой специалист', profession: 'Парикмахер', phone: '+79951112233' }, connected: true };
 const secondProfessional = { tenantId: 'second-pro', profile: { name: 'Другой специалист', profession: 'Барбер', phone: '+79951112244' }, connected: true };
 const directoryProfessional = { tenantId: 'directory-pro', profile: { name: 'Новый специалист', phone: '+79101112233' }, connected: false };
@@ -68,6 +70,16 @@ const server = createServer(async (req, res) => {
       workplaces: [{ key: 'space', name: 'Пространство H', card: card('Пространство H') }],
       programs: [{ type: 'personal-account', card: card('Личный счёт H') }],
     });
+  }
+  if (path === '/account/contacts/own-pro/notification-channels') return send(res, contactDelivery);
+  if (path.startsWith('/account/contacts/own-pro/notification-channels/') && req.method === 'PUT') {
+    const channel = path.split('/').at(-1);
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const { enabled } = JSON.parse(body);
+    channelWrites.push({ channel, enabled });
+    contactDelivery[channel.toLowerCase()] = enabled;
+    return send(res, { enabled });
   }
   if (path === '/account/contacts/own-pro/consents') return send(res, { pdnActive: true, consents: [
     { documentId: 'messages-consent', title: 'Согласие на уведомления', documentVersion: 1, accepted: true },
@@ -339,8 +351,25 @@ try {
   const scopedDocument = page.locator('.document-viewer__content').last();
   await scopedDocument.getByRole('heading', {name:'Согласие на уведомления',exact:true}).waitFor();
   await scopedDocument.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
-  assert.equal(await contactControls.getByRole('checkbox', {name:'Уведомления от профессионала'}).isChecked(),true);
+  const push = contactControls.locator('[data-contact-notification-channel="PUSH"]');
+  const email = contactControls.locator('[data-contact-notification-channel="EMAIL"]');
+  assert.equal(await push.isChecked(),true);
+  assert.equal(await email.isChecked(),true);
+  await push.click();
+  await contactControls.locator('[data-contact-notification-channel="PUSH"]:not(:checked):not(:disabled)').waitFor();
+  assert.equal(await email.isChecked(),true);
+  await email.click();
+  await contactControls.locator('[data-contact-notification-channel="EMAIL"]:not(:checked):not(:disabled)').waitFor();
+  await push.click();
+  await contactControls.locator('[data-contact-notification-channel="PUSH"]:checked:not(:disabled)').waitFor();
+  assert.equal(await email.isChecked(),false);
+  assert.deepEqual(channelWrites,[{channel:'PUSH',enabled:false},{channel:'EMAIL',enabled:false},{channel:'PUSH',enabled:true}]);
+  assert.equal(await contactControls.getByRole('checkbox', {name:'Согласие на уведомления',exact:true}).isChecked(),true);
   assert.equal(await contactControls.locator('[data-account-consent-toggle="0"]').count(),0,'Message consent has only one toggle');
+  await contactControls.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  await contactHeader.getByRole('button', {name:'Уведомления и документы', exact:true}).click();
+  await contactControls.locator('[data-contact-notification-channel="PUSH"]:checked').waitFor();
+  await contactControls.locator('[data-contact-notification-channel="EMAIL"]:not(:checked)').waitFor();
   await contactControls.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
   await contactHeader.getByRole('button', {name:'Назад в контакты'}).click();
   await search.waitFor();
