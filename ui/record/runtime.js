@@ -202,7 +202,6 @@ export function recordMiniCard({
   statusTone = '',
   date = '',
   from = '',
-  to = '',
   identity = '',
   phone = '',
   procedures = [],
@@ -227,7 +226,8 @@ export function recordMiniCard({
       // presenting the provider/workplace instead of duplicating the user's own name.
       workplace: viewer ? '' : workplace,
       headerMode: viewer ? 'person' : '',
-      moment: [date, to && from && to !== from ? `${from}–${to}` : from].filter(Boolean).join(' · '),
+      // A client card shows arrival; elapsed time belongs in the duration footer.
+      moment: [date, from].filter(Boolean).join(' · '),
       identity: viewer ? (workplace || 'Рабочее пространство') : identity,
       phone: viewer ? (viewerSubtitle || (statusTone ? '' : status)) : phone,
       status: viewer && statusTone && !momentStatus?.label ? status : '',

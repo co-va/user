@@ -1825,7 +1825,6 @@ function contactRecordMiniCard(workplace, request, {
     status: statuses.action === 'booked' ? '' : (ACTION_STATUS_LABELS[statuses.action] || ''),
     date: formatDate(request?.date),
     from: String(request?.from || ''),
-    to: String(request?.to || ''),
     procedures: services,
     details,
     duration,

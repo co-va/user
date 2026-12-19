@@ -43,9 +43,11 @@ const server = createServer(async (req, res) => {
     recordsRequested++;
     await pendingHistory;
     return send(res, [{ tenantId: 'perf-tenant', id: 'perf-record', date: '2026-11-11', from: '11:00', to: '12:00',
+      workplaceName: 'Тестовое место', professionalName: 'Анна Орлова', completed: true,
       procedures: [{ name: 'Тест' }], payment: { state: 'due' } },
-      { tenantId: 'perf-tenant', id: 'perf-paid', date: '2026-11-10', from: '10:00', to: '11:00', createdBy: { role: 'professional', displayName: 'Анна Орлова' }, payment: { state: 'paid' } },
-      { tenantId: 'perf-tenant', id: 'perf-debt', date: '2026-11-09', from: '10:00', to: '11:00', payment: { state: 'debt', due: 2000 } },
+      { tenantId: 'perf-tenant', id: 'perf-paid', date: '2026-11-10', from: '10:00', to: '11:00', completed: true,
+        createdBy: { role: 'professional', displayName: 'Анна Орлова' }, payment: { state: 'paid' } },
+      { tenantId: 'perf-tenant', id: 'perf-debt', date: '2026-11-09', from: '10:00', to: '11:00', completed: true, payment: { state: 'debt', due: 2000 } },
     ]);
   }
   if (path === '/account/contacts/perf-tenant/records/perf-record') return send(res, {
@@ -83,8 +85,11 @@ const server = createServer(async (req, res) => {
     eventDeleted = true;
     return send(res, {});
   }
-  if (path === '/account/events') return send(res, [
+  if (path === '/account/events') return send(res, eventDeleted ? [] : [
     { id: 'perf-event', date: '2026-10-27', from: '09:30', to: '10:00', title: 'Консультация', color: '#FFFF00' },
+  ]);
+  if (path === '/account/notes') return send(res, [
+    { id: 'perf-note', date: '2026-10-26', title: 'Заметка с датой', text: 'Текст заметки' },
   ]);
   if (path === '/account/deleted-record-history') return send(res, { items: [
     { tenantId: 'perf-tenant', recordId: 'perf-deleted', date: '2026-11-08', from: '10:00', to: '11:00',
@@ -131,7 +136,9 @@ try {
   assert.equal(await h.locator('[data-user-overview-bookings]').count(), 1, 'Overview shows bookings without waiting for its API');
   const overviewActions = h.getByRole('button', { name: 'Действия обзора' });
   assert.equal(await overviewActions.count(), 1);
-  assert.equal(await h.locator('header').getByRole('button', { name: 'Действия обзора' }).count(), 0);
+  assert.equal(await h.locator('.user-h-header').getByRole('button', { name: 'Действия обзора' }).count(), 1,
+    'Overview actions live in fixed H, outside the scrolling body');
+  assert.equal(await h.locator('.user-h-body').getByRole('button', { name: 'Действия обзора' }).count(), 0);
   await overviewActions.click();
   for (const action of ['Записаться', 'Создать событие', 'Создать заметку']) {
     assert.equal(await h.getByRole('button', { name: action, exact: true }).isVisible(), true);
@@ -407,13 +414,26 @@ try {
   assert.equal(await historyList.locator('.journal-list-record').count(), 0, 'No intermediate V2 record row');
   const historySearch = h.getByRole('searchbox', { name: 'Поиск в истории' });
   assert.equal(await historySearch.evaluate((node) => node.offsetHeight), 36, 'History uses the standard search');
-  const status = (key) => historyList.locator('.mini-card__record-status[data-status="' + key + '"]');
-  assert.equal(await status('due').textContent(), 'К оплате');
-  assert.equal(await status('paid').textContent(), 'Оплачено');
-  assert.equal(await status('debt').textContent(), 'Задолженность');
-  assert.equal(await status('deleted').textContent(), 'Удалена');
-  assert.notEqual(await status('paid').evaluate((node) => getComputedStyle(node).color),
-    await status('debt').evaluate((node) => getComputedStyle(node).color));
+  const status = (key) => historyList.locator('.user-record-status-badge[data-status="' + key + '"]');
+  const historyRecord = (id) => historyList.locator('[data-user-history-record=' + JSON.stringify(JSON.stringify(['perf-tenant', id])) + ']');
+  const filterHistory = async (label) => {
+    await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
+    await h.getByRole('checkbox', { name: label, exact: true }).click();
+  };
+  assert.deepEqual(await status('completed').allTextContents(), Array(3).fill('Визит завершён'),
+    'Visit badges are not affected by three different payment states');
+  assert.equal(await status('deleted').count(), 0, 'Deleted records are excluded from the default list');
+  assert.equal(await historyList.locator('.mini-card__record-status').count(), 0, 'No fourth line or payment status on the mini-card');
+  const example = historyRecord('perf-record');
+  assert.equal(await example.locator('.mini-card__record-identity').textContent(), 'Тестовое место');
+  assert.equal(await example.locator('.mini-card__record-phone').textContent(), 'Анна Орлова');
+  assert.equal(await example.locator('.user-record-moment-text').textContent(), '11.11.26 · 11:00');
+  const historyNote = h.locator('[data-user-history-notes] [data-note-reel="perf-note"]');
+  await historyNote.waitFor();
+  assert.ok(await h.locator('.user-history-screen').evaluate((screen) => {
+    const order = ['[data-user-history-search]', '[data-history-selection-toolbar]', '[data-user-history-notes]', '.user-h-history'];
+    return order.map((selector) => [...screen.children].indexOf(screen.querySelector(selector))).join() === '0,1,2,3';
+  }), 'Search, counter, horizontal notes and scrolling records/events stay in the approved order');
   const controls = [historySearch, h.getByRole('button', { name: 'Фильтр', exact: true }), h.getByRole('button', { name: 'Сортировка', exact: true })];
   const toolbarBeforeScroll = await Promise.all(controls.map((control) => control.boundingBox()));
   assert.ok(await historyList.evaluate((node) => { node.scrollTop = node.scrollHeight; return node.scrollTop > 0; }),
@@ -426,16 +446,14 @@ try {
   await h.getByText('Ничего не найдено').waitFor();
   assert.equal(await h.locator('[data-history-count]').textContent(), '0 / 0', 'The total follows search too');
   await historySearch.fill('');
-  await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
-  await h.getByRole('checkbox', { name: 'События', exact: true }).click();
+  await filterHistory('События');
   assert.equal(await historyList.locator('[data-user-history-record]').count(), 0, 'Event filter hides records');
   assert.equal(await historyList.locator('[data-user-history-event]').count(), 1);
   assert.equal(await h.locator('[data-history-count]').textContent(), '1 / 0', 'The total follows the event filter');
-  await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
-  await h.getByRole('checkbox', { name: 'Записи', exact: true }).click();
-  assert.equal(await h.locator('[data-history-count]').textContent(), '4 / 0', 'The total excludes events when looking at bookings');
-  await h.getByRole('button', { name: 'Фильтр', exact: true }).click();
-  await h.getByRole('checkbox', { name: 'Всё', exact: true }).click();
+  assert.equal(await historyNote.count(), 1, 'Filtering events does not remove the separate notes rail');
+  await filterHistory('Записи');
+  assert.equal(await h.locator('[data-history-count]').textContent(), '3 / 0', 'Records filter excludes events and deleted notices');
+  await filterHistory('Всё');
   await h.getByRole('button', { name: 'Сортировка', exact: true }).click();
   await h.getByRole('checkbox', { name: 'Сначала старые', exact: true }).click();
   assert.equal(await cards.first().locator('.note-sticker--event .note-sticker__title').textContent(), 'Консультация', 'Oldest entry first when selected');
@@ -443,14 +461,14 @@ try {
   const sticker = historyList.locator('[data-user-history-event] .note-sticker--event');
   assert.equal(await sticker.count(), 1);
   assert.equal(await historyList.locator('.journal-list-event').count(), 0, 'No intermediate V2 event row');
-  const eventMenu = sticker.getByRole('button', { name: 'Действия события' });
+  const eventMenu = historyList.locator('[data-user-history-event]').getByRole('button', { name: 'Действия события' });
   const dimensions = (locator) => locator.evaluate((node) => [node.offsetWidth, node.offsetHeight, getComputedStyle(node).borderRadius]);
-  const recordMenu = historyList.locator('[data-user-history-record]').filter({ has: page.locator('.mini-card__record-status[data-status="due"]') }).getByRole('button', { name: 'Действия записи' });
+  const recordMenu = example.getByRole('button', { name: 'Действия записи' });
   assert.deepEqual(await dimensions(eventMenu), [36, 36, '10px']);
   assert.deepEqual(await dimensions(recordMenu), await dimensions(eventMenu), 'Both menus use the same H1 geometry');
-  const miniSize = (await dimensions(historyList.locator('[data-user-history-record] .mini-card').first())).slice(0, 2);
-  assert.deepEqual(await dimensions(sticker), [...miniSize, '0px'], 'Event matches record footprint, with square corners');
-  assert.equal(await sticker.locator('.note-sticker__title').evaluate((node) => getComputedStyle(node).fontSize), '18px');
+  const miniWidth = (await dimensions(example.locator('.mini-card')))[0];
+  assert.deepEqual(await dimensions(sticker), [miniWidth, 116, '16px'], 'History event uses the approved rounded compact sticker');
+  assert.equal(await sticker.locator('.note-sticker__title').evaluate((node) => getComputedStyle(node).fontSize), '16px');
   const moment = sticker.locator('.event-sticker__meta .note-sticker__date');
   assert.equal(await moment.textContent(), '27.10.26 – 09:30–10:00');
   assert.equal(await moment.evaluate((node) => {
@@ -470,19 +488,27 @@ try {
   }
   assert.match(await eventDelete.getAttribute('class'), /is-danger/);
   await edit.click();
-  const eventEditor = page.locator('.user-event-detail-q');
+  const eventEditor = page.locator('.user-overview-event-x');
   await eventEditor.locator('[data-user-event-edit-form]').waitFor();
   assert.equal(await eventEditor.locator('.note-sticker').count(), 0, 'Pencil opens the editor directly');
   assert.equal(await eventEditor.getByRole('button', { name: 'Удалить', exact: true }).count(), 1, 'Delete is inside the editor');
-  await eventEditor.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await page.keyboard.press('Escape');
   await eventEditor.waitFor({ state: 'detached' });
+  await eventMenu.click();
+  const remindAction = menu.locator('[data-history-action="remind"]');
+  assert.equal(await remindAction.locator('svg').count(), 1, 'Reminder lives in the same event menu, with the shared bell');
+  await remindAction.click();
+  const reminderForm = page.locator('[data-user-reminder-edit]');
+  await reminderForm.waitFor();
+  assert.deepEqual(await reminderForm.locator('[name="reminderOffset"]').evaluateAll((fields) => fields.map((item) => item.value)), ['1440', '180', '60']);
+  assert.deepEqual(await reminderForm.locator('[data-reminder-row] .ui-select__value').allTextContents(), ['За сутки', 'За 3 часа', 'За час']);
+  await reminderForm.getByRole('button', { name: 'Отменить', exact: true }).click();
+  await reminderForm.waitFor({ state: 'detached' });
   await page.evaluate(() => document.documentElement.style.setProperty('--v2-s-safe-top', '54px'));
-  await historyList.getByRole('button', { name: 'Открыть чек записи' }).filter({
-    has: page.locator('.mini-card__record-status[data-status="due"]'),
-  }).getByText('Тест', { exact: true }).click();
+  await example.getByRole('button', { name: 'Открыть запись' }).getByText('Тест', { exact: true }).click();
   const receipt = page.locator('.modal--top [data-history-receipt]');
   try {
-    await receipt.getByText('Частично оплачено', { exact: true }).waitFor({ timeout: 6000 });
+    await receipt.getByRole('heading', { name: 'Запись', exact: true }).waitFor({ timeout: 6000 });
   } catch (error) {
     throw new Error('Receipt missing or incorrect: ' + JSON.stringify({
       runtime: errors,
@@ -508,13 +534,17 @@ try {
   assert.ok(layout[0].fits && layout[0].fullWidth && !layout[0].price, 'A service with no price gets the full width');
   assert.ok(!layout[1].fits && layout[1].price && layout[1].ellipsis === 'ellipsis', 'Long titles truncate without moving the price');
   await page.setViewportSize(originalViewport);
-  assert.equal(await receipt.getByText('Записался', { exact: true }).count(), 1);
+  const receiptRows = receipt.locator('.record-confirmation-notice__row');
+  assert.match(await receiptRows.filter({ hasText: 'Статус визита' }).textContent(), /Статус визита\s*Визит завершён/);
+  assert.match(await receiptRows.filter({ hasText: 'Статус оплаты' }).textContent(), /Статус оплаты\s*Задолженность/);
+  assert.equal(await receipt.getByText('Записался', { exact: true }).count(), 0);
+  assert.equal(await receipt.getByText('Частично оплачено', { exact: true }).count(), 0);
   assert.equal(await receipt.getByText('Кто записал', { exact: true }).count(), 0);
   assert.equal(await receipt.getByText('Ты', { exact: true }).count(), 0, 'Own booking displays the date without the client name');
   assert.doesNotMatch(await receipt.textContent(), /Работа (не )?закрыта/, 'Do not invent a separate work status');
   assert.equal(await receipt.getByText('Запись создана', { exact: true }).count(), 1);
   assert.match(await receipt.textContent(), /03\.11\.26.*11\.11\.26/s, 'Creation stays separate from the visit');
-  assert.equal(await receipt.getByText('Задолженность', { exact: true }).count(), 1);
+  assert.equal(await receipt.getByText('Задолженность', { exact: true }).count(), 2, 'Debt appears in payment status and balance only');
   assert.equal(await receipt.getByRole('button').count(), 0, 'S receipt is informational only');
   assert.equal(await receipt.evaluate((node) => getComputedStyle(node.closest('.modal--top')).top), '54px');
   await page.waitForFunction(() => document.querySelector('[data-history-receipt] h2')?.getBoundingClientRect().top >= 54);
@@ -522,9 +552,7 @@ try {
   await page.evaluate(() => document.documentElement.style.removeProperty('--v2-s-safe-top'));
   await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
   await receipt.waitFor({ state: 'detached' });
-  await historyList.locator('[data-user-history-record]').filter({
-    has: page.locator('.mini-card__record-status[data-status="paid"]'),
-  }).locator('.mini-card__record-identity').click();
+  await historyRecord('perf-paid').locator('.mini-card__record-identity').click();
   await receipt.getByText('Анна Орлова', { exact: true }).waitFor();
   await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
   await receipt.waitFor({ state: 'detached' });
@@ -535,24 +563,28 @@ try {
     }, { once: true });
   });
   await recordMenu.click();
-  assert.equal(await menu.getByRole('button', { name: 'Удалить', exact: true }).count(), 0, 'Cannot hide an active booking');
+  assert.equal(await menu.getByRole('button', { name: 'Убрать из списка', exact: true }).count(), 0, 'User cannot hide a valid booking from History');
   await menu.getByRole('button', { name: 'Повторить запись' }).click();
   assert.equal(await page.evaluate(() => window.__historyRepeat?.repeatRequest?.id), 'perf-record', 'Repeat works without opening a preview');
   assert.equal(await page.locator('[data-user-journal-record-preview]').count(), 0);
-  await historyList.getByRole('button', { name: 'Открыть удалённую запись' }).getByText('Запись', { exact: true }).click();
+  await filterHistory('Удалённые записи');
+  assert.equal(await h.locator('[data-history-count]').textContent(), '1 / 0');
+  assert.equal(await sticker.count(), 0, 'Deleted filter excludes other items');
+  await historyList.getByRole('button', { name: 'Открыть удалённую запись' }).click();
   await receipt.getByText('Анна Орлова', { exact: true }).waitFor();
   const deletedReceipt = await receipt.textContent();
   assert.doesNotMatch(deletedReceipt, /Кто записал|Кто удалил|Когда удалили|Ты|Нет данных об оплате/);
-  assert.match(deletedReceipt, /Статус записи.*Удалена.*Анна Орлова.*09\.11\.26/s);
-  assert.match(deletedReceipt, /Оплата\s*—/);
+  assert.match(deletedReceipt, /Статус записи.*Удалён.*Анна Орлова.*09\.11\.26/s);
+  assert.match(deletedReceipt, /Статус оплаты\s*—/);
   assert.match(await receipt.textContent(), /01\.11\.26.*08\.11\.26.*09\.11\.26/s, 'Creation, visit and deletion retain their separate dates');
   assert.doesNotMatch(await receipt.textContent(), /10\.11\.26/, 'Never show the notification time as deletion');
   await receipt.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
   await receipt.waitFor({ state: 'detached' });
-  const deletedMenu = historyList.locator('[data-user-history-record]').filter({ has: page.locator('.mini-card__record-status[data-status="deleted"]') }).getByRole('button', { name: 'Действия записи' });
+  assert.equal(await status('deleted').textContent(), 'Удалён');
+  const deletedMenu = historyRecord('perf-deleted').getByRole('button', { name: 'Действия записи' });
   await deletedMenu.click();
-  await menu.getByRole('button', { name: 'Удалить', exact: true }).click();
-  await page.getByText('Убрать запись из истории?', { exact: true }).first().waitFor();
+  await menu.getByRole('button', { name: 'Убрать из списка', exact: true }).click();
+  await page.getByRole('heading', { name: 'Убрать запись из списка?', exact: true }).waitFor();
   const confirmRemove = page.locator('[data-user-confirm-removal]');
   const cancelRemove = page.locator('[data-user-cancel-removal]');
   const [confirmBox, cancelBox, actionsBox] = await Promise.all([
@@ -564,6 +596,7 @@ try {
   assert.ok(Math.abs(confirmBox.y - cancelBox.y) < 1 && confirmBox.x + confirmBox.width < cancelBox.x, 'Both compact actions share one row');
   await cancelRemove.click();
   assert.equal(hiddenRecords.length, 0, 'Cancelling does not hide a record');
+  await filterHistory('Всё');
   await eventMenu.click();
   await eventDelete.click();
   await cancelRemove.click();
@@ -572,36 +605,44 @@ try {
   const count = h.locator('[data-history-count]');
   const selectAll = h.getByRole('checkbox', { name: 'Выбрать всё', exact: true });
   const bulk = h.getByRole('button', { name: 'Удалить', exact: true });
-  assert.equal(await count.textContent(), '5 / 0', 'The visible counter contains numbers only');
+  assert.equal(await count.textContent(), '4 / 0', 'The visible counter contains numbers only and excludes notes/deleted records');
   assert.equal(await bulk.count(), 0, 'Delete does not appear until an item is picked');
-  assert.equal(await historyList.getByRole('checkbox').count(), 2, 'Only the deleted record and the event can be picked');
-  await historyList.getByRole('checkbox', { name: 'Выбрать удалённую запись' }).check();
-  assert.equal(await count.textContent(), '5 / 1');
-  assert.equal(await selectAll.evaluate((node) => node.indeterminate), true);
-  await selectAll.click();
-  assert.equal(await count.textContent(), '5 / 2');
-  assert.equal(await historyList.getByRole('checkbox', { name: 'Выбрать событие' }).isChecked(), true);
-  assert.equal(await historyList.getByRole('checkbox', { name: 'Выбрать удалённую запись' }).isChecked(), true);
+  assert.equal(await historyList.getByRole('checkbox').count(), 1, 'Only the event can be picked in the default view');
+  const eventSelect = historyList.getByRole('checkbox', { name: 'Выбрать событие' });
+  await eventSelect.check();
+  assert.equal(await count.textContent(), '4 / 1');
+  assert.equal(await selectAll.isChecked(), true, 'Select all follows the only removable entry');
   await selectAll.uncheck();
-  assert.equal(await count.textContent(), '5 / 0', 'Deselect all clears the selection');
+  assert.equal(await count.textContent(), '4 / 0', 'Deselect all clears the selection');
   await selectAll.check();
-  assert.equal(await count.textContent(), '5 / 2', 'Select all picks only entries the user may remove');
+  assert.equal(await count.textContent(), '4 / 1', 'Select all excludes valid records');
+  assert.equal(await eventSelect.isChecked(), true);
   const [counterBox, bulkBox] = await Promise.all([count.boundingBox(), bulk.boundingBox()]);
   assert.ok(counterBox.x < bulkBox.x && Math.abs(counterBox.y + counterBox.height / 2 - bulkBox.y - bulkBox.height / 2) < 2,
     'Count is on the left and compact bulk Delete is on the right');
   assert.equal(await page.locator('[data-history-receipt]').count(), 0, 'Selection does not open a receipt');
   await bulk.click();
   await confirmRemove.click();
-  await status('deleted').waitFor({ state: 'detached' });
   await sticker.waitFor({ state: 'detached' });
-  assert.deepEqual(hiddenRecords, [{ tenantId: 'perf-tenant', recordId: 'perf-deleted' }], 'Bulk hide only writes account history visibility');
+  assert.equal(hiddenRecords.length, 0, 'Bulk delete of an event must not hide a record');
   assert.equal(eventDeleted, true, 'Bulk delete removes the selected event through the event endpoint');
   assert.equal(await count.textContent(), '3 / 0', 'The total updates after bulk removal');
   assert.equal(await bulk.count(), 0, 'Selection clears after removal');
+  await filterHistory('Удалённые записи');
+  const deleteSelect = historyList.getByRole('checkbox', { name: 'Выбрать удалённую запись' });
+  await selectAll.check();
+  assert.equal(await deleteSelect.isChecked(), true);
+  assert.equal(await count.textContent(), '1 / 1');
+  await bulk.click();
+  await confirmRemove.click();
+  await status('deleted').waitFor({ state: 'detached' });
+  assert.deepEqual(hiddenRecords, [{ tenantId: 'perf-tenant', recordId: 'perf-deleted' }], 'Bulk hide writes only account history visibility');
+  assert.equal(await count.textContent(), '0 / 0');
   await bottomMenu.getByRole('button', { name: 'Обзор' }).click();
   await bottomMenu.getByRole('button', { name: 'История' }).click();
-  await status('due').waitFor();
-  assert.equal(await status('deleted').count(), 0);
+  await status('completed').first().waitFor();
+  await filterHistory('Удалённые записи');
+  assert.equal(await status('deleted').count(), 0, 'Removed record stays hidden after re-entering History');
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
   await page.close();

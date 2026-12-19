@@ -184,7 +184,6 @@ export function userRecordMiniCard(record, { history = false, showActions = true
     momentStatus: presentation?.visitStatus || (history && deleted ? historyStatus : null),
     date: shortDate(record?.date, ''),
     from: String(record?.from || ''),
-    to: '',
     identity: [person.uei, person.name, person.surname].map((part) => String(part || '').trim()).filter(Boolean).join(' '),
     phone: String(person.phone || ''),
     procedures,
