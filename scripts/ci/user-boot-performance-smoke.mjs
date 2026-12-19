@@ -512,6 +512,8 @@ try {
   const receipt = page.locator('.modal--top [data-history-receipt]');
   try {
     await receipt.getByRole('heading', { name: 'Запись', exact: true }).waitFor({ timeout: 6000 });
+    // The mini-card's cached row opens immediately; exact payment comes from record detail.
+    await receipt.getByText(/^1\s*000\s*₽$/).waitFor({ timeout: 6000 });
   } catch (error) {
     throw new Error('Receipt missing or incorrect: ' + JSON.stringify({
       runtime: errors,
