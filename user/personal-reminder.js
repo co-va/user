@@ -1,7 +1,8 @@
-import { compactAddControl, compactRemoveControl } from '../ui/buttons/index.js';
+import { button, compactAddControl, compactRemoveControl } from '../ui/buttons/index.js';
 import { field } from '../ui/inputs/index.js';
 import { select } from '../ui/selectors/index.js';
-import { timePicker } from '../ui/time/index.js';
+import { initTimePickers, timePicker } from '../ui/time/index.js';
+import { modal, mountModal, openNotice } from '../ui/modals/index.js';
 import { escapeHtml } from '../ui/utils/escape-html.js';
 
 const EVENT_OFFSETS = [1440, 180, 60];
@@ -32,7 +33,7 @@ function reminderSetup(value, kind) {
     : [];
   return {
     enabled: valid ? value.enabled === true : kind === 'event',
-    offsetsMinutes: offsets.length ? offsets : kind === 'event' ? EVENT_OFFSETS : [0],
+    offsetsMinutes: offsets.length ? offsets : kind === 'note' ? [0] : EVENT_OFFSETS,
     annual: valid && value.annual === true,
     time: valid && VALID_TIME.test(value.time) ? value.time : '',
     timeZone: valid && typeof value.timeZone === 'string' ? value.timeZone : localTimeZone(),
@@ -50,12 +51,12 @@ function offsetRow(minutes) {
 
 export function personalReminderMarkup(value, { kind, noteTime = '' } = {}) {
   const reminder = reminderSetup(value, kind);
-  return `<fieldset class="user-reminder" data-personal-reminder="${kind === 'event' ? 'event' : 'note'}" data-reminder-zone="${escapeHtml(reminder.timeZone)}">
+  return `<fieldset class="user-reminder" data-personal-reminder="${['record', 'event'].includes(kind) ? kind : 'note'}" data-reminder-zone="${escapeHtml(reminder.timeZone)}">
     <legend>Напоминание</legend>
     <label class="user-reminder__check"><input type="checkbox" name="reminderEnabled" ${reminder.enabled ? 'checked' : ''}> Напоминать</label>
     <fieldset class="user-reminder__rows user-reminder__options" data-reminder-options ${!reminder.enabled ? 'hidden' : ''}>
       ${kind === 'note' ? timePicker({ label: 'Время', name: 'reminderTime', value: reminder.time || (VALID_TIME.test(noteTime) ? noteTime : ''), allowEmpty: true, placeholder: 'Выбрать', minuteStep: 1, selector: true }) : ''}
-      <label class="user-reminder__check"><input type="checkbox" name="reminderAnnual" ${reminder.annual ? 'checked' : ''}> Каждый год</label>
+      ${kind !== 'record' ? `<label class="user-reminder__check"><input type="checkbox" name="reminderAnnual" ${reminder.annual ? 'checked' : ''}> Каждый год</label>` : ''}
       <div class="user-reminder__rows" data-reminder-rows>${reminder.offsetsMinutes.map(offsetRow).join('')}</div>
       <div class="user-reminder__add">${compactAddControl({ data: 'data-reminder-add', aria: 'Добавить напоминание' })}</div>
     </fieldset>
@@ -120,7 +121,7 @@ export function readPersonalReminder(form, { date, from } = {}) {
   if (!host) return {};
   const isNote = host.dataset.personalReminder === 'note';
   const enabled = host.querySelector('[name="reminderEnabled"]').checked;
-  const annual = host.querySelector('[name="reminderAnnual"]').checked;
+  const annual = host.querySelector('[name="reminderAnnual"]')?.checked === true;
   const time = String((isNote ? host.querySelector('[name="reminderTime"]')?.value : from) || '').slice(0, 5);
   const raw = [...host.querySelectorAll('[data-reminder-row]')].map(rowMinutes);
   const offsetsMinutes = [...new Set(raw.filter(Number.isFinite))].sort((a, b) => b - a);
@@ -136,4 +137,42 @@ export function readPersonalReminder(form, { date, from } = {}) {
       timeZone: host.dataset.reminderZone || localTimeZone(),
     },
   };
+}
+
+/** Use the existing X editor for an entity's explicit «Напоминание» menu action. */
+export function openPersonalReminderEditor({ kind, initial, date, from, save, onSaved = () => {} } = {}) {
+  if (typeof save !== 'function') return null;
+  const layer = mountModal(document.body, modal(`
+    <div class="modal-title"><h2>Напоминание</h2></div>
+    <form class="form-grid" data-user-reminder-edit>
+      ${personalReminderMarkup(initial, { kind })}
+      <div class="user-event-x-actions">
+        ${button('Отмена', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-reminder-cancel' })}
+        ${button('Сохранить', { type: 'submit', className: 'ui-button--header-action' })}
+      </div>
+    </form>
+  `, { variant: 'x', surface: 'app', title: 'Напоминание' }));
+  if (!layer) return null;
+  const form = layer.querySelector('[data-user-reminder-edit]');
+  initTimePickers(form);
+  initPersonalReminder(form);
+  form.querySelector('[data-user-reminder-cancel]')?.addEventListener('click', () => layer.v2Close?.());
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const draft = readPersonalReminder(form, { date, from });
+    if (draft.error) return openNotice({ title: 'Напоминание', message: draft.error });
+    const submit = form.querySelector('[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try {
+      const result = await save(draft.reminder);
+      if (!result) throw new Error('Сервер не подтвердил сохранение.');
+      layer.v2Close?.();
+      onSaved(result);
+    } catch (error) {
+      openNotice({ title: 'Не удалось сохранить напоминание', message: String(error?.message || 'Сервер не подтвердил сохранение.') });
+      if (submit.isConnected) submit.disabled = false;
+    }
+  });
+  return layer;
 }

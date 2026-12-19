@@ -62,7 +62,7 @@ import {
   workplaceCardAppearance,
   workplaceCardFields,
 } from '../core/profile/card-presentation.js';
-import { openUserRecordActions, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
+import { canSetUserRecordReminder, openUserRecordActions, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
 import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
 import { getServiceUnseenState, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { v2HorizontalRail } from '../ui/v2/index.js';
@@ -442,11 +442,12 @@ function renderAccountMenu(root, state, handlers) {
       if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
       event.preventDefault();
     }
-    const record = shown[Number(card.dataset.userOverviewReceipt)]?.record;
+    const entry = shown[Number(card.dataset.userOverviewReceipt)];
+    const record = entry?.record;
     const control = event.target.closest('[data-user-overview-record-menu]');
     if (control) {
       if (event.type === 'click' && record) openUserRecordActions(control, record, {
-        canRemove: true, clipRoot: host.closest('.user-h-body'),
+        canRemove: Boolean(entry.past), canRepeat: Boolean(entry.past), clipRoot: host.closest('.user-h-body'),
       });
       return;
     }
@@ -599,7 +600,7 @@ function renderAccountMenu(root, state, handlers) {
       const reminders = remindersFor(record);
       const reminder = reminders.length ? ' data-user-overview-reminder' : '';
       return userRecordMiniCard(record, {
-        showActions: Boolean(past),
+        showActions: Boolean(past) || canSetUserRecordReminder(record, now),
         overview: { ...display, data: `data-user-overview-receipt="${index}"${reminder}` },
       });
     });

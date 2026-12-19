@@ -1,4 +1,4 @@
-import { initPersonalReminder, personalReminderMarkup, readPersonalReminder } from './personal-reminder.js';
+import { initPersonalReminder, openPersonalReminderEditor, personalReminderMarkup, readPersonalReminder } from './personal-reminder.js';
 import { overviewEventScheduleFields } from './event-schedule-fields.js';
 import { actionBlock } from '../ui/page/page.js';
 import { button } from '../ui/buttons/index.js';
@@ -73,6 +73,7 @@ export function openUserEventActions(control, event, { eventActions, onChanged =
   if (!id) return null;
   const panel = openAnchoredPicker(control, `
     <button type="button" class="user-h-option" data-history-action="edit">${EVENT_EDIT_ICON}<span>Редактировать</span></button>
+    <button type="button" class="user-h-option" data-history-action="remind">Напоминание</button>
     <button type="button" class="user-h-option is-danger" data-history-action="delete"><span>Удалить</span></button>
   `, { label: 'Действия события', minWidth: 188, list: true, clipRoot });
   if (!panel) return null;
@@ -82,6 +83,11 @@ export function openUserEventActions(control, event, { eventActions, onChanged =
     if (!action) return;
     panel.closePicker();
     if (action === 'edit') openUserEventView(id, { eventActions, onClose: onChanged, editImmediately: true, chooseDate: true });
+    if (action === 'remind') openPersonalReminderEditor({
+      kind: 'event', date: event.date, from: event.from, initial: event.reminder,
+      save: (reminder) => eventActions.update(id, { reminder }),
+      onSaved: () => onChanged(),
+    });
     if (action === 'delete') confirmUserEventRemoval(id, eventActions, onChanged);
   });
   return panel;

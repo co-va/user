@@ -17,6 +17,7 @@ import {
   v2ListEntry,
   viewNavigation,
 } from '../ui/user-ui.js';
+import { accountRequest, getAccountToken } from '../core/account/index.js';
 import { getServiceUnseenState, hideJournalRecord, loadDeletedRecordHistory, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { setViewNotification } from '../ui/view-navigation/view-navigation.js';
 import { clearV2Y, setV2Y } from '../ui/v2/index.js';
@@ -51,6 +52,7 @@ import { selectionCheckbox } from '../ui/selection/index.js';
 import { createUserNoteFlow } from './note-create.js';
 import { openUserNoteView } from './note-view.js';
 import { noteTargetLabel } from './note-target.js';
+import { openPersonalReminderEditor } from './personal-reminder.js';
 
 const VIEWS = [
   { id: 'day', label: 'День' },
@@ -711,9 +713,44 @@ function bindListItems(root, records, events, deletedNotices, rerender, onOpenHi
   });
 }
 
-export function openUserRecordActions(control, item, { canRemove = false, clipRoot = control.closest('.user-h-history') } = {}) {
+export function canSetUserRecordReminder(record, now = Date.now()) {
+  const status = String(record?.status || '').toLowerCase();
+  const startsAt = recordAppointmentTime(record, 'from');
+  return Boolean(recordId(record) && record?.tenantId && !record.deleted && !record.completed
+    && record.attendance !== 'no-show' && !['cancelled', 'canceled', 'completed', 'deleted', 'no-show'].includes(status)
+    && Number.isFinite(startsAt) && startsAt > now);
+}
+
+async function openUserRecordReminder(record) {
+  const token = getAccountToken();
+  if (!token || !recordId(record) || !record?.tenantId) return;
+  const path = `/account/contacts/${encodeURIComponent(String(record.tenantId))}/records/${encodeURIComponent(recordId(record))}/personal-reminder`;
+  try {
+    const current = await accountRequest(path, { auth: true }, 'Не удалось загрузить напоминание.');
+    if (getAccountToken() !== token) return;
+    if (current?.canEdit !== true) return openNotice({ title: 'Напоминание', message: 'Уже поздно менять напоминание об этом визите.' });
+    openPersonalReminderEditor({
+      kind: 'record', initial: current.reminder, date: String(record.date || '').slice(0, 10), from: record.from,
+      save: async (reminder) => {
+        if (getAccountToken() !== token) throw new Error('Войди снова, чтобы сохранить напоминание.');
+        const result = await accountRequest(path, {
+          auth: true, method: 'PUT',
+          body: JSON.stringify({ reminder: { enabled: reminder.enabled, offsetsMinutes: reminder.offsetsMinutes } }),
+        }, 'Не удалось сохранить напоминание.');
+        return result?.reminder;
+      },
+    });
+  } catch (error) {
+    if (getAccountToken() === token) openNotice({ title: 'Напоминание', message: String(error?.message || 'Не удалось загрузить напоминание.') });
+  }
+}
+
+export function openUserRecordActions(control, item, { canRemove = false, canRepeat = true, clipRoot = control.closest('.user-h-history') } = {}) {
+  const canRemind = canSetUserRecordReminder(item);
+  if (!canRepeat && !canRemind && !canRemove) return null;
   const panel = openAnchoredPicker(control, `
-    <button type="button" class="user-h-option" data-history-action="repeat"><span class="user-history-menu-icon" aria-hidden="true">↻</span><span>Повторить запись</span></button>
+    ${canRepeat ? '<button type="button" class="user-h-option" data-history-action="repeat"><span class="user-history-menu-icon" aria-hidden="true">↻</span><span>Повторить запись</span></button>' : ''}
+    ${canRemind ? '<button type="button" class="user-h-option" data-history-action="remind">Напоминание</button>' : ''}
     ${canRemove ? '<button type="button" class="user-h-option is-danger" data-history-action="delete">Убрать из списка</button>' : ''}
   `, { minWidth: 188, list: true, clipRoot });
   if (!panel) return;
@@ -722,7 +759,8 @@ export function openUserRecordActions(control, item, { canRemove = false, clipRo
     const action = click.target.closest('[data-history-action]')?.dataset.historyAction;
     if (!action) return;
     panel.closePicker();
-    if (action === 'repeat') return repeatUserRecord(item);
+    if (action === 'repeat' && canRepeat) return repeatUserRecord(item);
+    if (action === 'remind' && canRemind) return void openUserRecordReminder(item);
     if (action !== 'delete' || !canRemove) return;
     const tenantId = String(item.tenantId || '');
     const id = recordId(item);
