@@ -243,7 +243,8 @@ try{
       await page.locator(card).click();
       const sheet=page.getByRole('dialog',{name,exact:true});
       await sheet.waitFor({state:'visible'});
-      const geometry=await sheet.evaluate(q=>{
+      const geometry=await sheet.evaluate(async q=>{
+        await Promise.all(q.getAnimations().map(animation=>animation.finished));
         const header=document.querySelector('[data-v2-header]');
         const row=header.querySelector('[data-v2-q-cover-row]');
         const controls=[...row.querySelectorAll('button')].filter(el=>el.getClientRects().length);
