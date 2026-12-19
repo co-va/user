@@ -6,7 +6,7 @@ import {
   userNoteEditorMarkup,
 } from './note-editor.js';
 
-export function createUserNoteFlow({ owner, date, noteActions, targetSource = null, onCreated = () => {} } = {}) {
+export function createUserNoteFlow({ owner, date, noteActions, bottom = false, targetSource = null, onCreated = () => {} } = {}) {
   if (!owner || typeof noteActions?.create !== 'function') return null;
   const state = {
     date: String(date || '').slice(0, 10),
@@ -18,10 +18,10 @@ export function createUserNoteFlow({ owner, date, noteActions, targetSource = nu
   };
 
   const render = () => {
-    owner.setShellHeader?.('<div class="record-creation-step-title user-note-shell-title" style="position:absolute;top:0;left:52px;height:24px;display:flex;align-items:center;margin:0;font-size:20px;line-height:24px;font-weight:500">Заметка</div>');
+    if (!bottom) owner.setShellHeader?.('<div class="record-creation-step-title user-note-shell-title" style="position:absolute;top:0;left:52px;height:24px;display:flex;align-items:center;margin:0;font-size:20px;line-height:24px;font-weight:500">Заметка</div>');
     const view = owner.render({
       step: 'note',
-      title: false,
+      title: bottom ? 'Заметка' : false,
       body: userNoteEditorMarkup(state, {
         targetSource,
         formData: 'data-user-note-create',

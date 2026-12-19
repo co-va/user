@@ -74,12 +74,13 @@ export function openUserNoteView(noteOrId, {
       targetSource,
       includeNote: current,
       formData: 'data-user-note-edit-form',
-    })}`;
-    initUserNoteEditor(root);
-    const actions = setSurfaceHeaderActions(layer, [
-      button('Отмена', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-note-cancel' }),
+    })}${actionBlock([
       button('Сохранить', { className: 'ui-button--header-action', data: 'data-user-note-save' }),
-    ].join(''));
+      button('Отмена', { variant: 'secondary', className: 'ui-button--header-action', data: 'data-user-note-cancel' }),
+    ].join(''), { className: 'user-note-edit-actions' })}`;
+    initUserNoteEditor(root);
+    setSurfaceHeaderActions(layer, '');
+    const actions = root.querySelector('.user-note-edit-actions');
     actions?.querySelector('[data-user-note-cancel]')?.addEventListener('click', renderRead);
     actions?.querySelector('[data-user-note-save]')?.addEventListener('click', async (event) => {
       const form = root.querySelector('[data-user-note-edit-form]');

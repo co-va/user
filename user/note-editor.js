@@ -1,6 +1,8 @@
-import { datePicker, initDatePickers } from '../ui/calendar/index.js';
+import { initTimePickers } from '../ui/time/index.js';
+import { overviewEventScheduleFields } from './event-schedule-fields.js';
+import { initDatePickers } from '../ui/calendar/index.js';
 import { field, textareaField } from '../ui/inputs/index.js';
-import { colorPicker, initColorPickers } from '../ui/colors/index.js';
+import { initColorPickers } from '../ui/colors/index.js';
 import { select } from '../ui/selectors/index.js';
 import { NOTE_DEFAULT_COLOR } from '../ui/note/index.js';
 import {
@@ -16,10 +18,7 @@ export function userNoteEditorMarkup(note = {}, {
   formData = 'data-user-note-editor',
 } = {}) {
   return `<form class="form-grid user-note-editor" ${formData}>
-    <div class="user-note-date-color">
-      ${datePicker({ label: 'Дата', name: 'date', value: note.date || '', required: false, allowClear: true })}
-      <div class="user-note-color-picker">${colorPicker({ name: 'color', value: note.color || NOTE_DEFAULT_COLOR })}</div>
-    </div>
+    ${overviewEventScheduleFields({ ...note, color: note.color || NOTE_DEFAULT_COLOR }, { allowEmpty: true })}
     ${select({
       label: 'Прикрепить к',
       name: 'target',
@@ -28,12 +27,13 @@ export function userNoteEditorMarkup(note = {}, {
       aria: 'Прикрепить заметку',
     })}
     ${field({ label: 'Наименование', name: 'title', value: note.title || '' })}
-    ${textareaField({ label: 'Текст', name: 'text', value: note.text || '', rows: 3, placeholder: 'Текст заметки' })}
+    ${textareaField({ label: 'Текст', name: 'text', value: note.text || '', rows: 8, placeholder: 'Текст заметки' })}
   </form>`;
 }
 
 export function initUserNoteEditor(root) {
   initDatePickers(root);
+  initTimePickers(root);
   initColorPickers(root);
 }
 
@@ -47,6 +47,8 @@ export function readUserNoteEditor(form, {
   return {
     context: noteContextWithTarget(currentContext, target.targetType, target.targetId, { source: targetSource }),
     date: String((data.has('date') ? data.get('date') : fallbackDate) || '').slice(0, 10),
+    from: String(data.get('from') || '').slice(0, 5),
+    to: String(data.get('to') || '').slice(0, 5),
     targetType: target.targetType,
     targetId: target.targetId,
     title: String(data.get('title') || '').trim(),

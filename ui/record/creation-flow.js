@@ -67,6 +67,7 @@ export function openRecordCreationOwner({
   surfaceRoot = null,
   bodyRoot = null,
   variant = 'q',
+  bottomTitle = '',
 } = {}) {
   const inline = Boolean(surfaceRoot && bodyRoot);
   const bottom = !inline && variant === 'x';
@@ -91,7 +92,7 @@ export function openRecordCreationOwner({
     layer = mountModal(document.body, modal(flowMarkup(), {
       variant: bottom ? 'x' : 'q',
       surface: 'app',
-      title: bottom ? 'Событие' : '',
+      title: bottom ? bottomTitle : '',
       className: bottom ? 'user-overview-event-x' : 'record-creation-q',
     }));
   }

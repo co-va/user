@@ -313,7 +313,7 @@ function overviewEvents(events, now = Date.now()) {
 function renderAccountMenu(root, state, handlers) {
   const records = () => state.accountRecords;
   const create = (kind) => {
-    const owner = openRecordCreationOwner({ variant: kind === 'event' ? 'x' : 'q' });
+    const owner = openRecordCreationOwner({ variant: 'x', bottomTitle: kind === 'event' ? 'Событие' : 'Заметка' });
     if (!owner) return;
     const today = new Date();
     const date = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
@@ -322,7 +322,7 @@ function renderAccountMenu(root, state, handlers) {
       createUserEventFlow({ owner, date, chooseDate: true, eventActions: accountEventActions, onCreated: () => renderEvents() });
     } else {
       owner.setShellHeader?.('<div class="record-creation-step-title">Заметка</div>');
-      createUserNoteFlow({ owner, noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: () => renderNotes() });
+      createUserNoteFlow({ owner, bottom: true, noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: () => renderNotes() });
     }
   };
   renderHShell(root, state, handlers, {

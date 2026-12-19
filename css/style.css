@@ -318,11 +318,11 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 
 /* Overview event uses the Professional schedule geometry on the shared X. */
 .user-overview-event-x.v2-layer--bottom { max-height: min(85%, calc(100% - 24px)); }
-.user-overview-event-x .user-event-professional-schedule {
+.user-event-professional-schedule {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; align-items: end;
 }
 .user-event-professional-schedule > * { min-width: 0; }
-.user-overview-event-x .time-picker__button.ui-select__control {
+:is(.user-overview-event-x, .user-note-editor) .time-picker__button.ui-select__control {
   text-align: center; padding-inline: clamp(3px, 4%, 13px) clamp(17px, 12%, 40px);
 }
 .user-overview-event-x .modal-title { margin-bottom: 10px; }
@@ -333,6 +333,5 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   width: calc((100% - 10px) / 2); min-width: 112px; max-width: 100%; margin: 0; flex: 0 0 auto; font-size: 13px;
 }
 .user-note-editor { gap: 10px; }
-.user-note-date-color { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 10px; }
-.user-note-date-color > :first-child { grid-column: 2; grid-row: 1; }
-.user-note-color-picker { grid-column: 1; grid-row: 1; }
+.user-note-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.user-note-edit-actions > .ui-button { width: auto; flex: 0 0 auto; }
