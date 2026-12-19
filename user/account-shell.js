@@ -2208,9 +2208,10 @@ function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
   const fixed = hasNominal && String(terms.amountMode || 'fixed').trim() === 'fixed';
   // Mirror the published card's nominal minus funded amount, never the spendable balance
   // or the historical liability recorded on an individual payment.
-  const due = fixed && ['active', 'expired', 'inactive'].includes(deposit?.status) &&
-    deposit?.fundedAmount != null && Number.isFinite(funded)
-    ? Math.max(0, Math.round((nominal - Math.max(0, funded)) * 100) / 100) : 0;
+  const unfunded = fixed && deposit?.fundedAmount != null && Number.isFinite(funded)
+    ? Math.max(0, Math.round((nominal - Math.max(0, funded)) * 100) / 100) : null;
+  const fullyFunded = unfunded === 0;
+  const due = ['active', 'expired', 'inactive'].includes(deposit?.status) ? unfunded : null;
   const benefitValue = Number(terms.benefitValue || 0);
   const storedBenefit = String(terms.benefit || '').trim();
   const benefitText = storedBenefit || (
@@ -2240,9 +2241,9 @@ function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
     { label: 'Срок действия', value: termText },
     { label: 'Состояние', value: depositStatus(String(deposit?.status || '')) },
     ...(deposit?.fundedAt ? [{ label: 'Дата оформления', value: shortDateTime(deposit.fundedAt, '—') }] : []),
-    { label: 'Внесено', value: money(deposit?.fundedAmount), tone: 'finance-amount--credit' },
+    ...(fullyFunded ? [] : [{ label: 'Внесено', value: money(deposit?.fundedAmount), tone: 'finance-amount--credit' }]),
     ...(due > 0 ? [{ label: 'Задолженность', value: money(due), tone: 'finance-amount--debit' }] : []),
-    { label: 'Остаток', value: money(deposit?.balance) },
+    { label: 'Остаток', value: money(deposit?.balance), tone: fullyFunded ? 'finance-amount--credit' : '' },
     ...(spent == null ? [] : [{ label: 'Списано', value: money(spent), tone: 'finance-amount--debit' }]),
     ...(deposit?.status === 'pending' ? [{ label: 'Статус оплаты', value: 'Не оплачено' }] : []),
     ...(description ? [{ label: 'Условия программы', value: description }] : []),

@@ -75,6 +75,8 @@ assert.equal(activeDetails['Состояние'], 'Активен');
 assert.equal(activeDetails['Задолженность'], '25000 ₽');
 const fullyUsed = labelled({...demoDeposit, fundedAmount:75000, balance:0, history:[], conditionalBenefit:2800});
 assert.equal(fullyUsed['Задолженность'], undefined);
+assert.equal(fullyUsed['Внесено'], undefined);
+assert.equal(activeDetails['Внесено'], '50000 ₽');
 assert.equal(fullyUsed['Остаток'], '0 ₽');
 assert.equal(fullyUsed['Списано'], '0 ₽');
 assert.equal(fullyUsed['Реальная выгода'], '2800 ₽', 'Savings are independent of current balance or card debits');

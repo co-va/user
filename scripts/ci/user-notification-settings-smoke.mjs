@@ -242,7 +242,8 @@ try{
       debts:[{status:'open',outstandingAmount:1500,occurredAt:'2026-12-10T12:00:00Z'}],
     }));
     await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{
-      programName:'Зима 2026',balance:29400,fundedAmount:35000,fundedAt:'2026-12-09T15:40:00Z',
+      programName:'Зима 2026',balance:viewport.width===320?69400:29400,
+      fundedAmount:viewport.width===320?75000:35000,fundedAt:'2026-12-09T15:40:00Z',
       status:viewport.width===320?'expired':'active',benefitMode:'discount',discountPercent:viewport.width===320?0:20,
       conditionalBenefit:1400,
       terms:{amount:75000,amountMode:'fixed',benefit:'На обслуживание 20%'},
@@ -351,11 +352,19 @@ try{
         const color = locator => locator.evaluate(node=>getComputedStyle(node).color);
         if (name==='Депозит') {
           await financeReceipt.getByText('75 000 ₽',{exact:true}).waitFor();
-          assert.equal(await color(financeReceipt.getByText('35 000 ₽',{exact:true})),'rgb(24, 113, 61)');
-          assert.equal(await color(financeReceipt.getByText('40 000 ₽',{exact:true})),'rgb(179, 36, 43)');
-          assert.equal(await color(financeReceipt.getByText('29 400 ₽',{exact:true})),await color(financeReceipt.getByText('75 000 ₽',{exact:true})));
+          const fullyFunded=viewport.width===320;
+          if (fullyFunded) {
+            assert.equal(await color(financeReceipt.getByText('69 400 ₽',{exact:true})),'rgb(24, 113, 61)');
+            assert.equal(await financeReceipt.getByText('Внесено',{exact:true}).count(),0);
+            assert.equal(await financeReceipt.getByText('Задолженность',{exact:true}).count(),0);
+          } else {
+            assert.equal(await color(financeReceipt.getByText('35 000 ₽',{exact:true})),'rgb(24, 113, 61)');
+            assert.equal(await color(financeReceipt.getByText('40 000 ₽',{exact:true})),'rgb(179, 36, 43)');
+            assert.equal(await color(financeReceipt.getByText('29 400 ₽',{exact:true})),await color(financeReceipt.getByText('75 000 ₽',{exact:true})));
+          }
           const labels=await financeReceipt.locator('.record-confirmation-notice__row > span').allTextContents();
-          assert.deepEqual(labels, ['Депозит','Номинал','Условия выгоды','Срок действия','Состояние','Дата оформления','Внесено','Задолженность','Остаток','Списано','Реальная выгода']);
+          assert.deepEqual(labels, ['Депозит','Номинал','Условия выгоды','Срок действия','Состояние','Дата оформления',
+            ...(fullyFunded?[]:['Внесено','Задолженность']),'Остаток','Списано','Реальная выгода']);
           assert.equal(await color(financeReceipt.getByText('1 400 ₽',{exact:true})),'rgb(23, 105, 174)');
           assert.equal(await color(financeReceipt.getByText('5 600 ₽',{exact:true})),'rgb(179, 36, 43)');
           assert.equal(await financeReceipt.getByText('+35 000 ₽',{exact:true}).count(),0);
