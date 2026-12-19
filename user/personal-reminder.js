@@ -90,19 +90,23 @@ export function personalReminderMarkup(value, { kind, date = '', from = '', head
     || reminder.offsetsMinutes.some((n) => n === 0 && !reminder.disabledOffsetsMinutes.includes(n));
   const initialDate = reminder.date || (validDate(date) ? date : '');
   const initialTime = reminder.time || (VALID_TIME.test(from) ? from : '');
+  const exact = reminder.offsetsMinutes.findIndex((n) => n === 0 && !reminder.disabledOffsetsMinutes.includes(n));
+  const firstActive = reminder.offsetsMinutes.findIndex((n) => !reminder.disabledOffsetsMinutes.includes(n));
+  const anchor = exact >= 0 ? exact : Math.max(firstActive, 0);
+  const dateTime = kind === 'record' ? '' : `<div class="user-reminder__date-time" data-reminder-date-time ${!explicit ? 'hidden' : ''}>
+    ${datePicker({ label: 'Дата', name: 'reminderDate', value: initialDate, placeholder: 'Выбрать', modalSurface: 'app' })}
+    ${timePicker({ label: 'Время', name: 'reminderTime', value: initialTime, allowEmpty: true, placeholder: 'Выбрать', minuteStep: 1, selector: true })}
+  </div>`;
   return `<fieldset class="user-reminder" ${heading ? '' : 'aria-label="Напоминание"'} data-personal-reminder="${['record', 'event'].includes(kind) ? kind : 'note'}" data-reminder-zone="${escapeHtml(reminder.timeZone)}">
     ${heading ? '<legend>Напоминание</legend>' : ''}
     <div class="user-reminder__checks">
       ${reminderSwitch('enabled', 'Напоминать', reminder.enabled)}
       ${kind === 'record' ? '' : reminderSwitch('annual', 'Каждый год', reminder.annual)}
+      ${compactAddControl({ data: `data-reminder-add${!reminder.enabled || reminder.offsetsMinutes.length >= MAX_OFFSETS ? ' disabled' : ''}`, aria: 'Добавить напоминание' })}
     </div>
-    <fieldset class="user-reminder__rows user-reminder__options" data-reminder-options ${!reminder.enabled ? 'hidden disabled' : ''}>
-      <div class="user-reminder__rows" data-reminder-rows>${reminder.offsetsMinutes.map((n) => offsetRow(n, kind, !reminder.disabledOffsetsMinutes.includes(n))).join('')}</div>
-      <div class="user-reminder__add">${compactAddControl({ data: 'data-reminder-add', aria: 'Добавить напоминание' })}</div>
-      ${kind === 'record' ? '' : `<div class="user-reminder__date-time" data-reminder-date-time ${!explicit ? 'hidden' : ''}>
-        ${datePicker({ label: 'Дата напоминания', name: 'reminderDate', value: initialDate, placeholder: 'Выбрать', modalSurface: 'app' })}
-        ${timePicker({ label: 'Время', name: 'reminderTime', value: initialTime, allowEmpty: true, placeholder: 'Выбрать', minuteStep: 1, selector: true })}
-      </div>`}
+    <fieldset class="user-reminder__options" data-reminder-options ${!reminder.enabled ? 'hidden disabled' : ''}>
+      <div class="user-reminder__rows" data-reminder-rows>${reminder.offsetsMinutes.map((n, index) =>
+        offsetRow(n, kind, !reminder.disabledOffsetsMinutes.includes(n)) + (index === anchor ? dateTime : '')).join('')}</div>
     </fieldset>
   </fieldset>`;
 }
@@ -133,12 +137,17 @@ export function initPersonalReminder(root) {
       options.hidden = !enabled;
       options.disabled = !enabled;
       const all = [...rows.querySelectorAll('[data-reminder-row]')];
-      add.disabled = all.length >= MAX_OFFSETS;
+      add.disabled = !enabled || all.length >= MAX_OFFSETS;
       all.forEach((row) => {
         row.querySelector('[data-reminder-remove]').disabled = all.length <= 1;
       });
-      if (dateTime) dateTime.hidden = kind !== 'note' && !annual?.checked
-        && !all.some((row) => reminderChecked(row, 'offset-active') && rowMinutes(row) === 0);
+      if (dateTime) {
+        const firstActive = all.find((row) => reminderChecked(row, 'offset-active'));
+        const exact = all.find((row) => reminderChecked(row, 'offset-active') && rowMinutes(row) === 0);
+        const anchor = exact || firstActive || all[0];
+        dateTime.hidden = !exact && kind !== 'note' && !annual?.checked;
+        if (anchor && anchor.nextElementSibling !== dateTime) anchor.after(dateTime);
+      }
     };
     host.addEventListener('change', sync);
     host.addEventListener('click', (event) => {
@@ -148,11 +157,11 @@ export function initPersonalReminder(root) {
         return;
       }
       if (event.target.closest('[data-reminder-add]') === add && !add.disabled) {
-        const used = new Set([...rows.children].map(rowMinutes));
+        const used = new Set([...rows.querySelectorAll('[data-reminder-row]')].map(rowMinutes));
         const minutes = PRESETS.find((offset) => !used.has(offset));
         rows.insertAdjacentHTML('beforeend', offsetRow(minutes, kind));
         sync();
-        rows.lastElementChild?.querySelector('[data-ui-select-trigger]')?.focus({ preventScroll: true });
+        [...rows.querySelectorAll('[data-reminder-row]')].at(-1)?.querySelector('[data-ui-select-trigger]')?.focus({ preventScroll: true });
         return;
       }
       const remove = event.target.closest('[data-reminder-remove]');
