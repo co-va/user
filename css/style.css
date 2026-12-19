@@ -390,3 +390,11 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-reminder__row .field, .user-reminder__row .ui-select { min-width: 0; }
 .user-reminder__row .field input { box-sizing: border-box; min-width: 0; inline-size: 100%; }
 .user-reminder__add { justify-self: start; }
+
+/* Same H profile and bell controls; the dot is only a cue for unread reminders. */
+.user-h-control[data-user-personal-unseen] { position: relative; }
+.user-h-control[data-user-personal-unseen]::after {
+  content: ''; position: absolute; inset-block-start: 4px; inset-inline-end: 4px;
+  inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--active); pointer-events: none;
+}
+[data-user-personal-reminder-history]:not(:empty) { margin-top: 12px; }

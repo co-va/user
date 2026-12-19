@@ -18,6 +18,7 @@ import {
   viewNavigation,
 } from '../ui/user-ui.js';
 import { accountRequest, getAccountToken } from '../core/account/index.js';
+import { markPersonalEntitySeen } from '../core/notifications/personal-reminders.js';
 import { getServiceUnseenState, hideJournalRecord, loadDeletedRecordHistory, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { setViewNotification } from '../ui/view-navigation/view-navigation.js';
 import { clearV2Y, setV2Y } from '../ui/v2/index.js';
@@ -697,7 +698,10 @@ function bindListItems(root, records, events, deletedNotices, rerender, onOpenHi
     if (event) openUserEventView(event, { eventActions: accountEventActions, onClose: rerender });
   }));
   root.querySelectorAll('[data-user-history-event] [data-user-event-sticker]').forEach((card) => {
-    card.addEventListener('click', () => openUserEventPreviewS(eventById.get(card.dataset.userEventSticker)));
+    card.addEventListener('click', () => {
+      const key = card.dataset.userEventSticker;
+      if (openUserEventPreviewS(eventById.get(key))) void markPersonalEntitySeen('event', key);
+    });
   });
   root.querySelectorAll('[data-user-history-menu]').forEach((control) => {
     control.addEventListener('click', () => {

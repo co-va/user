@@ -65,6 +65,10 @@ import {
 import { canSetUserRecordReminder, openUserRecordActions, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
 import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
 import { getServiceUnseenState, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
+import {
+  PERSONAL_REMINDERS_EVENT, markPersonalEntitySeen, markPersonalRemindersSeen,
+  personalReminders, refreshPersonalReminders, unreadPersonalReminders,
+} from '../core/notifications/personal-reminders.js';
 import { v2HorizontalRail } from '../ui/v2/index.js';
 import { initNoteReels, noteReels } from '../ui/note/index.js';
 import { openUserNoteView } from './note-view.js';
@@ -432,9 +436,13 @@ function renderAccountMenu(root, state, handlers) {
   let programItems = [];
   const venueKey = bookingVenueKey;
   const recordId = (record) => String(record.id || record.recordId || record.sourceId || '');
-  const remindersFor = (record) => getServiceUnseenState().items.filter((notice) =>
+  const professionalRemindersFor = (record) => getServiceUnseenState().items.filter((notice) =>
     notice.type === 'booking.reminder' && String(notice.tenantId || '') === String(record.tenantId || '')
       && notice.recordIds?.includes(recordId(record)));
+  const remindersFor = (record) => [
+    ...professionalRemindersFor(record),
+    ...unreadPersonalReminders('record', recordId(record), record.tenantId),
+  ];
   const openReceipt = (event) => {
     const card = event.target.closest('[data-user-overview-receipt]');
     if (!card || !host.contains(card)) return;
@@ -453,7 +461,8 @@ function renderAccountMenu(root, state, handlers) {
     }
     if (record) {
       void openHistoryReceiptS(record, state, { overview: true, venue: venues.get(venueKey(record)) });
-      if (remindersFor(record).length) void markRecordsSeen([recordId(record)]);
+      if (professionalRemindersFor(record).length) void markRecordsSeen([recordId(record)]);
+      void markPersonalEntitySeen('record', recordId(record), record.tenantId);
     }
   };
   host.addEventListener('click', openReceipt);
@@ -506,6 +515,16 @@ function renderAccountMenu(root, state, handlers) {
       eventsHost.overviewMarkup = markup;
       eventsHost.innerHTML = markup;
     }
+    eventsHost.querySelectorAll('[data-user-event-sticker]').forEach((card) => {
+      const alerts = unreadPersonalReminders('event', card.dataset.userEventSticker);
+      card.toggleAttribute('data-user-overview-reminder', alerts.length > 0);
+      if (alerts.some((item) => !animatedNotices.has(item.id))) {
+        alerts.forEach((item) => animatedNotices.add(item.id));
+        card.setAttribute('data-user-overview-pulse', '');
+      } else if (!alerts.length) {
+        card.removeAttribute('data-user-overview-pulse');
+      }
+    });
     const tomorrow = new Date(now);
     tomorrow.setHours(24, 0, 0, 0);
     const next = Math.min(tomorrow.getTime(), ...events.map(({ end }) => end).filter((end) => end > now));
@@ -527,7 +546,7 @@ function renderAccountMenu(root, state, handlers) {
     }
     const card = event.target.closest('[data-user-event-sticker]');
     const item = card && eventsHost.contains(card) ? accountEventActions.read(card.dataset.userEventSticker) : null;
-    if (item) openUserEventPreviewS(item);
+    if (item && openUserEventPreviewS(item)) void markPersonalEntitySeen('event', item.id);
   });
 
   function renderPrograms() {
@@ -637,11 +656,20 @@ function renderAccountMenu(root, state, handlers) {
     if (boundaries.length) expiry = setTimeout(renderBookings, Math.min(2147483647, Math.min(...boundaries) - now + 1));
   }
 
-  const refresh = () => { renderBookings(); renderNotes(); renderEvents(); renderPrograms(); loadPrograms(); };
+  const personalChanged = () => {
+    if (!alive()) return;
+    renderBookings();
+    renderEvents();
+    syncPersonalReminderDot(root.querySelector('[data-user-h-notifications]') || root.querySelector('[data-user-h-d]'));
+  };
+  const refresh = () => { renderBookings(); renderNotes(); renderEvents(); renderPrograms(); loadPrograms(); void refreshPersonalReminders().then(personalChanged); };
   host.userOverviewRefresh = refresh;
   window.addEventListener('va-tools:service-unseen', renderBookings, { signal: listener.signal });
+  window.addEventListener(PERSONAL_REMINDERS_EVENT, personalChanged, { signal: listener.signal });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); }, { signal: listener.signal });
-  const programRefresh = setInterval(() => { if (!document.hidden) loadPrograms(); }, 60_000);
+  const programRefresh = setInterval(() => {
+    if (!document.hidden) { loadPrograms(); void refreshPersonalReminders(); }
+  }, 60_000);
   root.accountOverviewDispose = () => { clearTimeout(expiry); clearTimeout(calendarExpiry); clearInterval(programRefresh); listener.abort(); };
   refresh();
   void loadAccountNotes().then(renderNotes).catch(() => {});
@@ -845,14 +873,62 @@ async function loadGlobalNotificationState() {
   return { pushState, emailState };
 }
 
+function syncPersonalReminderDot(control) {
+  if (!control?.isConnected) return;
+  const count = personalReminders().filter((item) => !item.readAt).length;
+  const label = control.dataset.personalReminderLabel || control.getAttribute('aria-label') || 'Уведомления';
+  control.dataset.personalReminderLabel = label;
+  control.toggleAttribute('data-user-personal-unseen', count > 0);
+  control.setAttribute('aria-label', count ? `${label}: непрочитанных напоминаний ${count}` : label);
+}
+
+function personalReminderHistoryMarkup() {
+  const reminders = personalReminders();
+  if (!reminders.length) return '';
+  return v2ListEntries(reminders.map((item) => {
+    const date = new Date(item.occurredAt || item.scheduledFor);
+    return v2ListEntry({
+      overline: item.title,
+      title: item.body || item.title,
+      rightTop: item.readAt ? '' : 'Новое',
+      rightBottom: Number.isFinite(date.getTime()) ? shortDateTime(date) : '',
+      data: `data-user-reminder-notice="${escapeHtml(item.id)}"`,
+    });
+  }));
+}
+
+async function openPersonalReminderNotice(notice, state, session) {
+  if (notice.entityType === 'event') {
+    await loadAccountEvents().catch(() => []);
+    if (getAccountToken() !== session) return null;
+    const event = accountEventActions.read(notice.entityId);
+    if (event) return openUserEventPreviewS(event);
+  } else if (notice.entityType === 'note') {
+    await loadAccountNotes().catch(() => []);
+    if (getAccountToken() !== session) return null;
+    const note = accountNoteActions.read(notice.entityId);
+    if (note) return openUserNoteView(note, {
+      noteActions: accountNoteActions, targetSource: targetSourceFor(() => state.accountRecords), fromOverview: true,
+    });
+  } else if (notice.entityType === 'record') {
+    const record = (state.accountRecords || []).find((item) => String(item.tenantId || '') === notice.tenantId
+      && String(item.id || item.recordId || item.sourceId || '') === notice.entityId);
+    if (record) return openHistoryReceiptS(record, state);
+  }
+  return openNotice({ title: notice.title, message: notice.body });
+}
+
 async function openGlobalAccountControls(root, state) {
+  const session = getAccountToken();
   const existing = root.querySelector('[data-account-controls-modal]');
   if (existing) return existing;
 
   const [notificationState, platformState] = await Promise.all([
     loadGlobalNotificationState(),
     getGlobalAccountPlatformState().catch(() => null),
+    refreshPersonalReminders(),
   ]);
+  if (getAccountToken() !== session) return null;
   const pushSupported = Boolean(notificationState.pushState?.supported && notificationState.pushState?.enabled);
   const pushSubscribed = Boolean(notificationState.pushState?.subscribed);
   const emailAvailable = notificationState.emailState?.unavailable !== true;
@@ -913,7 +989,7 @@ async function openGlobalAccountControls(root, state) {
         disabled: true,
         data: 'data-account-notification-email-status',
       },
-    ]))}
+    ]) + '<div data-user-personal-reminder-history>' + personalReminderHistoryMarkup() + '</div>')}
     ${v2Section('Документы', platformDocuments)}
   </div>`;
 
@@ -922,6 +998,24 @@ async function openGlobalAccountControls(root, state) {
     title: 'Документы / Уведомления',
     className: 'modal--account-controls',
   }));
+
+  const reminderHistory = layer?.querySelector('[data-user-personal-reminder-history]');
+  reminderHistory?.addEventListener('click', async (event) => {
+    const target = event.target.closest('[data-user-reminder-notice]');
+    if (!target || target.disabled || getAccountToken() !== session) return;
+    const notice = personalReminders().find((item) => item.id === target.dataset.userReminderNotice);
+    if (!notice) return;
+    target.disabled = true;
+    try {
+      await openPersonalReminderNotice(notice, state, session);
+      if (getAccountToken() === session) await markPersonalRemindersSeen([notice.id]);
+    } finally {
+      if (getAccountToken() === session && reminderHistory.isConnected) {
+        reminderHistory.innerHTML = personalReminderHistoryMarkup();
+        syncPersonalReminderDot(document.querySelector('[data-user-h-notifications]'));
+      }
+    }
+  });
 
   layer?.querySelector('[data-account-notification-push]')?.addEventListener('change', async (event) => {
     const control = event.currentTarget;
@@ -1007,7 +1101,10 @@ function renderGlobalProfile(root, state, handlers, { settings = false } = {}) {
       delete: () => confirmDeleteAccount(state, handlers),
     },
   });
-  root.querySelector('[data-user-h-notifications]')?.addEventListener('click', () => void openGlobalAccountControls(document.body, state));
+  const notifications = root.querySelector('[data-user-h-notifications]');
+  syncPersonalReminderDot(notifications);
+  void refreshPersonalReminders().then(() => syncPersonalReminderDot(notifications));
+  notifications?.addEventListener('click', () => void openGlobalAccountControls(document.body, state));
   root.querySelector('[data-account-profile-card]')?.addEventListener('click', () => openProfileCardEditor(root, state, handlers));
   if (settings) root.querySelector('.user-h-tools [data-user-h-menu-toggle]')?.click();
 }
@@ -1137,7 +1234,10 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     context: 'account',
     historyOnly: history,
     historyQuery,
-    onOpenHistoryReceipt: history ? (record) => openHistoryReceiptS(record, state) : null,
+    onOpenHistoryReceipt: history ? (record) => {
+      void markPersonalEntitySeen('record', record.id || record.recordId || record.sourceId, record.tenantId);
+      return openHistoryReceiptS(record, state);
+    } : null,
     historySelectionToolbar: history ? root.querySelector('[data-history-selection-toolbar]') : null,
     historyRecordAppearance: history ? historyRecordAppearance : null,
     navigationRoot: root.querySelector('[data-user-h-journal-nav]'),
@@ -1151,6 +1251,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     })),
   }) || null;
   if (historyNotes) {
+    void refreshPersonalReminders();
     const drawNotes = () => {
       if (!historyNotes.isConnected || !state.account) return;
       const records = targetSourceFor(() => state.accountRecords);
@@ -1162,9 +1263,11 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
       const lead = String(notes[0]?.id || '');
       if (rail && historyNotes.leadNote === lead) rail.scrollLeft = scroll;
       historyNotes.leadNote = lead;
-      initNoteReels(historyNotes, { onOpen: ({ noteId }) => openUserNoteView(noteId, {
-        noteActions: accountNoteActions, targetSource: records, fromOverview: true, onSaved: drawNotes, onDeleted: drawNotes,
-      }) });
+      initNoteReels(historyNotes, { onOpen: ({ noteId }) => {
+        if (openUserNoteView(noteId, {
+          noteActions: accountNoteActions, targetSource: records, fromOverview: true, onSaved: drawNotes, onDeleted: drawNotes,
+        })) void markPersonalEntitySeen('note', noteId);
+      } });
     };
     drawNotes();
     void loadAccountNotes().then(drawNotes).catch(() => {});
