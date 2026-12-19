@@ -964,7 +964,7 @@ async function openGlobalAccountControls(root, state) {
   </div>`;
 
   const layer = mountModal(document.body, modal(content, {
-    variant: 'q',
+    variant: 'x',
     title: 'Документы / Уведомления',
     className: 'modal--account-controls',
   }));

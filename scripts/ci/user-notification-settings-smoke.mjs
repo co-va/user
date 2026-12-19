@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 
-// Real User Q and CSS from this checkout; the API responses are controlled.
+// Real User notification XModal and shared Q/CSS from this checkout; the API responses are controlled.
 const root=process.cwd();
 const html=await readFile('index.html','utf8');
 const styles=[...html.matchAll(/<link\s+rel="stylesheet"\s+href="([^"]+)"/g)].map(x=>x[1]);
@@ -62,14 +62,21 @@ try{
       await renderGlobalAccount(root,state,{});
     });
     await page.locator('[data-user-h-notifications]').click();
-    const q=page.locator('.modal--account-controls');
-    await q.waitFor({state:'visible'});
-    const email=q.locator('[data-account-notification-email-status]');
+    const sheet=page.locator('.modal--account-controls[data-v2-x-role]');
+    await sheet.waitFor({state:'visible'});
+    assert.equal(await sheet.locator('[data-v2-q-header]').count(),0,'Profile bell opens X, not Q');
+    await sheet.getByRole('button',{name:'Открыть Условия использования',exact:true}).waitFor();
+    const email=sheet.locator('[data-account-notification-email-status]');
     await email.waitFor({state:'visible'});
     assert.equal(await email.isChecked(),verified,'Email check must mirror verification state');
     assert.equal(await email.isDisabled(),true,'Email check must never be editable');
-    assert.equal(await q.locator('[data-account-notification-push]').count(),1,'Push still present');
-    assert.equal(await q.locator('[data-account-notification-email]').count(),0,'No actionable Email toggle');
+    assert.equal(await sheet.locator('[data-account-notification-push]').count(),1,'Push still present');
+    assert.equal(await sheet.locator('[data-account-notification-email]').count(),0,'No actionable Email toggle');
+    await page.evaluate(async()=>{
+      const {modal,mountModal}=await import('/ui/modals/index.js');
+      mountModal(document.body,modal('',{variant:'q',title:'Документы / Уведомления',className:'test-q-probe'}));
+    });
+    const q=page.locator('.test-q-probe');
     const title=await q.locator('.v2-q-title').evaluate(el=>{
       const textRange=document.createRange();
       textRange.selectNodeContents(el);
@@ -162,7 +169,8 @@ try{
       return result;
     });
     assert.equal(baseline.warmSurface,'rgb(245, 245, 243)','Q must be warm #F5F5F3: '+JSON.stringify(baseline));
-    const internalLayers=await q.evaluate(sheet=>{
+    await q.evaluate(node=>node.closest('[data-modal]').v2Close());
+    const internalLayers=await sheet.evaluate(sheet=>{
       const probe=document.createElement('div');
       probe.style.cssText='position:absolute;visibility:hidden;pointer-events:none';
       probe.innerHTML='<div class="v2-layer v2-layer--top modal-sheet modal--top"></div>'+
@@ -199,7 +207,7 @@ try{
     assert.deepEqual(errors,[],'No JS errors');
     await page.close();
   }
-  console.log('User notifications: verified checked + unverified empty, both read-only, Push preserved, no preference API, 320px Q title: PASS');
+  console.log('User notifications: verified checked + unverified empty, both read-only, Push and documents preserved in X, no preference API, 320px shared Q title: PASS');
 }finally{
   await browser.close();
   await new Promise(done=>server.close(done));
