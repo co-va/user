@@ -216,7 +216,7 @@ try{
     const photo='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
     const contact={tenantId:'fixture',profile:{name:'Александр',surname:'Волоковых'},workplaces:[{key:'space',name:workplaceTitle,address:'Тверская 12'}],
       programs:[{type:'personal-account',title:'Личный счёт',card:{photo}},
-        {type:'deposit',depositId:'dep',title:'Депозит',card:{photo}}]};
+        {type:'deposit',depositId:'dep',title:'Депозит',status:viewport.width===320?'expired':'active',card:{photo}}]};
     const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
     await page.route('**/account/contacts/fixture',route=>json(route,contact));
     await page.route('**/account/record-targets',route=>json(route,[{tenantId:'fixture'}]));
@@ -240,7 +240,10 @@ try{
       debts:[{status:'open',outstandingAmount:1500,occurredAt:'2026-12-10T12:00:00Z'}],
     }));
     await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{
-      programName:'Зима 2026',balance:2000,fundedAmount:2000,history:[{...payment,kind:'deposit-funding',status:'completed'}],
+      programName:'Зима 2026',balance:2000,fundedAmount:2000,
+      status:viewport.width===320?'expired':'active',benefitMode:'discount',discountPercent:viewport.width===320?0:20,
+      terms:{benefit:'На обслуживание 20%'},
+      history:[{...payment,kind:'deposit-funding',status:'completed'}],
     }));
     await page.evaluate(async contact=>{
       const {renderGlobalAccount}=await import('/user/account-shell.js');
@@ -340,6 +343,12 @@ try{
         await card.click();
         const financeReceipt=page.locator('.modal--top [data-contact-finance-receipt]');
         await financeReceipt.getByText('2 000 ₽',{exact:true}).first().waitFor();
+        if (name==='Депозит') {
+          await financeReceipt.getByText(viewport.width===320?'Неактивен':'Активен',{exact:true}).waitFor();
+          await financeReceipt.getByText('На обслуживание 20%',{exact:true}).waitFor();
+          assert.equal((await financeReceipt.textContent()).match(/20%/g)?.length,1);
+          assert.equal(await financeReceipt.getByText('Действующая скидка',{exact:true}).count(),0);
+        }
         await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
         await movement.click();
         await financeReceipt.getByText('Оплачено',{exact:true}).waitFor();

@@ -2184,18 +2184,15 @@ async function openGlobalContactPersonalAccountQ(relationship, program) {
 
 function depositStatus(status = '') {
   if (status === 'pending') return 'Ожидает оплаты';
-  if (status === 'expired') return 'Срок завершён';
+  if (status === 'expired' || status === 'inactive') return 'Неактивен';
   if (status === 'closed') return 'Закрыт';
   return 'Активен';
 }
 
-// Display the existing Core deposit contract; never calculate or persist a
-// second discount in User. An expired deposit keeps its historical terms,
-// while the current discount is taken only from Core's discountPercent.
+// Render the original program terms once, including for expired deposits.
 function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
   const terms = deposit?.terms && typeof deposit.terms === 'object' ? deposit.terms : {};
   const benefitMode = String(deposit?.benefitMode || terms.benefitType || '').trim();
-  const discountPercent = Math.max(0, Number(deposit?.discountPercent || 0));
   const benefitValue = Number(terms.benefitValue || 0);
   const storedBenefit = String(terms.benefit || '').trim();
   const benefitText = storedBenefit || (
@@ -2214,9 +2211,6 @@ function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
     ...(deposit?.status === 'pending' ? [{ label: 'Статус оплаты', value: 'Не оплачено' }] : []),
     { label: 'Срок', value: termText },
     { label: 'Условие выгоды', value: benefitText },
-    ...(benefitMode === 'discount' && discountPercent > 0
-      ? [{ label: 'Действующая скидка', value: `${discountPercent}%` }]
-      : []),
     ...(description ? [{ label: 'Условия программы', value: description }] : []),
     { label: 'Состояние', value: depositStatus(String(deposit?.status || '')) },
   ];
