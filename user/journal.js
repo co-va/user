@@ -21,7 +21,7 @@ import { getServiceUnseenState, hideJournalRecord, loadDeletedRecordHistory, loa
 import { setViewNotification } from '../ui/view-navigation/view-navigation.js';
 import { clearV2Y, setV2Y } from '../ui/v2/index.js';
 import { clearV2ZHeaderRows, setV2ZHeaderRows } from '../ui/v2/z-layout.js';
-import { initNoteReels, noteReels } from '../ui/note/index.js';
+import { initNoteReels, noteCard, noteReels } from '../ui/note/index.js';
 import {
   isRecordCompletedSide,
   recordActivityTime,
@@ -39,6 +39,7 @@ import {
   accountNoteActions,
   accountNotesLoaded,
   getAccountNote,
+  getAccountNotes,
   getAccountNotesForDay,
   loadAccountNotes,
 } from '../core/note/account-owner.js';
@@ -624,6 +625,7 @@ function deletedNoticeEntry(notice = {}) {
 }
 
 function listItemAppointmentTime(item, edge = 'from') {
+  if (item?.type === 'note') return Date.parse(item.value.date ? `${item.value.date}T00:00` : item.value.createdAt);
   if (item?.type === 'deleted-notice') {
     const scheduled = eventAppointmentTime(item.value, edge);
     return Number.isFinite(scheduled) ? scheduled : Date.parse(String(item.value?.removedAt || ''));
@@ -644,6 +646,7 @@ function listItemEntry(item) {
 const HISTORY_PENCIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h8M4 20l4-.8L20 7.3 16.7 4 4.8 15.9 4 20ZM14.8 5.9l3.3 3.3"/></svg>';
 
 function historyItemCard(item) {
+  if (item.type === 'note') return noteCard(item.value, { showDate: true });
   if (item.type === 'event') {
     const action = eventId(item.value) ? button('<span aria-hidden="true">⋯</span>', {
       className: 'ui-button--header-action user-history-event__menu',
@@ -742,14 +745,16 @@ function historyItems(items, query) {
   return items.filter((item) => {
     const value = item.value;
     const event = item.type === 'event';
+    const note = item.type === 'note';
     const deleted = item.type === 'deleted-notice' || value.deleted === true;
     if (query.filter === 'events' && !event) return false;
-    if (query.filter === 'records' && event) return false;
+    if (query.filter === 'records' && (event || note)) return false;
+    if (query.filter === 'notes' && !note) return false;
     if (query.filter === 'deleted' && !deleted) return false;
     if (!words.length) return true;
-    const name = event ? value.title : (Array.isArray(value.procedures) ? value.procedures.map((item) => item?.name || '').join(' ') : '');
-    const label = event ? 'Событие' : `Запись ${userHistoryRecordStatus(deleted ? { deleted: true } : value).label}`;
-    const text = searchHistoryText([label, name, event ? value.description : '', value.date, shortDate(value.date, ''), value.from].join(' '));
+    const name = event || note ? value.title : (Array.isArray(value.procedures) ? value.procedures.map((item) => item?.name || '').join(' ') : '');
+    const label = event ? 'Событие' : note ? 'Заметка' : `Запись ${userHistoryRecordStatus(deleted ? { deleted: true } : value).label}`;
+    const text = searchHistoryText([label, name, event ? value.description : note ? value.text : '', value.date, shortDate(value.date, ''), value.from].join(' '));
     return words.every((word) => text.includes(word));
   }).sort((a, b) => {
     const left = listItemAppointmentTime(a, 'from');
@@ -868,6 +873,7 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
     const items = [
       ...recordRows.map((value) => ({ type: 'record', value })),
       ...eventRows.map((value) => ({ type: 'event', value })),
+      ...(historyQuery ? getAccountNotes().map((value) => ({ type: 'note', value })) : []),
       ...deletedRows.map((value) => ({ type: 'deleted-notice', value })),
     ];
 
@@ -883,6 +889,9 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
         ? v2ListEntries(ordered.map(historyItemCard))
         : emptyState('Ничего не найдено', 'Измените запрос или фильтр.');
       bindListItems(root, recordRows, eventRows, deletedRows, draw, onOpenHistoryReceipt);
+      initNoteReels(root, { onOpen: ({ noteId }) => openUserNoteView(noteId, {
+        noteActions: accountNoteActions, targetSource: targetSourceFor(records), onSaved: draw, onDeleted: draw,
+      }) });
       bindHistorySelection(root, historySelection, ordered, hiddenKeys, draw);
       return;
     }
@@ -961,6 +970,7 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
     }
   });
   if (!accountEventsLoaded()) void loadAccountEvents().then(draw).catch(() => {});
+  if (historyQuery && !accountNotesLoaded()) void loadAccountNotes().then(draw).catch(() => {});
   return () => { disposed = true; };
 }
 

@@ -88,7 +88,6 @@ export function openUserNoteView(noteOrId, {
         targetSource,
         fallbackDate: current.date,
       });
-      if (!patch.date) return openNotice({ title: 'Заметка', message: 'Укажите дату заметки.' });
       if (!patch.title && !patch.text) return openNotice({ title: 'Заметка', message: 'Укажите наименование или текст заметки.' });
       const submit = event.currentTarget;
       submit.disabled = true;

@@ -287,6 +287,29 @@ function overviewIssuedPrograms(relationships, cache) {
   return [...entries.values()].sort((a, b) => b.time - a.time);
 }
 
+function overviewDayKey(time = Date.now()) {
+  const date = new Date(time);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((value, index) => String(value).padStart(index ? 2 : 4, '0')).join('-');
+}
+
+function overviewNotes(notes, now = Date.now()) {
+  const day = overviewDayKey(now);
+  return notes.filter((note) => !note.date || note.date === day)
+    .sort((a, b) => Number(Boolean(b.date)) - Number(Boolean(a.date))
+      || String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+function overviewEvents(events, now = Date.now()) {
+  return events.map((event) => {
+    const start = Date.parse(`${event.date}T${event.from || '00:00'}`);
+    const end = new Date(`${event.date}T${event.to || '00:00'}`);
+    if (!event.to || end.getTime() <= start) end.setDate(end.getDate() + 1);
+    return { event, start, end: end.getTime() };
+  }).filter(({ event, start, end }) => !event.deleted && !['cancelled', 'canceled'].includes(event.status)
+    && Number.isFinite(start) && end > now).sort((a, b) => a.start - b.start);
+}
+
 function renderAccountMenu(root, state, handlers) {
   const records = () => state.accountRecords;
   const create = (kind) => {
@@ -299,7 +322,7 @@ function renderAccountMenu(root, state, handlers) {
       createUserEventFlow({ owner, date, eventActions: accountEventActions, onCreated: () => renderEvents() });
     } else {
       owner.setShellHeader?.('<div class="record-creation-step-title">Заметка</div>');
-      createUserNoteFlow({ owner, date, noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: () => renderNotes() });
+      createUserNoteFlow({ owner, noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: () => renderNotes() });
     }
   };
   renderHShell(root, state, handlers, {
@@ -335,6 +358,7 @@ function renderAccountMenu(root, state, handlers) {
   let programLoad = null;
   let shown = [];
   let expiry = null;
+  let calendarExpiry = null;
   let leadKey = '';
   let programLead = '';
   let programItems = [];
@@ -362,8 +386,15 @@ function renderAccountMenu(root, state, handlers) {
   function renderNotes() {
     if (!alive()) return;
     const source = targetSourceFor(records);
-    const notes = getAccountNotes().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    notesHost.innerHTML = noteReels(notes, { targetLabel: (note) => noteTargetLabel(note, { source }) });
+    const offset = notesHost.querySelector('[data-v2-horizontal-rail]')?.scrollLeft || 0;
+    const notes = overviewNotes(getAccountNotes());
+    const markup = noteReels(notes, { targetLabel: (note) => noteTargetLabel(note, { source }), showDate: true });
+    if (notesHost.overviewMarkup === markup) return;
+    notesHost.overviewMarkup = markup;
+    notesHost.innerHTML = markup;
+    const rail = notesHost.querySelector('[data-v2-horizontal-rail]');
+    if (rail && notesHost.overviewDate === overviewDayKey()) rail.scrollLeft = offset;
+    notesHost.overviewDate = overviewDayKey();
     initNoteReels(notesHost, {
       onOpen: ({ noteId }) => openUserNoteView(noteId, {
         noteActions: accountNoteActions, targetSource: source, onSaved: renderNotes, onDeleted: renderNotes,
@@ -372,17 +403,20 @@ function renderAccountMenu(root, state, handlers) {
   }
 
   function renderEvents() {
+    clearTimeout(calendarExpiry);
     if (!alive()) return;
     const now = Date.now();
-    const at = (item) => Date.parse(`${item.date}T${item.from || '00:00'}`);
-    const events = getAccountEvents().sort((a, b) => {
-      const first = at(a);
-      const second = at(b);
-      if ((first >= now) !== (second >= now)) return first >= now ? -1 : 1;
-      return first >= now ? first - second : second - first;
-    });
-    const cards = events.map((event) => userEventSticker(event, { interactive: true })).join('');
-    eventsHost.innerHTML = cards ? `<section aria-label="События">${v2HorizontalRail(cards, { className: 'user-overview-events-rail' })}</section>` : '';
+    const events = overviewEvents(getAccountEvents(), now);
+    const cards = events.map(({ event }) => userEventSticker(event, { interactive: true, inlineMoment: true })).join('');
+    const markup = cards ? `<section class="user-overview-section"><h2 class="user-overview-section__title">События</h2>${v2HorizontalRail(cards, { className: 'user-overview-events-rail' })}</section>` : '';
+    if (eventsHost.overviewMarkup !== markup) {
+      eventsHost.overviewMarkup = markup;
+      eventsHost.innerHTML = markup;
+    }
+    const tomorrow = new Date(now);
+    tomorrow.setHours(24, 0, 0, 0);
+    const next = Math.min(tomorrow.getTime(), ...events.map(({ end }) => end));
+    calendarExpiry = setTimeout(() => { renderNotes(); renderEvents(); }, next - now + 1);
   }
   eventsHost.addEventListener('click', (event) => {
     const card = event.target.closest('[data-user-event-sticker]');
@@ -396,9 +430,9 @@ function renderAccountMenu(root, state, handlers) {
     const currentRail = programsHost.querySelector('[data-v2-horizontal-rail]');
     const scroll = currentRail?.scrollLeft || 0;
     const nextLead = programItems[0]?.key || '';
-    const cards = programItems.map(({ program, relationship }, index) =>
-      `<div class="user-overview-program"><div class="user-overview-program__issuer">${escapeHtml(relationshipTitle(relationship))}</div>${contactProgramCard(program, { actionData: `data-user-overview-program-index="${index}"` })}</div>`);
-    const markup = cards.length ? v2Section('Программы', entityCardRail(cards)) : '';
+    const cards = programItems.map(({ program }, index) =>
+      contactProgramCard(program, { actionData: `data-user-overview-program-index="${index}"` }));
+    const markup = cards.length ? `<section class="user-overview-section"><h2 class="user-overview-section__title">Программы</h2>${entityCardRail(cards)}</section>` : '';
     if (programsHost.overviewMarkup !== markup) {
       programsHost.overviewMarkup = markup;
       programsHost.innerHTML = markup;
@@ -463,7 +497,7 @@ function renderAccountMenu(root, state, handlers) {
         overview: { place: venue.name || venue.address, provider, data: `data-user-overview-receipt="${index}"${reminder}` },
       });
     });
-    const markup = cards.length > 1 ? miniCardRail(cards) : cards.length ? miniCardStack(cards) : '';
+    const markup = cards.length ? `<section class="user-overview-section"><h2 class="user-overview-section__title">Запись</h2>${cards.length > 1 ? miniCardRail(cards) : miniCardStack(cards)}</section>` : '';
     if (host.overviewMarkup !== markup) {
       host.overviewMarkup = markup;
       host.innerHTML = markup;
@@ -496,13 +530,12 @@ function renderAccountMenu(root, state, handlers) {
     if (boundaries.length) expiry = setTimeout(renderBookings, Math.min(2147483647, Math.min(...boundaries) - now + 1));
   }
 
-  const refresh = () => { renderBookings(); renderNotes(); renderPrograms(); loadPrograms(); };
+  const refresh = () => { renderBookings(); renderNotes(); renderEvents(); renderPrograms(); loadPrograms(); };
   host.userOverviewRefresh = refresh;
   window.addEventListener('va-tools:service-unseen', renderBookings, { signal: listener.signal });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); }, { signal: listener.signal });
-  root.accountOverviewDispose = () => { clearTimeout(expiry); listener.abort(); };
+  root.accountOverviewDispose = () => { clearTimeout(expiry); clearTimeout(calendarExpiry); listener.abort(); };
   refresh();
-  renderEvents();
   void loadAccountNotes().then(renderNotes).catch(() => {});
   void loadAccountEvents().then(renderEvents).catch(() => {});
   handlers.onContacts?.();
@@ -888,7 +921,7 @@ function disposeGlobalAccountJournal(root) {
 }
 
 const HISTORY_FILTERS = [
-  ['all', 'Всё'], ['records', 'Записи'], ['events', 'События'], ['deleted', 'Удалённые записи'],
+  ['all', 'Всё'], ['records', 'Записи'], ['events', 'События'], ['notes', 'Заметки'], ['deleted', 'Удалённые записи'],
 ];
 const HISTORY_SORT = [
   ['newest', 'Сначала новые'], ['oldest', 'Сначала старые'],

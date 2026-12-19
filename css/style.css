@@ -160,12 +160,20 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 }
 .user-overview-actions .user-h-control > svg { flex: none; width: 26px; height: 26px; fill: currentColor; stroke-width: 3px; }
 .user-overview-actions .user-h-option { justify-content: center; text-align: center; }
-.user-overview-content { display: grid; gap: 12px; }
+.user-overview-content { display: grid; gap: 24px; }
 .user-overview-content > :empty { display: none; }
 .user-overview-content > * { min-width: 0; }
-.user-overview-program { flex: 0 0 min(338px,100%); width: min(338px,100%); min-width: 0; max-width: 338px; }
-.user-overview-program__issuer { margin-bottom: 4px; color: var(--user-h-icon-ink); }
-.user-overview-events-rail > .note-sticker { flex: 0 0 auto; text-align: start; font: inherit; }
+.user-overview-section__title { margin: 0 0 8px; color: var(--active); font-size: 15px; font-weight: 650; }
+.user-overview-section .user-overview-events-rail > .note-sticker--event {
+  flex: 0 0 min(246px, 100%); width: min(246px, 100%); max-width: 246px;
+  height: 116px; max-height: 116px; min-height: 0;
+  padding: 12px 14px; gap: 5px; border-radius: var(--radius-card); text-align: start;
+}
+.user-overview-section .user-overview-events-rail .note-sticker__title { font-size: 16px; }
+.user-overview-section .user-overview-events-rail .note-sticker__text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: 13px; line-height: 1.25;
+}
 .user-overview-content [data-user-overview-reminder] { outline: 2px solid var(--active); outline-offset: -2px; }
 @media (prefers-reduced-motion: no-preference) {
   .user-overview-content [data-user-overview-pulse] { animation: user-overview-reminder-pulse 650ms ease-out 2; }

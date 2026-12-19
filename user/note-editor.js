@@ -17,7 +17,7 @@ export function userNoteEditorMarkup(note = {}, {
 } = {}) {
   return `<form class="form-grid" ${formData}>
     <div class="user-note-color-picker">${colorPicker({ name: 'color', value: note.color || NOTE_DEFAULT_COLOR })}</div>
-    ${datePicker({ label: 'Дата', name: 'date', value: note.date || '', required: true, allowClear: false })}
+    ${datePicker({ label: 'Дата', name: 'date', value: note.date || '', required: false, allowClear: true })}
     ${select({
       label: 'Прикрепить к',
       name: 'target',
@@ -44,7 +44,7 @@ export function readUserNoteEditor(form, {
   const target = parseNoteTargetValue(data.get('target'));
   return {
     context: noteContextWithTarget(currentContext, target.targetType, target.targetId, { source: targetSource }),
-    date: String(data.get('date') || fallbackDate || '').slice(0, 10),
+    date: String((data.has('date') ? data.get('date') : fallbackDate) || '').slice(0, 10),
     targetType: target.targetType,
     targetId: target.targetId,
     title: String(data.get('title') || '').trim(),
