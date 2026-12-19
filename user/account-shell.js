@@ -331,14 +331,24 @@ function overviewEvents(events, now = Date.now()) {
   return active.length ? active : last ? [last] : [];
 }
 
+// Three display groups; the key selects the visual variant, not another visit state.
+const USER_VISIT_BADGES = {
+  waiting: { group: 'waiting', key: 'waiting', label: 'Ожидание визита' },
+  confirmed: { group: 'waiting', key: 'confirmed', label: 'Подтверждён' },
+  completed: { group: 'completed', key: 'completed', label: 'Визит завершён' },
+  cancelled: { group: 'cancelled', key: 'cancelled', label: 'Визит отменён' },
+  noShow: { group: 'cancelled', key: 'no-show', label: 'Неявка' },
+  deleted: { group: 'cancelled', key: 'deleted', label: 'Удалён' },
+};
+
 function bookingVisitStatus(record, past, statuses = requestStatuses(record)) {
   const status = String(record.status || '').toLowerCase();
-  if (record.deleted || status === 'deleted') return { label: 'Удалён', key: 'deleted' };
-  if (['cancelled', 'canceled'].includes(status) || statuses.action === 'cancelled') return { label: 'Отмена записи', key: 'cancelled' };
-  if (record.attendance === 'no-show' || status === 'no-show' || statuses.visit === 'no-show') return { label: 'Неявка', key: 'no-show' };
-  if (record.completed || status === 'completed' || past) return { label: 'Визит завершён', key: 'completed' };
-  if (record.confirmed || status === 'confirmed') return { label: 'Подтверждённый визит', key: 'confirmed' };
-  return { label: 'Ожидание визита', key: 'waiting' };
+  if (record.deleted || status === 'deleted') return USER_VISIT_BADGES.deleted;
+  if (record.attendance === 'no-show' || status === 'no-show' || statuses.visit === 'no-show') return USER_VISIT_BADGES.noShow;
+  if (['cancelled', 'canceled'].includes(status) || statuses.action === 'cancelled') return USER_VISIT_BADGES.cancelled;
+  if (record.completed || status === 'completed' || past) return USER_VISIT_BADGES.completed;
+  if (record.confirmed || status === 'confirmed') return USER_VISIT_BADGES.confirmed;
+  return USER_VISIT_BADGES.waiting;
 }
 
 function bookingVenueKey(record) {
