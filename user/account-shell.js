@@ -1406,6 +1406,7 @@ async function renderGlobalContacts(root, state, handlers) {
   const menuActions = Object.create(null);
   renderHShell(root, state, handlers, {
     title: 'Контакты',
+    showBack: false,
     menuActions,
     body: `${accountListQuery({
       section: 'contact',

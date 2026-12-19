@@ -296,6 +296,7 @@ try {
   await cancelButton.click();
   await bottomMenu.getByRole('button', { name: 'Контакты' }).click();
   assert.equal(await h.getByRole('heading', { name: 'Контакты' }).count(), 1);
+  assert.equal(await h.locator('.user-h-header [data-user-h-tab="home"]').count(), 0, 'Root Contacts has no Back arrow');
   assert.equal(await bottomMenu.getByRole('button', { name: 'Контакты' }).getAttribute('aria-current'), 'page');
   assert.deepEqual(await bottomMenu.boundingBox(), profileNavBox, 'Profile and Contacts keep the bar in exactly the same place');
   const search = h.getByRole('searchbox');
