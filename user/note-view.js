@@ -5,6 +5,7 @@ import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
 import { noteDetail } from '../ui/note/index.js';
 import {
   initUserNoteEditor,
+  noteEditorReminderBell,
   readUserNoteEditor,
   userNoteEditorMarkup,
 } from './note-editor.js';
@@ -32,6 +33,13 @@ export function openUserNoteView(noteOrId, {
   const close = layer.v2Close?.bind(layer);
   if (close) layer.v2Close = () => { if (layer.isConnected) { close(); onClose(); } };
   const host = () => layer.querySelector('[data-user-note-view]');
+  const header = layer.querySelector('[data-v2-q-header-content]');
+  const showEditorTitle = (show) => {
+    if (!header) return;
+    const title = header.querySelector(':scope > .v2-q-title');
+    if (show && !title) header.insertAdjacentHTML('afterbegin', '<h2 class="v2-q-title">Заметка</h2>');
+    if (!show) title?.remove();
+  };
   const removeNote = () => {
     const snapshot = noteActions.read(noteId);
     return confirmRemoval({
@@ -50,6 +58,7 @@ export function openUserNoteView(noteOrId, {
     current = noteActions.read(noteId);
     const root = host();
     if (!root || !current) return;
+    showEditorTitle(false);
     const edit = button('Изменить', { className: 'ui-button--header-action', data: 'data-user-note-edit' });
     const remove = button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-user-note-delete' });
     root.innerHTML = `${noteDetail(current)}${actionBlock(fromOverview ? remove + edit : remove, {
@@ -68,12 +77,14 @@ export function openUserNoteView(noteOrId, {
       targetSource,
       includeNote: current,
       formData: 'data-user-note-edit-form',
+      embeddedHeading: fromOverview,
     })}${actionBlock([
       button('Отменить', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-note-cancel' }),
       button('Сохранить', { className: 'ui-button--header-action', data: 'data-user-note-save' }),
     ].join(''), { className: 'user-note-edit-actions' })}`;
-    initUserNoteEditor(root);
-    setSurfaceHeaderActions(layer, '');
+    showEditorTitle(true);
+    const headerActions = fromOverview ? null : setSurfaceHeaderActions(layer, noteEditorReminderBell(current));
+    initUserNoteEditor(root, { reminderControl: headerActions?.querySelector('[data-user-note-reminder]') });
     const actions = root.querySelector('.user-note-edit-actions');
     actions?.querySelector('[data-user-note-cancel]')?.addEventListener('click', renderRead);
     actions?.querySelector('[data-user-note-save]')?.addEventListener('click', async (event) => {

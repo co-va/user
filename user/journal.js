@@ -159,7 +159,8 @@ function userHistoryRecordStatus(record) {
   return recordPaymentLabel(record, paymentFor(record));
 }
 
-export function userRecordMiniCard(record, { history = false, showActions = true, overview = null, presentation = overview } = {}) {
+export function userRecordMiniCard(record, { history = false, showActions = true, overview = null } = {}) {
+  const presentation = overview || (history ? record?.historyPresentation : null);
   const deleted = record?.deleted === true;
   const cancelled = String(record?.status || '').toLowerCase() === 'cancelled';
   const canRepeat = Boolean(recordId(record) && String(record?.tenantId || ''));
@@ -646,7 +647,13 @@ function listItemEntry(item) {
     : listEntry(item?.value);
 }
 
-function historyItemCard(item, appearance) {
+function historyItemRecord(item) {
+  return item.type === 'deleted-notice'
+    ? { ...item.value, id: item.value.recordId, deleted: true }
+    : item.value;
+}
+
+function historyItemCard(item) {
   if (item.type === 'event') {
     const action = eventId(item.value) ? button('<span aria-hidden="true">⋯</span>', {
       className: 'ui-button--header-action user-history-event__menu',
@@ -656,11 +663,9 @@ function historyItemCard(item, appearance) {
     const select = id ? selectionCheckbox({ value: 'e' + id, label: 'Выбрать событие' }) : '';
     return `<div class="user-history-event" data-user-history-event="${escapeHtml(id)}">${userEventSticker(item.value, { interactive: true, inlineMoment: true })}${select}${action}</div>`;
   }
-  const record = item.type === 'deleted-notice'
-    ? { ...item.value, id: item.value.recordId, deleted: true }
-    : item.value;
+  const record = historyItemRecord(item);
   return `<article class="user-history-record" data-user-history-record="${escapeHtml(recordKey(record))}">
-    ${userRecordMiniCard(record, { history: true, presentation: appearance?.(record) })}
+    ${userRecordMiniCard(record, { history: true })}
   </article>`;
 }
 
@@ -937,9 +942,13 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
     }
 
     if (historyQuery) {
-      const ordered = historyItems(items, historyQuery);
+      const ordered = historyItems(items, historyQuery).map((item) => {
+        if (item.type === 'event' || !historyRecordAppearance) return item;
+        const historyPresentation = historyRecordAppearance(historyItemRecord(item));
+        return { ...item, value: { ...item.value, historyPresentation } };
+      });
       root.innerHTML = ordered.length
-        ? v2ListEntries(ordered.map((item) => historyItemCard(item, historyRecordAppearance)))
+        ? v2ListEntries(ordered.map(historyItemCard))
         : emptyState('Ничего не найдено', 'Измените запрос или фильтр.');
       bindListItems(root, recordRows, eventRows, deletedRows, draw, onOpenHistoryReceipt);
       bindHistorySelection(root, historySelection, ordered, hiddenKeys, draw);

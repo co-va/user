@@ -15,19 +15,27 @@ import {
   parseNoteTargetValue,
 } from './note-target.js';
 
+function noteReminder(note) {
+  return note.reminder || note.context?.reminder || null;
+}
+
+export function noteEditorReminderBell(note) {
+  const enabled = noteReminder(note)?.enabled === true;
+  return compactControl({ icon: 'bell', className: 'user-note-reminder-bell',
+    data: `data-user-note-reminder data-reminder-indicator="${enabled ? 'on' : 'off'}" aria-haspopup="dialog"`,
+    aria: reminderIndicatorLabel(enabled),
+  });
+}
+
 export function userNoteEditorMarkup(note = {}, {
   targetSource = null,
   includeNote = null,
   formData = 'data-user-note-editor',
+  embeddedHeading = true,
 } = {}) {
-  const reminder = note.reminder || note.context?.reminder || null;
-  const enabled = reminder?.enabled === true;
-  const bell = compactControl({ icon: 'bell', className: 'user-note-reminder-bell',
-    data: `data-user-note-reminder data-reminder-indicator="${enabled ? 'on' : 'off'}" data-note-reminder-value="${escapeHtml(JSON.stringify(reminder))}" aria-haspopup="dialog"`,
-    aria: reminderIndicatorLabel(enabled),
-  });
   return `<form class="form-grid user-note-editor" ${formData}>
-    <div class="modal-title user-note-editor__heading"><h2>Заметка</h2>${bell}</div>
+    ${embeddedHeading ? `<div class="modal-title user-note-editor__heading"><h2>Заметка</h2>${noteEditorReminderBell(note)}</div>` : ''}
+    <input type="hidden" data-note-reminder-draft value="${escapeHtml(JSON.stringify(noteReminder(note)))}">
     ${overviewEventScheduleFields({ ...note, color: note.color || NOTE_DEFAULT_COLOR }, { allowEmpty: true })}
     ${select({
       label: 'Прикрепить к',
@@ -41,14 +49,15 @@ export function userNoteEditorMarkup(note = {}, {
   </form>`;
 }
 
-export function initUserNoteEditor(root) {
+export function initUserNoteEditor(root, { reminderControl = null } = {}) {
   initDatePickers(root);
   initTimePickers(root);
   initColorPickers(root);
   const scope = root.matches?.('.user-note-editor') ? [root] : root.querySelectorAll('.user-note-editor');
   scope.forEach((form) => {
-    const bell = form.querySelector('[data-user-note-reminder]');
-    if (!bell || bell.dataset.noteReminderReady) return;
+    const bell = reminderControl || form.querySelector('[data-user-note-reminder]');
+    const draft = form.querySelector('[data-note-reminder-draft]');
+    if (!bell || !draft || bell.dataset.noteReminderReady) return;
     bell.dataset.noteReminderReady = '1';
     bell.addEventListener('click', () => {
       const current = new FormData(form);
@@ -58,8 +67,8 @@ export function initUserNoteEditor(root) {
         // Save settings to the note draft only; creating/saving the note persists both.
         save: (reminder) => reminder,
         onSaved: (reminder) => {
-          if (!bell.isConnected) return;
-          bell.dataset.noteReminderValue = JSON.stringify(reminder);
+          if (!bell.isConnected || !draft.isConnected) return;
+          draft.value = JSON.stringify(reminder);
           paintReminderIndicator(bell, reminder.enabled === true);
           bell.focus({ preventScroll: true });
         },
@@ -70,7 +79,7 @@ export function initUserNoteEditor(root) {
 
 function readNoteReminder(form) {
   try {
-    return JSON.parse(form?.querySelector('[data-user-note-reminder]')?.dataset.noteReminderValue || 'null');
+    return JSON.parse(form?.querySelector('[data-note-reminder-draft]')?.value || 'null');
   } catch {
     return null;
   }
