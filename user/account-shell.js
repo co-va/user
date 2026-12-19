@@ -42,7 +42,6 @@ import {
   shortDateTime,
   v2Section,
   mountModal,
-  openSharedProfileSettingsMenu,
 } from '../ui/user-ui.js';
 import { selectPhotoFile } from '../ui/inputs/index.js';
 import { compactControl, NOTIFICATION_BELL_PATH } from '../ui/buttons/index.js';
@@ -173,13 +172,13 @@ function bindAccountMenus(root, actions) {
   });
 }
 
-function renderHShell(root, state, handlers, { title = '', body = '', tools = '', headerActions = '', home = false, showBack = true, menuActions = {} } = {}) {
+function renderHShell(root, state, handlers, { title = '', body = '', tools = '', headerActions = '', home = false, showBack = true, backTab = 'home', menuActions = {} } = {}) {
   const photo = accountPhoto(state);
   const avatar = `<button type="button" class="user-h-avatar" data-user-h-tab="profile" aria-label="Профиль">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : accountIcon('profile')}</button>`;
   root.innerHTML = `<section class="v2-app user-h-shell" data-v2-app data-user-h-shell>
     <header class="user-h-header${headerActions ? ' user-h-header--two-rows' : ''}" data-v2-header>
       <div class="user-h-identity">
-        ${home ? avatar : showBack ? accountControl('back', journalEnabled(state) ? 'Назад в журнал' : 'Назад в обзор', 'data-user-h-tab="home"') : ''}
+        ${home ? avatar : showBack ? accountControl('back', backTab === 'contacts' ? 'Назад в контакты' : journalEnabled(state) ? 'Назад в журнал' : 'Назад в обзор', `data-user-h-tab="${backTab}"`) : ''}
         <h1>${escapeHtml(title || accountName(state))}</h1>
       </div>
       ${tools ? `<div class="user-h-tools">${tools}</div>` : ''}
@@ -194,6 +193,7 @@ function renderHShell(root, state, handlers, { title = '', body = '', tools = ''
   root.querySelectorAll('[data-user-h-tab]').forEach((control) => control.addEventListener('click', () => {
     const next = control.dataset.userHTab;
     if (state.accountTab === next) return;
+    if (state.accountTab === 'contact-detail') state.accountSelectedContactTenantId = '';
     state.accountTab = next;
     if (next === 'contacts') void handlers.onContacts?.();
     void handlers.render();
@@ -212,7 +212,7 @@ function renderHShell(root, state, handlers, { title = '', body = '', tools = ''
 
 function accountNavigation(state) {
   const tab = (id, icon, label) => accountControl(icon, label,
-    `data-user-h-tab="${id}"${state.accountTab === id ? ' aria-current="page"' : ''}`, { caption: true });
+    `data-user-h-tab="${id}"${(state.accountTab === id || (id === 'contacts' && state.accountTab === 'contact-detail')) ? ' aria-current="page"' : ''}`, { caption: true });
   return `<nav class="user-h-navigation" aria-label="Меню">
     ${tab('contacts', 'contacts', 'Контакты')}
     ${journalEnabled(state)
@@ -1298,37 +1298,24 @@ async function getContactRecordAllowed(tenantId) {
   }
 }
 
-function syncContactRecordAction(layer, tenantId, handlers, allowed, relationship, state) {
-  const book = allowed ? button('Записаться', {
-    className: 'ui-button--header-action',
-    data: 'data-global-contact-record',
-  }) : '';
-  const settings = relationship
-    ? accountControl('more', 'Настройки контакта', 'data-global-contact-settings')
-    : '';
-  const actions = setSurfaceHeaderActions(layer, book + settings);
-  actions?.querySelector('[data-global-contact-record]')?.addEventListener('click', () => {
-    handlers.onStartRecord?.(tenantId);
-  });
-  actions?.querySelector('[data-global-contact-settings]')?.addEventListener('click', () => {
-    openGlobalContactSettings(state, handlers, relationship, layer);
-  });
+function setContactBookingAvailability(screen, allowed) {
+  const action = screen?.querySelector('[data-global-contact-record-slot]');
+  if (action) action.hidden = !allowed;
 }
 
-async function openContactConsentQ(state, handlers, relationship, detailLayer) {
+async function openContactConsentQ(state, handlers, relationship, screen) {
   const tenantId = String(relationship?.tenantId || '').trim();
   if (!tenantId) return null;
   return openAccountConsentSettings(state, {
     tenantId,
+    contactControls: true,
     getRecordAllowed: () => getContactRecordAllowed(tenantId),
-    onRecord: () => handlers.onStartRecord?.(tenantId),
     onChanged: async (_documentId, { recordAllowed } = {}) => {
-      syncContactRecordAction(detailLayer, tenantId, handlers, Boolean(recordAllowed), relationship, state);
+      if (screen.isConnected) setContactBookingAvailability(screen, recordAllowed === true);
       await refreshRelationships(state).catch(() => []);
     },
   });
 }
-
 
 function openFoundProfessional(root, state, handlers, relationship) {
   const tenantId = String(relationship?.tenantId || '').trim();
@@ -2249,7 +2236,7 @@ function confirmDeleteGlobalContact(state, handlers, relationship) {
   const tenantId = String(relationship?.tenantId || '');
   const title = relationshipTitle(relationship);
   if (!tenantId) return;
-  const layer = mountModal(document.body, modal(`<div class="modal-title"><h2>Удалить контакт?</h2><p>${escapeHtml(title)} будет убран из Контактов. Все действующие согласия будут отозваны.</p></div><div class="form-error" data-contact-delete-error></div><div class="modal-actions">${button('Удалить', { variant: 'danger', data: 'data-confirm-delete-contact' })}${button('Отмена', { variant: 'secondary', data: 'data-cancel-delete-contact' })}</div>`, { variant: 'x', title: 'Удаление контакта' }));
+  const layer = mountModal(document.body, modal(`<div class="modal-title"><h2>Удалить профиль из контактов?</h2><p>${escapeHtml(title)} будет убран из Контактов. Все действующие согласия будут отозваны.</p></div><div class="form-error" data-contact-delete-error></div><div class="modal-actions">${button('Удалить', { variant: 'danger', data: 'data-confirm-delete-contact' })}${button('Отмена', { variant: 'secondary', data: 'data-cancel-delete-contact' })}</div>`, { variant: 'x', title: 'Удалить профиль из контактов' }));
   layer?.querySelector('[data-cancel-delete-contact]')?.addEventListener('click', () => layer.v2Close?.());
   layer?.querySelector('[data-confirm-delete-contact]')?.addEventListener('click', async (event) => {
     event.currentTarget.disabled = true;
@@ -2269,99 +2256,78 @@ function confirmDeleteGlobalContact(state, handlers, relationship) {
   });
 }
 
-function openGlobalContactSettings(state, handlers, relationship, detailLayer) {
-  const tenantId = String(relationship?.tenantId || '');
-  if (!tenantId) return null;
-  return openSharedProfileSettingsMenu({
-    title: 'Настройки',
-    actions: [
-      { id: 'consents', label: 'Согласия', onSelect: () => void openContactConsentQ(state, handlers, relationship, detailLayer) },
-      { id: 'delete', label: 'Удалить', variant: 'critical', onSelect: () => confirmDeleteGlobalContact(state, handlers, relationship) },
-    ],
-    data: 'data-global-contact-settings-menu',
-  });
-}
-
 async function openGlobalContactDetail(root, state, handlers, found = null) {
   let relationship = found || selectedGlobalRelationship(state);
-  if (!relationship) return null;
-
-  const title = relationshipTitle(relationship);
-  const layer = mountModal(document.body, modal(
-    '<div data-contact-detail-content><div class="muted">Загрузка…</div></div>',
-    { variant: 'q', title, className: 'account-contact-detail-q' },
-  ));
-  if (!layer) return null;
-  const close = layer.v2Close;
-  layer.v2Close = () => {
+  const tenantId = String(relationship?.tenantId || '').trim();
+  if (!tenantId) {
+    state.accountTab = 'contacts';
     state.accountSelectedContactTenantId = '';
-    close?.();
-  };
+    return renderGlobalContacts(root, state, handlers);
+  }
+  state.accountTab = 'contact-detail';
+  state.accountSelectedContactTenantId = tenantId;
+
+  renderHShell(root, state, handlers, {
+    title: relationshipTitle(relationship),
+    backTab: 'contacts',
+    tools: accountControl('bell', 'Уведомления и документы', 'data-contact-controls'),
+    headerActions: `<div class="user-overview-actions user-contact-profile-actions">
+      <span data-global-contact-record-slot hidden>${button('Записаться', {
+        className: 'ui-button--header-action', data: 'data-global-contact-record',
+      })}</span>
+      ${accountMenu('more', 'Настройки контакта', [
+        accountOption('contact-delete', 'Удалить профиль', { icon: 'trash', danger: true }),
+      ].join(''))}
+    </div>`,
+    body: '<div class="user-contact-profile-content" data-contact-detail-content aria-busy="true"><div class="muted" role="status">Загрузка…</div></div>',
+    menuActions: {
+      'contact-delete': () => confirmDeleteGlobalContact(state, handlers, relationship),
+    },
+  });
+  const screen = root.querySelector('[data-user-h-shell]');
+  const host = screen.querySelector('[data-contact-detail-content]');
+  screen.querySelector('[data-global-contact-record]').addEventListener('click', () => handlers.onStartRecord?.(tenantId));
+  screen.querySelector('[data-contact-controls]').addEventListener('click', () => void openContactConsentQ(state, handlers, relationship, screen));
 
   try {
     relationship = await loadGlobalContactDetail(state, relationship);
   } catch (error) {
-    if (!layer.isConnected) return layer;
-    layer.v2Close?.();
-    openNotice({
-      title: 'Контакт не открыт',
-      message: accountErrorMessage(error, 'Не удалось загрузить данные контакта'),
-      action: 'Закрыть',
-      variant: 'technical',
-    });
-    return null;
+    if (!screen.isConnected) return screen;
+    host.removeAttribute('aria-busy');
+    host.innerHTML = emptyState('Контакт не открыт', accountErrorMessage(error, 'Не удалось загрузить данные контакта'));
+    return screen;
   }
-  if (!layer.isConnected) return layer;
+  if (!screen.isConnected) return screen;
 
-  const tenantId = String(relationship?.tenantId || '').trim();
+  screen.querySelector('.user-h-identity h1').textContent = relationshipTitle(relationship);
   const workplaces = Array.isArray(relationship?.workplaces) ? relationship.workplaces : [];
-  const allPrograms = Array.isArray(relationship?.programs) ? relationship.programs : [];
-  const programs = contactProfessionalPrograms(allPrograms);
+  const programs = contactProfessionalPrograms(relationship?.programs);
   const workplaceRail = workplaces.length
     ? v2Section('Пространства', entityCardRail(workplaces.map((workplace) => contactWorkplaceCard(relationship, workplace))))
     : '';
   const programRail = programs.length
     ? v2Section('Программы', entityCardRail(programs.map(contactProgramCard)))
     : '';
-  const relationshipBody = [workplaceRail, programRail].filter(Boolean).join('')
+  host.removeAttribute('aria-busy');
+  host.innerHTML = [workplaceRail, programRail].filter(Boolean).join('')
     || emptyState('Пока пусто', 'Данные взаимодействия появятся здесь.');
-  const host = layer.querySelector('[data-contact-detail-content]');
-  if (!host) return layer;
-  host.innerHTML = relationshipBody;
-  layer.setAttribute('aria-label', relationshipTitle(relationship));
-  syncContactRecordAction(layer, tenantId, handlers, false, relationship, state);
 
-  layer.querySelectorAll('[data-global-contact-workplace]').forEach((node) => node.addEventListener('click', () => {
+  host.querySelectorAll('[data-global-contact-workplace]').forEach((node) => node.addEventListener('click', () => {
     const workplace = workplaces.find((item) => String(item?.key || '') === String(node.dataset.globalContactWorkplace || ''));
     if (workplace) void openGlobalContactWorkplaceQ(relationship, workplace, handlers,
       state.accountRecordsLoaded ? state.accountRecords : null);
   }));
-  layer.querySelector('[data-global-contact-personal-account]')?.addEventListener('click', () => {
+  host.querySelector('[data-global-contact-personal-account]')?.addEventListener('click', () => {
     void openGlobalContactPersonalAccountQ(relationship);
   });
-  layer.querySelectorAll('[data-global-contact-deposit]').forEach((node) => node.addEventListener('click', () => {
+  host.querySelectorAll('[data-global-contact-deposit]').forEach((node) => node.addEventListener('click', () => {
     const program = programs.find((item) => String(item?.depositId || '') === String(node.dataset.globalContactDeposit || ''));
     if (program) void openGlobalContactDepositQ(relationship, program);
   }));
 
   const recordAllowed = await getContactRecordAllowed(tenantId);
-  if (!layer.isConnected) return layer;
-  if (recordAllowed === true) {
-    syncContactRecordAction(layer, tenantId, handlers, true, relationship, state);
-  } else if (recordAllowed === false) {
-    // Lack of booking access is not proof that a previously accepted consent
-    // is missing. Do not ask for the same documents again if PDN is active.
-    const consents = await getAccountConsentState(tenantId).catch(() => null);
-    if (layer.isConnected && consents?.pdnActive === false) {
-      await openContactConsentQ(state, handlers, relationship, layer);
-    }
-  }
-  return layer;
-}
-async function renderGlobalContactDetail(root, state, handlers) {
-  state.accountTab = 'contacts';
-  await renderGlobalContacts(root, state, handlers);
-  return openGlobalContactDetail(root, state, handlers);
+  if (screen.isConnected) setContactBookingAvailability(screen, recordAllowed === true);
+  return screen;
 }
 
 export async function renderGlobalAccount(root, state, callbacks = {}) {
@@ -2398,7 +2364,7 @@ export async function renderGlobalAccount(root, state, callbacks = {}) {
     state.accountTab = 'history';
     return renderGlobalJournal(root, state, handlers, { history: true });
   }
-  if (state.accountTab === 'contact-detail') return renderGlobalContactDetail(root, state, handlers);
+  if (state.accountTab === 'contact-detail') return openGlobalContactDetail(root, state, handlers);
   if (state.accountTab === 'contacts') return renderGlobalContacts(root, state, handlers);
   return renderAccountMenu(root, state, handlers);
 }

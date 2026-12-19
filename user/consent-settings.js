@@ -13,8 +13,10 @@ import {
   modal,
   openDocumentViewer,
   openNotice,
+  v2Section,
 } from '../ui/user-ui.js';
 
+import { notificationSettings } from '../ui/settings/index.js';
 import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
 
 function openConsentDocument(item = {}) {
@@ -25,17 +27,17 @@ function openConsentDocument(item = {}) {
   });
 }
 
-function consentCards(consents = []) {
+function consentCards(consents = [], { contactControls = false } = {}) {
   if (!consents.length) return emptyState('Согласий пока нет', 'Здесь появятся доступные согласия.');
   return documentTiles(consents.map((item, index) => documentTile({
     title: item?.title || item?.documentId || 'Согласие',
     version: item?.displayVersion || item?.documentVersion || 1,
     openData: `data-account-consent-document="${index}"`,
-    toggleData: `data-account-consent-toggle="${index}"`,
+    toggleData: contactControls && item?.documentId === 'messages-consent' ? '' : `data-account-consent-toggle="${index}"`,
     toggleChecked: Boolean(item?.accepted),
     aria: `Открыть документ ${item?.title || item?.documentId || ''}`,
     toggleAria: `${item?.accepted ? 'Отозвать' : 'Дать'} согласие: ${item?.title || item?.documentId || ''}`,
-  })), { layout: 'stack' });
+  })), { layout: contactControls ? 'rail' : 'stack' });
 }
 
 function confirmRevoke(consent, onConfirm) {
@@ -78,6 +80,7 @@ export async function openAccountConsentSettings(state, {
   getRecordAllowed,
   onRecord,
   onChanged,
+  contactControls = false,
 } = {}) {
   const scopeTenantId = String(tenantId || '').trim();
   if (!scopeTenantId) {
@@ -98,8 +101,8 @@ export async function openAccountConsentSettings(state, {
   let recordAllowed = await resolveRecordAllowed(getRecordAllowed);
   const content = '<div class="account-consent-sheet" data-account-consent-content data-v2-stage-gesture-ignore></div>';
   const layer = mountModal(document.body, modal(content, {
-    variant: 'q',
-    title: 'Согласия',
+    variant: contactControls ? 'x' : 'q',
+    title: contactControls ? 'Уведомления и документы' : 'Согласия',
     className: 'modal--consent-sheet',
   }));
   const host = layer?.querySelector('[data-account-consent-content]');
@@ -119,8 +122,7 @@ export async function openAccountConsentSettings(state, {
       if (item) openConsentDocument(item);
     }));
 
-    host.querySelectorAll('[data-account-consent-toggle]').forEach((node) => node.addEventListener('click', async () => {
-      const consent = consents[Number(node.dataset.accountConsentToggle)];
+    const updateConsent = async (node, consent) => {
       if (!consent?.documentId) return;
       if (consent.accepted) {
         confirmRevoke(consent, async () => {
@@ -129,7 +131,6 @@ export async function openAccountConsentSettings(state, {
         });
         return;
       }
-
       node.disabled = true;
       try {
         await submitAccountConsents(scopeTenantId, [{
@@ -146,7 +147,15 @@ export async function openAccountConsentSettings(state, {
           message: accountErrorMessage(error, 'Не удалось сохранить согласие'),
         });
       }
-    }));
+    };
+    host.querySelectorAll('[data-account-consent-toggle]').forEach((node) => node.addEventListener('click', () =>
+      void updateConsent(node, consents[Number(node.dataset.accountConsentToggle)])));
+    host.querySelector('[data-contact-message-consent]')?.addEventListener('change', (event) => {
+      const node = event.currentTarget;
+      const consent = consents.find((item) => item?.documentId === 'messages-consent');
+      node.checked = Boolean(consent?.accepted);
+      void updateConsent(node, consent);
+    });
 
     layer.querySelector('[data-account-consent-record]')?.addEventListener('click', () => {
       layer.v2Close?.();
@@ -155,8 +164,16 @@ export async function openAccountConsentSettings(state, {
   };
 
   function render() {
-    host.innerHTML = consentCards(consents);
-    setSurfaceHeaderActions(layer, recordAllowed ? button('Записаться', {
+    const messages = consents.find((item) => item?.documentId === 'messages-consent');
+    const documents = consentCards(consents, { contactControls });
+    host.innerHTML = contactControls
+      ? v2Section('Уведомления', messages ? notificationSettings([{
+        label: 'Уведомления от профессионала',
+        checked: Boolean(messages.accepted),
+        data: 'data-contact-message-consent',
+      }]) : '<p class="muted">Нет доступных настроек уведомлений.</p>') + v2Section('Документы', documents)
+      : documents;
+    if (!contactControls) setSurfaceHeaderActions(layer, recordAllowed ? button('Записаться', {
       className: 'ui-button--header-action',
       data: 'data-account-consent-record',
     }) : '');

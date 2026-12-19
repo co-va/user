@@ -62,12 +62,23 @@ const server = createServer(async (req, res) => {
   });
   if (path === '/account/contacts') return send(res, accepted
     ? [localProfessional, secondProfessional, { ...directoryProfessional, connected: true }] : [localProfessional, secondProfessional]);
+  if (path === '/account/contacts/own-pro') {
+    const card = (title) => ({ appearance: { lines: [{ field: 'title' }] }, fields: [{ value: 'title', text: title }] });
+    return send(res, { ...localProfessional,
+      workplaces: [{ key: 'space', name: 'Пространство H', card: card('Пространство H') }],
+      programs: [{ type: 'personal-account', card: card('Личный счёт H') }],
+    });
+  }
+  if (path === '/account/contacts/own-pro/consents') return send(res, { pdnActive: true, consents: [
+    { documentId: 'messages-consent', title: 'Согласие на уведомления', documentVersion: 1, accepted: true },
+    { documentId: 'pdn-consent', title: 'Согласие на обработку данных', documentVersion: 1, accepted: true },
+  ] });
   if (path === '/account/contacts/search') {
     const phone = new URL(req.url, 'http://127.0.0.1').searchParams.get('phone');
     directoryQueries.push(phone);
     return send(res, phone === '+79101112233' ? [directoryProfessional] : []);
   }
-  if (path === '/account/record-targets') return send(res, accepted ? [{ tenantId: 'directory-pro' }] : []);
+  if (path === '/account/record-targets') return send(res, [{ tenantId: 'own-pro' }, ...(accepted ? [{ tenantId: 'directory-pro' }] : [])]);
   if (path === '/account/contacts/directory-pro/consents') {
     if (req.method === 'POST') { consentWrites++; accepted = true; }
     return send(res, consentState());
@@ -302,6 +313,34 @@ try {
   const search = h.getByRole('searchbox');
   await search.waitFor();
   await h.getByRole('button', { name: 'Открыть Свой специалист' }).waitFor();
+  await h.getByRole('button', { name: 'Открыть Свой специалист' }).click();
+  const contactHeader = h.locator('.user-h-header');
+  await contactHeader.getByRole('heading', { name: 'Свой специалист' }).waitFor();
+  await h.locator('.user-h-body [data-contact-detail-content]').getByText('Личный счёт H', {exact:true}).waitFor();
+  assert.equal(await page.locator('.account-contact-detail-q').count(), 0, 'Opening a saved contact does not create Z/Q');
+  assert.equal(await bottomMenu.getByRole('button', { name: 'Контакты' }).getAttribute('aria-current'), 'page');
+  const contactBook = contactHeader.getByRole('button', {name:'Записаться', exact:true});
+  await contactBook.waitFor();
+  const contactMenu = contactHeader.getByRole('button', {name:'Настройки контакта', exact:true});
+  assert.deepEqual(await contactMenu.evaluate((node) => [node.offsetWidth,node.offsetHeight,getComputedStyle(node).backgroundColor]), [36,36,'rgb(255, 255, 255)']);
+  assert.equal(await contactBook.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(216, 211, 207)');
+  await contactMenu.click();
+  const contactDropdown = contactHeader.locator('.user-contact-profile-actions [data-user-h-dropdown]');
+  assert.deepEqual(await contactDropdown.getByRole('button').allTextContents(), ['Удалить профиль']);
+  await contactDropdown.getByRole('button', {name:'Удалить профиль'}).click();
+  await page.locator('[data-confirm-delete-contact]').waitFor();
+  await page.locator('[data-cancel-delete-contact]').click();
+  await contactHeader.getByRole('button', {name:'Уведомления и документы', exact:true}).click();
+  const contactControls = page.locator('[data-account-consent-content]');
+  await contactControls.getByRole('heading', {name:'Уведомления', exact:true}).waitFor();
+  assert.ok(await contactControls.evaluate((node) => node.closest('[data-v2-x-role]')), 'The bell uses the existing X modal');
+  assert.equal(await contactControls.getByRole('heading', {name:'Документы', exact:true}).count(),1);
+  assert.equal(await contactControls.getByRole('checkbox', {name:'Уведомления от профессионала'}).isChecked(),true);
+  assert.equal(await contactControls.locator('[data-account-consent-toggle="0"]').count(),0,'Message consent has only one toggle');
+  await contactControls.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
+  await contactHeader.getByRole('button', {name:'Назад в контакты'}).click();
+  await search.waitFor();
+  assert.equal(await contactHeader.getByRole('heading', {name:'Контакты', exact:true}).count(),1);
   const toolbarFilter = h.getByRole('button', { name: 'Фильтр', exact: true });
   const toolbarSort = h.getByRole('button', { name: 'Сортировка', exact: true });
   const geometry = await search.evaluate((input) => {

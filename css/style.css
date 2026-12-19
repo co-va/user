@@ -410,3 +410,13 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--active); pointer-events: none;
 }
 [data-user-personal-reminder-history]:not(:empty) { margin-top: 12px; }
+
+.user-contact-profile-actions { gap: 8px; align-items: center; }
+.user-contact-profile-actions .ui-button.ui-button--header-action {
+  background: var(--active);
+  border-color: var(--active);
+  color: var(--surface-dark);
+}
+.user-contact-profile-actions .user-h-control { background: var(--white); }
+.user-contact-profile-actions .user-h-option { justify-content: center; text-align: center; }
+.user-contact-profile-content .v2-section__title { color: var(--active); }
