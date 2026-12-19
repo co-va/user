@@ -97,7 +97,10 @@
   margin-inline:0;max-inline-size:100%;
 }
 
-/* Contact details use one title row alongside the shared Back control. */
+/* The absolute Back control fills the leading slot; keep the shared gap before the title. */
+.modal--contact-title-row [data-v2-q-header]:has(> [data-v2-z-dismiss]:not([hidden])) {
+  column-gap: var(--v2-surface-header-spacing);
+}
 .modal--contact-title-row [data-v2-q-header-content] {
   --v2-surface-header-direction: row;
   align-items: center;

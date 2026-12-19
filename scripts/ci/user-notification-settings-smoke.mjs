@@ -293,6 +293,12 @@ try{
       assert.ok(geometry.top>=geometry.titleBottom-1,'Q must leave the H title visible: '+trace);
       assert.ok(geometry.top<=geometry.rowTop+1,'Q must start before the H actions: '+trace);
       assert.deepEqual(geometry.covered,[true,true],'Q must physically cover both H actions: '+trace);
+      const headerGap=await sheet.locator('[data-v2-q-header]').evaluate(header=>{
+        const back=header.querySelector('[data-v2-z-dismiss]').getBoundingClientRect();
+        const title=header.querySelector('.v2-q-title').getBoundingClientRect();
+        return { actual:title.left-back.right, expected:parseFloat(getComputedStyle(header).getPropertyValue('--v2-surface-header-spacing')) };
+      });
+      assert.ok(headerGap.expected>0 && Math.abs(headerGap.actual-headerGap.expected)<1, 'Shared Back-to-title gap: '+JSON.stringify(headerGap)+' '+trace);
       if (name===workplaceTitle) {
         const mini=sheet.locator('[data-global-contact-history="0"]');
         await mini.waitFor();
