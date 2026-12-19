@@ -74,7 +74,7 @@ try{
     assert.equal(await sheet.locator('[data-account-notification-email]').count(),0,'No actionable Email toggle');
     await page.evaluate(async()=>{
       const {modal,mountModal}=await import('/ui/modals/index.js');
-      mountModal(document.body,modal('',{variant:'q',title:'Документы / Уведомления',className:'test-q-probe'}));
+      mountModal(document.body,modal('',{variant:'q',title:'Уведомления',className:'test-q-probe'}));
     });
     const q=page.locator('.test-q-probe');
     const title=await q.locator('.v2-q-title').evaluate(el=>{
