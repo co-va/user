@@ -77,6 +77,11 @@ function reminderSetup(value, kind) {
   };
 }
 
+export function defaultEventReminder() {
+  const { date, time, ...defaults } = reminderSetup(null, 'event');
+  return defaults;
+}
+
 function offsetRow(minutes, kind, active = true) {
   return `<div class="user-reminder__row" data-reminder-row>
     ${reminderCheckbox('offset-active', 'Включить это напоминание', active)}

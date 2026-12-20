@@ -10,7 +10,6 @@ import {
   modal,
   mountModal,
   openNotice,
-  openRecordCreationOwner,
   recordMiniCard,
   shortDate,
   v2ListEntries,
@@ -326,9 +325,9 @@ function openDayAction({ day, from, targetSource, rerender, onNoteCreated }) {
   });
   layer?.querySelector('[data-user-day-event]')?.addEventListener('click', () => {
     layer.v2Close?.();
-    const owner = openRecordCreationOwner({ variant: 'x', journalLayout: true, bottomTitle: 'Событие', onCancel: rerender });
-    if (!owner) return;
-    createUserEventFlow({ owner, date: day, timeHint: from, eventActions: accountEventActions, onCreated: rerender });
+    createUserEventFlow({ date: day, timeHint: from, journalLayout: true, onCancel: rerender,
+      eventActions: accountEventActions, onCreated: rerender,
+    });
   });
   layer?.querySelector('[data-user-day-note]')?.addEventListener('click', () => {
     layer.v2Close?.();

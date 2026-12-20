@@ -619,6 +619,38 @@ try {
     assert.ok(bodyBox && footerBox && buttonBox && buttonBox.y >= bodyBox.y + bodyBox.height
       && Math.abs(buttonBox.x + buttonBox.width - footerBox.x - footerBox.width) <= 1,
       'Create is below the scroll area, aligned to the bottom right like Professional');
+    if (title === 'Событие') {
+      assert.equal(await editor.locator('h2').count(), 1);
+      assert.equal(await editor.locator('[data-record-creation-title], .record-creation-flow__title, [data-personal-reminder]').count(), 0);
+      const eventForm = editor.locator(form);
+      const date = eventForm.locator('[name="date"]');
+      const originalDate = await date.inputValue();
+      assert.equal(originalDate, [journalTestToday.getFullYear(), journalTestToday.getMonth() + 1, journalTestToday.getDate()]
+        .map((part) => String(part).padStart(2, '0')).join('-'), 'Event starts on the day selected in Journal');
+      const color = eventForm.locator('[data-color-open].color-picker__compact');
+      const dateControl = eventForm.getByRole('button', { name: 'Дата', exact: true });
+      const [colorBox, dateBox] = await Promise.all([color.boundingBox(), dateControl.boundingBox()]);
+      assert.ok(Math.abs(colorBox.y - dateBox.y) < 1 && dateBox.x > colorBox.x + colorBox.width, 'Color and date share one row');
+      await color.click();
+      await page.locator('[data-color-option="#339AF0"]').click();
+      assert.equal(await eventForm.locator('[name="color"]').inputValue(), '#339AF0');
+      await dateControl.click();
+      const differentDay = page.locator('[data-anchored-picker="calendar"] [data-calendar-current-month="true"][aria-pressed="false"]').first();
+      const changedDate = await differentDay.getAttribute('data-calendar-date');
+      await differentDay.click();
+      assert.notEqual(changedDate, originalDate);
+      assert.equal(await date.inputValue(), changedDate);
+      const bell = editor.locator('.user-event-editor__heading [data-user-event-reminder]');
+      await bell.click();
+      const reminder = page.locator('[data-user-reminder-edit]');
+      await reminder.waitFor();
+      assert.equal(await reminder.locator('[name="reminderDate"]').inputValue(), changedDate);
+      assert.deepEqual(await reminder.locator('[name="reminderOffset"]').evaluateAll((fields) => fields.map((item) => item.value)), ['1440', '180', '60']);
+      await reminder.getByRole('button', { name: 'Сохранить', exact: true }).click();
+      await reminder.waitFor({ state: 'detached' });
+      assert.equal(await date.inputValue(), changedDate);
+      assert.equal(await eventForm.locator('[name="color"]').inputValue(), '#339AF0');
+    }
     const editorBox = await editor.boundingBox();
     await page.mouse.click(editorBox.x + editorBox.width / 2, editorBox.y - 20);
     await editor.waitFor({ state: 'hidden' });
@@ -853,6 +885,11 @@ try {
   await edit.click();
   const eventEditor = page.locator('.user-overview-event-x');
   await eventEditor.locator('[data-user-event-edit-form]').waitFor();
+  assert.equal(await eventEditor.locator('h2').count(), 1);
+  assert.equal(await eventEditor.locator('.user-event-editor__heading [data-user-event-reminder]').count(), 1);
+  assert.equal(await eventEditor.locator('[data-personal-reminder]').count(), 0);
+  assert.equal(await eventEditor.locator('[name="date"]').inputValue(), '2026-10-27');
+  assert.equal(await eventEditor.locator('[name="color"]').inputValue(), '#FFFF00');
   assert.equal(await eventEditor.locator('.note-sticker').count(), 0, 'Pencil opens the editor directly');
   assert.equal(await eventEditor.getByRole('button', { name: 'Удалить', exact: true }).count(), 1, 'Delete is inside the editor');
   await eventEditor.evaluate((sheet) => Promise.all(sheet.getAnimations().map((animation) => animation.finished.catch(() => {}))));

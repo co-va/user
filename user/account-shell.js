@@ -38,7 +38,6 @@ import {
   v2ListEntry,
   modal,
   openNotice,
-  openRecordCreationOwner,
   page,
   shortDateTime,
   v2Section,
@@ -372,8 +371,6 @@ function openOverviewEditor(kind, { records, onEvent, onNote }) {
   if (kind === 'note') {
     return createUserNoteFlow({ noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: onNote });
   }
-  const owner = openRecordCreationOwner({ variant: 'x', bottomTitle: 'Событие' });
-  if (!owner) return;
   const today = new Date();
   const proposed = new Date(today);
   proposed.setMinutes(Math.floor(today.getMinutes() / 30) * 30 + 30, 0, 0);
@@ -382,7 +379,7 @@ function openOverviewEditor(kind, { records, onEvent, onNote }) {
     proposed.setHours(9, 0, 0, 0);
   }
   const timeHint = [proposed.getHours(), proposed.getMinutes()].map((value) => String(value).padStart(2, '0')).join(':');
-  createUserEventFlow({ owner, date: overviewDayKey(proposed.getTime()), timeHint, chooseDate: true,
+  createUserEventFlow({ date: overviewDayKey(proposed.getTime()), timeHint,
     eventActions: accountEventActions, onCreated: onEvent });
 }
 

@@ -385,13 +385,13 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; align-items: end;
 }
 .user-event-professional-schedule > * { min-width: 0; }
-.user-note-editor__heading { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center; gap: 8px; }
-.user-note-editor__heading h2 { margin: 0; }
-.user-note-editor .user-note-reminder-bell { width: 36px; height: 36px; align-self: center; justify-self: center; }
-:is(.user-note-reminder-bell, .user-h-option[data-reminder-indicator]) { --reminder-bell-ink: #6b7076; }
-:is(.user-note-reminder-bell, .user-h-option[data-reminder-indicator])[data-reminder-indicator="on"] { --reminder-bell-ink: #267343; }
-:is(.user-note-reminder-bell, .user-h-option[data-reminder-indicator]) > svg { color: var(--reminder-bell-ink); }
-:is(.user-overview-event-x, .user-note-editor) .time-picker__button.ui-select__control {
+:is(.user-note-editor__heading, .user-event-editor__heading) { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center; gap: 8px; }
+:is(.user-note-editor__heading, .user-event-editor__heading) h2 { margin: 0; }
+:is(.user-note-editor, .user-event-editor) :is(.user-note-reminder-bell, .user-event-reminder-bell) { width: 36px; height: 36px; align-self: center; justify-self: center; }
+:is(.user-note-reminder-bell, .user-event-reminder-bell, .user-h-option[data-reminder-indicator]) { --reminder-bell-ink: #6b7076; }
+:is(.user-note-reminder-bell, .user-event-reminder-bell, .user-h-option[data-reminder-indicator])[data-reminder-indicator="on"] { --reminder-bell-ink: #267343; }
+:is(.user-note-reminder-bell, .user-event-reminder-bell, .user-h-option[data-reminder-indicator]) > svg { color: var(--reminder-bell-ink); }
+:is(.user-overview-event-x, .user-note-editor, .user-event-editor) .time-picker__button.ui-select__control {
   text-align: center; padding-inline: clamp(3px, 4%, 13px) clamp(17px, 12%, 40px);
 }
 .user-overview-event-x .modal-title { margin-bottom: 10px; }
