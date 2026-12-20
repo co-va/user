@@ -556,7 +556,7 @@ try {
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: initialGuideViewport.height });
     const text = journalNotice.locator('.user-journal-help');
-    assert.match(await text.textContent(), /не расписание специалиста.*события и заметки/s);
+    assert.match(await text.textContent(), /не расписание специалиста.*День\..*Месяц\..*Список\..*Вся история записей, событий и заметок/s);
     assert.deepEqual(await text.evaluate((help) => {
       const dialog = help.closest('[role="dialog"]');
       const p = help.querySelector('p');
@@ -568,7 +568,7 @@ try {
         paragraphs: help.querySelectorAll('p').length,
         fits: help.scrollWidth <= help.clientWidth,
       };
-    }), { technical: true, paper: 'rgb(255, 255, 255)', ink: 'rgb(17, 17, 17)', size: 19, paragraphs: 3, fits: true });
+    }), { technical: true, paper: 'rgb(255, 255, 255)', ink: 'rgb(17, 17, 17)', size: 19, paragraphs: 4, fits: true });
   }
   await page.setViewportSize(initialGuideViewport);
   await journalNotice.getByRole('button', { name: 'Закрыть' }).click();
