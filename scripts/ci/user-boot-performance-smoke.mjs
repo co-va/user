@@ -602,6 +602,8 @@ try {
     await createMenu.getByRole('button', { name: label, exact: true }).click();
     const editor = page.getByRole('dialog', { name: title, exact: true });
     await editor.locator(form).waitFor();
+    assert.deepEqual(await editor.getByRole('heading', { level: 2 }).allTextContents(), [title],
+      'Creation X shows exactly one visible title');
     assert.equal(await editor.evaluate((node) => node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind), 'bottom');
     assert.equal(await journal.locator('[data-record-creation-flow]').count(), 0, 'Journal Z is not replaced by the editor');
     const [bodyBox, footerBox, buttonBox] = await Promise.all([
@@ -1014,14 +1016,17 @@ try {
   await createMenu.getByRole('button', { name: 'Создать запись', exact: true }).click();
   const booking = page.getByRole('dialog', { name: 'Создать запись', exact: true });
   await booking.locator('[data-user-record-contact-list]').waitFor();
+  assert.deepEqual(await booking.getByRole('heading', { level: 2 }).allTextContents(), ['Выбор специалиста']);
   assert.equal(await booking.evaluate((node) => node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind), 'bottom');
   assert.equal(await booking.locator('[data-records-time]').count(), 0, 'Creating a booking does not commit the tapped Journal time');
   assert.equal(await booking.getByRole('searchbox').count(), 1);
   await booking.locator('[data-user-record-contact="own-pro"]').click();
   await booking.locator('[data-records-procedure]').click();
+  assert.deepEqual(await booking.getByRole('heading', { level: 2 }).allTextContents(), ['Выбор процедур']);
   const next = booking.getByRole('button', { name: 'Далее', exact: true });
   await next.click();
   await booking.locator('[data-records-calendar]').waitFor();
+  assert.deepEqual(await booking.getByRole('heading', { level: 2 }).allTextContents(), ['Выбор даты']);
   await booking.getByRole('button', { name: 'Назад', exact: true }).click();
   await booking.locator('[data-records-procedure]').waitFor();
   await booking.getByRole('button', { name: 'Назад', exact: true }).click();

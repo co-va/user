@@ -20,7 +20,8 @@ export function createUserNoteFlow({ owner, date, noteActions, bottom = false, t
   const render = () => {
     const view = owner.render({
       step: 'note',
-      title: bottom ? 'Заметка' : false,
+      // The note form owns the only visible heading, alongside its reminder bell.
+      title: false,
       body: userNoteEditorMarkup(state, {
         targetSource,
         formData: 'data-user-note-create',
