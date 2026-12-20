@@ -310,15 +310,15 @@ export function targetSourceFor(records) {
 }
 
 function openDayAction({ root, day, from, targetSource, rerender, onNoteCreated }) {
-  const layer = mountModal(document.body, modal(`<div class="modal-actions">
-    ${button('Событие', { variant: 'secondary', data: 'data-user-day-event' })}
-    ${button('Заметка', { variant: 'secondary', data: 'data-user-day-note' })}
-    ${button('Выбрать специалиста', { data: 'data-user-day-record' })}
+  const layer = mountModal(document.body, modal(`<div class="user-journal-slot-actions">
+    ${button('Создать заметку', { data: 'data-user-day-note' })}
+    ${button('Создать событие', { data: 'data-user-day-event' })}
+    ${button('Создать запись', { data: 'data-user-day-record' })}
   </div>`, {
     variant: 'x',
     xRole: 'action',
     surface: 'app',
-    title: 'Действие',
+    title: 'Действия в журнале',
   }));
   layer?.querySelector('[data-user-day-record]')?.addEventListener('click', () => {
     layer.v2Close?.();

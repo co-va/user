@@ -541,11 +541,11 @@ try {
   assert.equal(await h.getByText('расписание специалиста', { exact: false }).count(), 0, 'No permanent disclaimer in Journal');
   const journalInfo = h.getByRole('button', { name: 'О журнале' });
   assert.equal(await journalInfo.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');
-  const journalMenu = h.getByRole('button', { name: 'Действия журнала' });
-  const headBoxes = await Promise.all([h.locator('.user-h-header [data-user-h-d]'), journalInfo, journalMenu]
+  assert.equal(await h.getByRole('button', { name: 'Действия журнала' }).count(), 0, 'Journal has no duplicate creation menu');
+  const headBoxes = await Promise.all([h.locator('.user-h-header [data-user-h-d]'), journalInfo]
     .map((button) => button.boundingBox()));
-  assert.ok(headBoxes.every(Boolean) && headBoxes.every((box) => Math.abs(box.y - headBoxes[0].y) < 1)
-    && headBoxes[0].x < headBoxes[1].x && headBoxes[1].x < headBoxes[2].x, 'Profile, information and actions share the H header');
+  assert.ok(headBoxes.every(Boolean) && Math.abs(headBoxes[1].y - headBoxes[0].y) < 1
+    && headBoxes[0].x < headBoxes[1].x, 'Profile and information share the H header');
   assert.ok(await journalInfo.locator('svg').evaluate((node) => node.getBoundingClientRect().height >= 20
     && ![...node.querySelectorAll('circle')].some((circle) => Number(circle.getAttribute('r')) > 2)),
     'Info uses a full-size bare i, not a circle with a tiny mark');
@@ -573,9 +573,36 @@ try {
   await page.setViewportSize(initialGuideViewport);
   await journalNotice.getByRole('button', { name: 'Закрыть' }).click();
   await journalNotice.waitFor({ state: 'hidden' });
-  await journalMenu.click();
-  assert.equal(await h.getByRole('button', { name: 'Создать заметку' }).isVisible(), true);
-  await journalMenu.click();
+  const slot = journal.locator('[data-time-slot-from="09:00"]');
+  const createMenu = page.getByRole('dialog', { name: 'Действия в журнале' });
+  await slot.click();
+  await createMenu.waitFor();
+  assert.ok(await createMenu.evaluate((node) => node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind === 'bottom'));
+  assert.deepEqual(await createMenu.getByRole('button').allTextContents(), ['Создать заметку', 'Создать событие', 'Создать запись']);
+  const buttonStyles = await createMenu.getByRole('button').evaluateAll((buttons) => buttons.map((button) => {
+    const rect = button.getBoundingClientRect();
+    const style = getComputedStyle(button);
+    return [rect.width, rect.height, style.backgroundColor, style.color, style.borderColor];
+  }));
+  assert.deepEqual(buttonStyles, Array(3).fill(buttonStyles[0]), 'All three Journal actions have the same appearance');
+  await createMenu.getByRole('button', { name: 'Создать заметку', exact: true }).click();
+  await journal.locator('[data-record-creation-flow]').waitFor();
+  assert.match(await journal.locator('[data-v2-z-header]').textContent(), /Заметка/);
+  await journal.locator('[data-v2-z-dismiss]').click();
+  await slot.click();
+  await createMenu.getByRole('button', { name: 'Создать событие', exact: true }).click();
+  await journal.locator('[data-record-creation-flow]').waitFor();
+  assert.match(await journal.locator('[data-v2-z-header]').textContent(), /Событие/);
+  await journal.locator('[data-v2-z-dismiss]').click();
+  // This fixture mounts app.js directly; main.js normally loads the booking handler on demand.
+  await page.evaluate(() => import('/user/record-create.js'));
+  await slot.click();
+  await createMenu.getByRole('button', { name: 'Создать запись', exact: true }).click();
+  const booking = page.locator('[data-v2-q="true"]').filter({ has: page.locator('[data-user-record-contact-list]') });
+  await booking.waitFor();
+  assert.equal(await booking.locator('[data-records-time]').count(), 0, 'Creating a booking does not commit the tapped Journal time');
+  await booking.locator('[data-v2-z-dismiss]').click();
+  await booking.waitFor({ state: 'hidden' });
   const journalNote = yNotes.locator('[data-note-reel="today-journal-note"]');
   await journalNote.waitFor({ state: 'visible' });
   assert.equal(await yNotes.locator('[data-note-reel]').count(), 1, 'Undated note uses its creation day, not the scheduled note created today');

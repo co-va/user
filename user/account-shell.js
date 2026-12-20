@@ -368,50 +368,40 @@ function bookingMiniCardAppearance(record, state, projection, past) {
   };
 }
 
-function openPersonalJournalEditor(kind, { records, onEvent, onNote, selectedDate = new Date(), datedNote = false }) {
+function openOverviewEditor(kind, { records, onEvent, onNote }) {
   const title = kind === 'event' ? 'Событие' : 'Заметка';
   const owner = openRecordCreationOwner({ variant: 'x', bottomTitle: title });
   if (!owner) return;
   owner.setShellHeader?.(`<div class="record-creation-step-title">${title}</div>`);
-  const date = overviewDayKey(selectedDate.getTime());
   if (kind === 'note') {
     createUserNoteFlow({ owner, bottom: true, noteActions: accountNoteActions,
-      targetSource: targetSourceFor(records), onCreated: onNote, ...(datedNote ? { date } : {}) });
+      targetSource: targetSourceFor(records), onCreated: onNote });
     return;
   }
   const today = new Date();
   const proposed = new Date(today);
-  if (overviewDayKey(today.getTime()) !== date) {
-    proposed.setTime(selectedDate.getTime());
+  proposed.setMinutes(Math.floor(today.getMinutes() / 30) * 30 + 30, 0, 0);
+  if (proposed.getDate() !== today.getDate() || proposed.getHours() === 23) {
+    proposed.setFullYear(today.getFullYear(), today.getMonth(), today.getDate() + 1);
     proposed.setHours(9, 0, 0, 0);
-  } else {
-    proposed.setMinutes(Math.floor(today.getMinutes() / 30) * 30 + 30, 0, 0);
-    if (proposed.getDate() !== today.getDate() || proposed.getHours() === 23) {
-      proposed.setFullYear(today.getFullYear(), today.getMonth(), today.getDate() + 1);
-      proposed.setHours(9, 0, 0, 0);
-    }
   }
   const timeHint = [proposed.getHours(), proposed.getMinutes()].map((value) => String(value).padStart(2, '0')).join(':');
   createUserEventFlow({ owner, date: overviewDayKey(proposed.getTime()), timeHint, chooseDate: true,
     eventActions: accountEventActions, onCreated: onEvent });
 }
 
-function accountCalendarMenu(section, label) {
-  return `<div class="user-overview-actions">${accountMenu('more', label, [
-    accountOption(`${section}-book`, 'Записаться'),
-    accountOption(`${section}-event`, 'Создать событие'),
-    accountOption(`${section}-note`, 'Создать заметку'),
-  ].join(''))}</div>`;
-}
-
 function renderAccountMenu(root, state, handlers) {
   const records = () => state.accountRecords;
-  const create = (kind) => openPersonalJournalEditor(kind, {
+  const create = (kind) => openOverviewEditor(kind, {
     records, onEvent: (created) => renderEvents(created.id), onNote: renderNotes,
   });
   renderHShell(root, state, handlers, {
     home: true,
-    tools: accountProfileControl() + accountCalendarMenu('overview', 'Действия обзора'),
+    tools: `${accountProfileControl()}<div class="user-overview-actions">${accountMenu('more', 'Действия обзора', [
+      accountOption('overview-book', 'Записаться'),
+      accountOption('overview-event', 'Создать событие'),
+      accountOption('overview-note', 'Создать заметку'),
+    ].join(''))}</div>`,
     body: `<p data-user-h-record-status role="status" hidden></p>
     <div class="user-overview-content"><div data-user-overview-notes></div><div data-user-overview-bookings></div><div data-user-overview-events></div><div data-user-overview-programs></div></div>`,
     menuActions: {
@@ -1196,15 +1186,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
   const historyQuery = history ? { text: '', filter: 'all', sort: 'newest' } : null;
   const journalListQuery = history ? null : { text: '', filter: 'all', sort: 'newest' };
   let selectedJournalDate = state.accountJournalDate instanceof Date ? state.accountJournalDate : new Date();
-  const create = (kind) => openPersonalJournalEditor(kind, {
-    records: () => state.accountRecords, selectedDate: selectedJournalDate, datedNote: true,
-    onEvent: () => journalRoot.userJournalRefresh?.(), onNote: () => drawNotes(),
-  });
-  const menuActions = history ? {} : {
-    'journal-book': () => window.dispatchEvent(new CustomEvent('cova:user-record-open-contacts')),
-    'journal-event': () => create('event'),
-    'journal-note': () => create('note'),
-  };
+  const menuActions = {};
   renderHShell(root, state, handlers, {
     title: history ? 'История' : 'Журнал',
     menuActions,
@@ -1214,8 +1196,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
       + `<div class="user-journal-info">
         ${accountControl('info', 'О журнале', 'data-user-journal-info')}
         <p id="user-journal-guide" data-user-journal-guide role="status" hidden>Обратите внимание: это ваш журнал. Нажмите i, чтобы узнать, как им пользоваться.</p>
-      </div>`
-      + accountCalendarMenu('journal', 'Действия журнала'),
+      </div>`,
     body: history
       ? `<div class="user-history-screen">
         ${accountListQuery({ section: 'history', placeholder: 'Поиск по истории' })}
