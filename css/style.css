@@ -245,7 +245,7 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   border: 1px solid currentColor;
   border-radius: 5px;
 }
-.user-h-body:has(> .user-h-journal) { padding: 0; overflow: hidden; }
+.user-h-body:has(> .user-h-journal) { padding: 0; overflow: hidden; isolation: isolate; }
 .user-h-journal { --v2-z-viewport-overscan: 0px; }
 .user-h-journal:not(:has([data-record-creation-flow])) > [data-v2-z-header] > [data-v2-z-dismiss] { visibility: hidden; }
 .user-journal-search { position: relative; z-index: 19; }
