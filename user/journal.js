@@ -21,9 +21,8 @@ import { accountRequest, getAccountToken } from '../core/account/index.js';
 import { markPersonalEntitySeen } from '../core/notifications/personal-reminders.js';
 import { getServiceUnseenState, hideJournalRecord, loadDeletedRecordHistory, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { setViewNotification } from '../ui/view-navigation/view-navigation.js';
-import { clearV2Y, setV2Y } from '../ui/v2/index.js';
+import { clearV2Y } from '../ui/v2/index.js';
 import { clearV2ZHeaderRows, setV2ZHeaderRows } from '../ui/v2/z-layout.js';
-import { initNoteReels, noteReels } from '../ui/note/index.js';
 import {
   recordAppointmentTime,
   recordVisualState,
@@ -35,13 +34,7 @@ import {
   getAccountEvents,
   loadAccountEvents,
 } from '../core/event/account-owner.js';
-import {
-  accountNoteActions,
-  accountNotesLoaded,
-  getAccountNote,
-  getAccountNotesForDay,
-  loadAccountNotes,
-} from '../core/note/account-owner.js';
+import { accountNoteActions } from '../core/note/account-owner.js';
 import { syncAccountCalendars } from '../core/calendar-sync/account.js';
 import { createUserEventFlow } from './event-create.js';
 import { openUserEventActions, openUserEventPreviewS, userEventSticker } from './event-view.js';
@@ -49,8 +42,6 @@ import { confirmRemoval } from '../ui/modals/index.js';
 import { openAnchoredPicker } from '../ui/selectors/anchored.js';
 import { selectionCheckbox } from '../ui/selection/index.js';
 import { createUserNoteFlow } from './note-create.js';
-import { openUserNoteView } from './note-view.js';
-import { noteTargetLabel } from './note-target.js';
 import { openPersonalReminderEditor, paintReminderIndicator, reminderMenuAction } from './personal-reminder.js';
 
 const VIEWS = [
@@ -318,7 +309,7 @@ export function targetSourceFor(records) {
   };
 }
 
-function openDayAction({ root, day, from, targetSource, rerender }) {
+function openDayAction({ root, day, from, targetSource, rerender, onNoteCreated }) {
   const layer = mountModal(document.body, modal(`<div class="modal-actions">
     ${button('Событие', { variant: 'secondary', data: 'data-user-day-event' })}
     ${button('Заметка', { variant: 'secondary', data: 'data-user-day-note' })}
@@ -353,11 +344,13 @@ function openDayAction({ root, day, from, targetSource, rerender }) {
     });
     if (!owner) return;
     owner.setShellHeader?.('<div class="record-creation-step-title">Заметка</div>');
-    createUserNoteFlow({ owner, date: day, noteActions: accountNoteActions, targetSource, onCreated: rerender });
+    createUserNoteFlow({ owner, date: day, noteActions: accountNoteActions, targetSource,
+      onCreated: () => { rerender(); onNoteCreated?.(); },
+    });
   });
 }
 
-function renderDay(root, { date, records, navigationRoot, onChange, openRecord }) {
+function renderDay(root, { date, records, navigationRoot, onChange, openRecord, onNoteCreated }) {
   root.innerHTML = '<div data-user-journal-day-content><div data-user-journal-timeline></div></div>';
   if (navigationRoot) initDateNavigator(navigationRoot, { date, onChange });
   const day = dateKey(date);
@@ -366,15 +359,11 @@ function renderDay(root, { date, records, navigationRoot, onChange, openRecord }
     if (disposed || !root.isConnected) return;
     if (root.querySelector('[data-record-creation-flow]')) return;
     dispose();
-    renderDay(root, { date, records, navigationRoot, onChange, openRecord });
+    renderDay(root, { date, records, navigationRoot, onChange, openRecord, onNoteCreated });
   };
-  const dispose = () => {
-    disposed = true;
-    clearV2Y(root);
-  };
+  const dispose = () => { disposed = true; };
 
   if (!accountEventsLoaded()) void loadAccountEvents().then(rerender).catch(() => {});
-  if (!accountNotesLoaded()) void loadAccountNotes().then(rerender).catch(() => {});
   void syncAccountCalendars().then(async (result) => {
     if (disposed || Number(result?.synced || 0) <= 0) return;
     await loadAccountEvents({ force: true });
@@ -386,26 +375,6 @@ function renderDay(root, { date, records, navigationRoot, onChange, openRecord }
     .filter((record) => String(record?.status || '').toLowerCase() !== 'cancelled');
   const events = getAccountEvents().filter((event) => String(event?.date || '').slice(0, 10) === day);
   const targetSource = targetSourceFor(records);
-  const notes = getAccountNotesForDay(day);
-  const yRoot = setV2Y(root, noteReels(notes, {
-    targetLabel: (note) => noteTargetLabel(note, { source: targetSource }),
-  }));
-  if (yRoot && !yRoot.hidden) {
-    initNoteReels(yRoot, {
-      onOpen: ({ noteId }) => {
-        const note = getAccountNote(noteId);
-        if (!note) return;
-        openUserNoteView(note, {
-          fromOverview: true,
-          noteActions: accountNoteActions,
-          targetSource,
-          onSaved: rerender,
-          onDeleted: rerender,
-        });
-      },
-    });
-  }
-
   const usages = withOverlaps([
     ...visible.map((record) => recordUsage(record)),
     ...events.map(eventUsage),
@@ -426,7 +395,7 @@ function renderDay(root, { date, records, navigationRoot, onChange, openRecord }
       const record = recordById.get(id);
       if (record) openRecord(record);
     },
-    onSlotClick: ({ from }) => openDayAction({ root, day, from, targetSource, rerender }),
+    onSlotClick: ({ from }) => openDayAction({ root, day, from, targetSource, rerender, onNoteCreated }),
   });
   return dispose;
 }
@@ -1109,6 +1078,7 @@ export function renderJournal(root, options = {}) {
         records: visibleRecords,
         navigationRoot,
         openRecord,
+        onNoteCreated: options.onNoteCreated,
         onChange: (nextDate) => {
           selectedDate = nextDate;
           options.onDateChange?.(selectedDate);

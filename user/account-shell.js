@@ -63,7 +63,7 @@ import {
   PERSONAL_REMINDERS_EVENT, markPersonalEntitySeen, markPersonalRemindersSeen,
   personalReminders, refreshPersonalReminders, unreadPersonalReminders,
 } from '../core/notifications/personal-reminders.js';
-import { v2HorizontalRail } from '../ui/v2/index.js';
+import { setV2Y, v2HorizontalRail } from '../ui/v2/index.js';
 import { initNoteReels, noteReels } from '../ui/note/index.js';
 import { openUserNoteView } from './note-view.js';
 import { noteTargetLabel } from './note-target.js';
@@ -94,7 +94,7 @@ const ACCOUNT_ICONS = {
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/>',
   bell: NOTIFICATION_BELL_PATH,
-  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+  info: '<circle cx="12" cy="4" r="2" fill="currentColor" stroke="none"/><path d="M9 10h3v11m-3 0h6" stroke-width="2.6"/>',
   account: '<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 10-4m1 4h7m-3-3 3 3-3 3"/>',
   key: '<circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-3-3 3-3"/>',
   exit: '<path d="M11 4H4v16h7m-1-8h11m-4-4 4 4-4 4"/>',
@@ -1160,12 +1160,39 @@ function bindCalendarQuery(root, menuActions, query, refresh, { section = 'histo
   });
 }
 
+function bindJournalGuide(root, state) {
+  const button = root.querySelector('[data-user-journal-info]');
+  if (!button) return;
+  const guide = root.querySelector('[data-user-journal-guide]');
+  const owner = button.parentElement;
+  const accountKey = journalPreferenceKey(state);
+  const key = accountKey ? accountKey + ':guide-seen' : '';
+  let seen = state.seenJournalGuide === accountKey;
+  try { seen ||= Boolean(key && localStorage.getItem(key) === '1'); } catch { /* session marker still works */ }
+  if (!seen && guide) {
+    state.seenJournalGuide = accountKey;
+    try { if (key) localStorage.setItem(key, '1'); } catch { /* session marker still works */ }
+    owner.classList.add('is-guided');
+    guide.hidden = false;
+    button.setAttribute('aria-describedby', guide.id);
+  }
+  button.addEventListener('click', () => {
+    owner.classList.remove('is-guided');
+    if (guide) guide.hidden = true;
+    button.removeAttribute('aria-describedby');
+    openNotice({
+      title: 'О журнале',
+      message: 'Это ваш календарь, а не расписание специалиста. В нём видны ваши записи на услуги: когда, куда и к кому идти. Добавляйте свои события и заметки, чтобы держать планы в одном месте. Можно смотреть день, месяц или список, искать записи и отбирать нужное фильтром.',
+    });
+  });
+}
+
 function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
   const historyQuery = history ? { text: '', filter: 'all', sort: 'newest' } : null;
   const journalListQuery = history ? null : { text: '', filter: 'all', sort: 'newest' };
   const create = (kind) => openPersonalJournalEditor(kind, {
     records: () => state.accountRecords, selectedDate: state.accountJournalDate, datedNote: true,
-    onEvent: () => journalRoot.userJournalRefresh?.(), onNote: () => journalRoot.userJournalRefresh?.(),
+    onEvent: () => journalRoot.userJournalRefresh?.(), onNote: () => drawNotes(),
   });
   const menuActions = history ? {} : {
     'journal-book': () => window.dispatchEvent(new CustomEvent('cova:user-record-open-contacts')),
@@ -1173,12 +1200,15 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     'journal-note': () => create('note'),
   };
   renderHShell(root, state, handlers, {
-    title: history ? 'История' : 'Личный журнал',
+    title: history ? 'История' : 'Журнал',
     menuActions,
     home: !history,
     showBack: !history,
     tools: history ? '' : accountProfileControl()
-      + accountControl('info', 'О личном журнале', 'data-user-journal-info')
+      + `<div class="user-journal-info">
+        ${accountControl('info', 'О журнале', 'data-user-journal-info')}
+        <p id="user-journal-guide" data-user-journal-guide role="status" hidden>Обратите внимание: это ваш журнал. Нажмите i, чтобы узнать, как им пользоваться.</p>
+      </div>`
       + accountCalendarMenu('journal', 'Действия журнала'),
     body: history
       ? `<div class="user-history-screen">
@@ -1202,11 +1232,9 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
   });
   const journalRoot = root.querySelector('[data-account-journal-root]');
   const journalToolbar = root.querySelector('[data-user-journal-search]');
-  root.querySelector('[data-user-journal-info]')?.addEventListener('click', () => openNotice({
-    title: 'Личный журнал',
-    message: 'Это ваш календарь, а не расписание специалиста. В нём видны ваши записи на услуги: когда, куда и к кому идти. Добавляйте свои события и заметки, чтобы держать планы в одном месте. Можно смотреть день, месяц или список, искать записи и отбирать нужное фильтром.',
-  }));
-  const historyNotes = root.querySelector('[data-user-history-notes]');
+  bindJournalGuide(root, state);
+  const notesHost = root.querySelector(history ? '[data-user-history-notes]' : '[data-v2-y-host]');
+  if (notesHost && !history) notesHost.dataset.userJournalNotes = '';
   const historyVenues = history ? (state.overviewVenues ||= new Map()) : null;
   const requestedHistoryVenues = new Set();
   const historyToken = getAccountToken();
@@ -1251,6 +1279,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     historySelectionToolbar: history ? root.querySelector('[data-history-selection-toolbar]') : null,
     historyRecordAppearance: history ? historyRecordAppearance : null,
     journalListQuery,
+    onNoteCreated: history ? null : drawNotes,
     onViewChange: journalToolbar ? (view) => { journalToolbar.hidden = view !== 'list'; } : null,
     onDateChange: history ? null : (date) => { state.accountJournalDate = date; },
     initialView: history ? 'list' : undefined,
@@ -1262,25 +1291,27 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
       ])) || '',
     })),
   }) || null;
-  if (historyNotes) {
+  function drawNotes() {
+    if (!notesHost?.isConnected || !state.account || getAccountToken() !== historyToken) return;
+    const records = targetSourceFor(() => state.accountRecords);
+    const notes = getAccountNotes().sort((a, b) => historyNotesTime(b) - historyNotesTime(a)
+      || String(b.createdAt).localeCompare(String(a.createdAt)));
+    const scroll = notesHost.querySelector('[data-v2-horizontal-rail]')?.scrollLeft || 0;
+    const markup = noteReels(notes, { showDate: true, targetLabel: (note) => noteTargetLabel(note, { source: records }) });
+    if (history) notesHost.innerHTML = markup;
+    else setV2Y(journalRoot, markup);
+    const rail = notesHost.querySelector('[data-v2-horizontal-rail]');
+    const lead = String(notes[0]?.id || '');
+    if (rail && notesHost.leadNote === lead) rail.scrollLeft = scroll;
+    notesHost.leadNote = lead;
+    initNoteReels(notesHost, { onOpen: ({ noteId }) => {
+      if (openUserNoteView(noteId, {
+        noteActions: accountNoteActions, targetSource: records, fromOverview: true, onSaved: drawNotes, onDeleted: drawNotes,
+      })) void markPersonalEntitySeen('note', noteId);
+    } });
+  }
+  if (notesHost) {
     void refreshPersonalReminders();
-    const drawNotes = () => {
-      if (!historyNotes.isConnected || !state.account) return;
-      const records = targetSourceFor(() => state.accountRecords);
-      const notes = getAccountNotes().sort((a, b) => historyNotesTime(b) - historyNotesTime(a)
-        || String(b.createdAt).localeCompare(String(a.createdAt)));
-      const scroll = historyNotes.querySelector('[data-v2-horizontal-rail]')?.scrollLeft || 0;
-      historyNotes.innerHTML = noteReels(notes, { showDate: true, targetLabel: (note) => noteTargetLabel(note, { source: records }) });
-      const rail = historyNotes.querySelector('[data-v2-horizontal-rail]');
-      const lead = String(notes[0]?.id || '');
-      if (rail && historyNotes.leadNote === lead) rail.scrollLeft = scroll;
-      historyNotes.leadNote = lead;
-      initNoteReels(historyNotes, { onOpen: ({ noteId }) => {
-        if (openUserNoteView(noteId, {
-          noteActions: accountNoteActions, targetSource: records, fromOverview: true, onSaved: drawNotes, onDeleted: drawNotes,
-        })) void markPersonalEntitySeen('note', noteId);
-      } });
-    };
     drawNotes();
     void loadAccountNotes().then(drawNotes).catch(() => {});
   }

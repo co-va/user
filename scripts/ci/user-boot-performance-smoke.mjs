@@ -506,8 +506,10 @@ try {
   const toggle = h.getByRole('checkbox', { name: 'Личный журнал' });
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
   await toggle.click();
-  await h.getByRole('heading', { name: 'Личный журнал' }).waitFor();
+  await h.getByRole('heading', { name: 'Журнал', exact: true }).waitFor();
   await page.locator('[data-account-journal-root]').waitFor({ state: 'attached', timeout: 12000 });
+  assert.equal(await h.locator('.user-h-header h1').count(), 1);
+  assert.equal(await h.locator('[data-user-journal-guide]').isVisible(), true, 'First Journal opening explains the info icon');
   for (let attempt = 0; recordsRequested === 0 && attempt < 20; attempt++) await new Promise((resolve) => setTimeout(resolve, 25));
   const wasUnblocked = await page.evaluate(() =>
     Promise.race([
@@ -533,15 +535,19 @@ try {
   const journalBody = journal.locator('[data-v2-z-body]');
   const yNotes = h.locator('[data-v2-y-host]');
   assert.equal(await h.getByText('расписание специалиста', { exact: false }).count(), 0, 'No permanent disclaimer in Journal');
-  const journalInfo = h.getByRole('button', { name: 'О личном журнале' });
+  const journalInfo = h.getByRole('button', { name: 'О журнале' });
   assert.equal(await journalInfo.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');
   const journalMenu = h.getByRole('button', { name: 'Действия журнала' });
   const headBoxes = await Promise.all([h.locator('.user-h-header [data-user-h-d]'), journalInfo, journalMenu]
     .map((button) => button.boundingBox()));
   assert.ok(headBoxes.every(Boolean) && headBoxes.every((box) => Math.abs(box.y - headBoxes[0].y) < 1)
     && headBoxes[0].x < headBoxes[1].x && headBoxes[1].x < headBoxes[2].x, 'Profile, information and actions share the H header');
+  assert.ok(await journalInfo.locator('svg').evaluate((node) => node.getBoundingClientRect().height >= 20
+    && ![...node.querySelectorAll('circle')].some((circle) => Number(circle.getAttribute('r')) > 2)),
+    'Info uses a full-size bare i, not a circle with a tiny mark');
   await journalInfo.click();
-  const journalNotice = page.getByRole('dialog', { name: 'Личный журнал' });
+  assert.equal(await h.locator('[data-user-journal-guide]').isVisible(), false);
+  const journalNotice = page.getByRole('dialog', { name: 'О журнале' });
   assert.match(await journalNotice.textContent(), /не расписание специалиста.*события и заметки/);
   const noticeBox = await journalNotice.boundingBox();
   await page.mouse.click(noticeBox.x + noticeBox.width / 2, noticeBox.y + noticeBox.height + 24);
@@ -549,26 +555,28 @@ try {
   await journalMenu.click();
   assert.equal(await h.getByRole('button', { name: 'Создать заметку' }).isVisible(), true);
   await journalMenu.click();
-  const emptyTop = (await journal.boundingBox()).y;
-  assert.equal(await yNotes.isVisible(), false, 'No empty notes row on the selected day');
-  await journal.getByRole('button', { name: 'Следующий день' }).click();
   const journalNote = yNotes.locator('[data-note-reel="tomorrow-journal-note"]');
   await journalNote.waitFor({ state: 'visible' });
+  assert.equal(await yNotes.locator('[data-note-reel]').count(), 7, 'Notes across all dates share one rail');
+  const top = (await journal.boundingBox()).y;
+  const railBox = await yNotes.boundingBox();
+  assert.ok(railBox && railBox.height >= 60 && top >= railBox.y + railBox.height - 1, 'Y pushes the Z down below the rail');
   await journalNote.click();
   const noteX = page.locator('[data-v2-layer-kind="bottom"] .user-overview-note-x');
   await noteX.waitFor();
   const noteBox = await noteX.boundingBox();
   await page.mouse.click(noteBox.x + noteBox.width / 2, noteBox.y - 20);
   await noteX.waitFor({ state: 'hidden' });
-  assert.ok((await journal.boundingBox()).y > emptyTop + 40, 'Y notes move the existing Z down');
-  await journal.getByRole('button', { name: 'Предыдущий день' }).click();
-  assert.equal(await yNotes.isVisible(), false);
-  assert.ok(Math.abs((await journal.boundingBox()).y - emptyTop) < 2, 'Z returns up without notes');
+  await journal.getByRole('button', { name: 'Следующий день' }).click();
+  assert.equal(await yNotes.locator('[data-note-reel]').count(), 7, 'Changing the date keeps all notes');
+  assert.ok(Math.abs((await journal.boundingBox()).y - top) < 2);
   await journal.getByRole('tab', { name: 'Месяц', exact: true }).click();
   assert.equal(await journalBody.locator('[data-calendar]').isVisible(), true);
+  assert.equal(await yNotes.locator('[data-note-reel]').count(), 7, 'Month keeps the same rail');
   assert.equal(await journal.getByRole('searchbox').count(), 0);
   await journal.getByRole('tab', { name: /^Список/ }).click();
   await journalBody.locator('.journal-list-event').waitFor();
+  assert.equal(await yNotes.locator('[data-note-reel]').count(), 7, 'List keeps the same rail');
   await journalBody.locator('.journal-list-event').click();
   const eventS = page.locator('[data-v2-layer-kind="top"] .user-overview-event-preview-s');
   await eventS.waitFor();
@@ -626,8 +634,9 @@ try {
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 1);
   await h.getByRole('button', { name: 'Контакты' }).click();
   await bottomMenu.getByRole('button', { name: 'Журнал' }).click();
-  await h.getByRole('heading', { name: 'Личный журнал' }).waitFor();
+  await h.getByRole('heading', { name: 'Журнал', exact: true }).waitFor();
   assert.equal(await overview.count(), 0, 'Returning to active Journal must not open Overview');
+  assert.equal(await h.locator('[data-user-journal-guide]').isVisible(), false, 'Journal guide does not repeat on re-entry');
   assert.equal(await columns(), 3, 'Journal replaces both Overview and History');
   assert.deepEqual(await bottomLabels(), ['Контакты', 'Журнал', 'Настройки']);
   await h.getByRole('button', { name: 'Настройки' }).click();
