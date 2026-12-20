@@ -135,7 +135,9 @@ assert(userRecordRuntime.includes('return miniCard({') &&
        userJournal.includes('function userRecordMiniCard(record,') &&
        userJournal.includes('userRecordMiniCard(record, { history: true })') &&
        userJournal.includes('return recordMiniCard({') &&
-       userJournal.includes('${userRecordMiniCard(record)}') &&
+       userJournal.includes('userRecordMiniCard(record, { preview:') &&
+       userJournal.includes('data-user-journal-open-receipt') &&
+       userHistory.includes('return openHistoryReceiptS(record, state);') &&
        userJournal.includes('ordered.map(historyItemCard)') &&
        userConfirmation.includes('recordMiniCard({') &&
        userIntegrations.includes('return miniCard({'),
