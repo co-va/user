@@ -594,15 +594,6 @@ try {
   await journal.locator('[data-record-creation-flow]').waitFor();
   assert.match(await journal.locator('[data-v2-z-header]').textContent(), /Событие/);
   await journal.locator('[data-v2-z-dismiss]').click();
-  // This fixture mounts app.js directly; main.js normally loads the booking handler on demand.
-  await page.evaluate(() => import('/user/record-create.js'));
-  await slot.click();
-  await createMenu.getByRole('button', { name: 'Создать запись', exact: true }).click();
-  const booking = page.locator('[data-v2-q="true"]').filter({ has: page.locator('[data-user-record-contact-list]') });
-  await booking.waitFor();
-  assert.equal(await booking.locator('[data-records-time]').count(), 0, 'Creating a booking does not commit the tapped Journal time');
-  await booking.locator('[data-v2-z-dismiss]').click();
-  await booking.waitFor({ state: 'hidden' });
   const journalNote = yNotes.locator('[data-note-reel="today-journal-note"]');
   await journalNote.waitFor({ state: 'visible' });
   assert.equal(await yNotes.locator('[data-note-reel]').count(), 1, 'Undated note uses its creation day, not the scheduled note created today');
@@ -905,11 +896,9 @@ try {
   await receipt.waitFor({ state: 'detached' });
   await page.evaluate(() => {
     window.__historyRepeat = null;
-    // This assertion checks the repeat handoff, not the mock specialist's missing schedule.
     window.addEventListener('cova:user-record-start', (event) => {
       window.__historyRepeat = event.detail;
-      event.stopImmediatePropagation();
-    }, { once: true, capture: true });
+    }, { once: true });
   });
   await recordMenu.click();
   assert.equal(await menu.getByRole('button', { name: 'Убрать из списка', exact: true }).count(), 0, 'User cannot hide a valid booking from History');
@@ -992,6 +981,19 @@ try {
   await status('completed').first().waitFor();
   await filterHistory('Удалённые записи');
   assert.equal(await status('deleted').count(), 0, 'Removed record stays hidden after re-entering History');
+  // Load the booking runtime last so History's handoff assertions stay isolated.
+  await bottomMenu.getByRole('button', { name: 'Настройки' }).click();
+  await toggle.click();
+  await h.getByRole('heading', { name: 'Журнал', exact: true }).waitFor();
+  // This fixture mounts app.js directly; main.js normally loads the booking handler on demand.
+  await page.evaluate(() => import('/user/record-create.js'));
+  await slot.click();
+  await createMenu.getByRole('button', { name: 'Создать запись', exact: true }).click();
+  const booking = page.locator('[data-v2-q="true"]').filter({ has: page.locator('[data-user-record-contact-list]') });
+  await booking.waitFor();
+  assert.equal(await booking.locator('[data-records-time]').count(), 0, 'Creating a booking does not commit the tapped Journal time');
+  await booking.locator('[data-v2-z-dismiss]').click();
+  await booking.waitFor({ state: 'hidden' });
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
   await page.close();
