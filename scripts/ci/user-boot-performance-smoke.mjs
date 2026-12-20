@@ -191,6 +191,15 @@ try {
   for (const width of [320, 390, 1280]) {
     const height = width === 1280 ? 900 : 844;
     await page.setViewportSize({ width, height });
+    const profile = await h.locator('.user-h-header [data-user-h-d]').boundingBox();
+    const actions = await overviewActions.boundingBox();
+    assert.ok(profile && actions && Math.abs(profile.y - actions.y) <= 1
+      && actions.x - (profile.x + profile.width) >= 8 && actions.x + actions.width <= width
+      && actions.width === 36 && actions.height === 36,
+      'Overview actions sit to the right of Profile in the same row at ' + width + 'px');
+    assert.ok(await h.locator('.user-overview-content').evaluate((node) =>
+      parseFloat(getComputedStyle(node).paddingBlockStart) >= 8),
+      'Overview content keeps breathing room under the header');
     const nav = h.getByRole('navigation', { name: 'Меню' });
     const menuButton = nav.getByRole('button', { name: 'Настройки' });
     if (width === 390) await page.evaluate(() => {

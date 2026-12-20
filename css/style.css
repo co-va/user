@@ -161,7 +161,7 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 }
 .user-h-header .user-overview-actions .user-h-control > svg { flex: none; width: 26px; height: 26px; color: var(--surface-dark); fill: currentColor; stroke-width: 3px; }
 .user-overview-actions .user-h-option {   }
-.user-overview-content { display: grid; gap: 24px; }
+.user-overview-content { display: grid; gap: 24px; padding-block-start: 8px; }
 .user-overview-content > :empty { display: none; }
 .user-overview-content > * { min-width: 0; }
 .user-overview-section__title { margin: 0 0 8px; color: var(--active); font-size: 15px; font-weight: 650; }

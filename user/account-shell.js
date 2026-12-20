@@ -392,8 +392,7 @@ function renderAccountMenu(root, state, handlers) {
   };
   renderHShell(root, state, handlers, {
     home: true,
-    tools: accountProfileControl(),
-    headerActions: `<div class="user-overview-actions" data-v2-q-cover-row>${accountMenu('more', 'Действия обзора', [
+    tools: `${accountProfileControl()}<div class="user-overview-actions">${accountMenu('more', 'Действия обзора', [
       accountOption('overview-book', 'Записаться'),
       accountOption('overview-event', 'Создать событие'),
       accountOption('overview-note', 'Создать заметку'),
