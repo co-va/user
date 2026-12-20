@@ -391,9 +391,6 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 :is(.user-note-reminder-bell, .user-event-reminder-bell, .user-h-option[data-reminder-indicator]) { --reminder-bell-ink: #6b7076; }
 :is(.user-note-reminder-bell, .user-event-reminder-bell, .user-h-option[data-reminder-indicator])[data-reminder-indicator="on"] { --reminder-bell-ink: #267343; }
 :is(.user-note-reminder-bell, .user-event-reminder-bell, .user-h-option[data-reminder-indicator]) > svg { color: var(--reminder-bell-ink); }
-:is(.user-overview-event-x, .user-note-editor, .user-event-editor) .time-picker__button.ui-select__control {
-  text-align: center; padding-inline: clamp(3px, 4%, 13px) clamp(17px, 12%, 40px);
-}
 .user-overview-event-x .modal-title { margin-bottom: 10px; }
 .user-overview-event-x .user-event-x-actions {
   display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px;

@@ -19,16 +19,26 @@
 .journal-event__time{font-size:.78em;opacity:.75}
 .journal-event__title{font-weight:700}
 
-/* Anchored time selector: the active value and one neighbor on either side. */
-[data-anchored-picker="time"] .time-wheel { --time-picker-row: 36px; }
-[data-anchored-picker="time"] .time-wheel__viewport {
+/* One field and panel geometry in every time-of-day editor. */
+.time-picker__button.ui-select__control { text-align: center; padding-inline: clamp(3px, 4%, 13px) clamp(17px, 12%, 40px); }
+.time-picker-panel { inline-size: min(100%, 230px); margin-inline: auto; --time-picker-row: 36px; }
+.time-picker-panel .time-wheel { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.time-picker-panel .time-wheel__label { text-align: center; }
+.time-picker-panel .time-wheel__viewport {
   box-sizing: border-box;
   height: calc(var(--time-picker-row) * 3 + 2px);
   padding-block: var(--time-picker-row);
+  border-radius: 8px;
 }
-[data-anchored-picker="time"] .time-wheel__item { height: var(--time-picker-row); }
-[data-anchored-picker="time"] .time-wheel__viewport::before,
-[data-anchored-picker="time"] .time-wheel__viewport::after { height: var(--time-picker-row); }
+.time-picker-panel .time-wheel__item { height: var(--time-picker-row); }
+.time-picker-panel .time-wheel__viewport::before,
+.time-picker-panel .time-wheel__viewport::after { height: var(--time-picker-row); }
+.time-picker-panel__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-block-start: 8px; }
+.time-picker-panel .time-picker-panel__actions > .ui-button {
+  flex: 0 0 auto; inline-size: max-content; min-inline-size: 0; max-inline-size: 100%; margin: 0;
+  height: var(--ui-header-action-size); min-height: var(--ui-header-action-size);
+  padding-inline: 10px; font-size: 16px; white-space: normal; overflow-wrap: anywhere;
+}
 
 .v2-app--workspace .modal--time-range-sheet .day-workplace-time-actions>[data-day-workplace-time-save]{grid-column:2;grid-row:1;justify-self:end;margin:0}
 /* Current-time marker uses the same geometry as Record overlays; no hit area. */

@@ -101,7 +101,7 @@ export function personalReminderMarkup(value, { kind, date = '', from = '', head
   const anchor = exact >= 0 ? exact : Math.max(firstActive, 0);
   const dateTime = kind === 'record' ? '' : `<div class="user-reminder__date-time" data-reminder-date-time ${!explicit ? 'hidden' : ''}>
     ${datePicker({ label: 'Дата', name: 'reminderDate', value: initialDate, placeholder: 'Выбрать', modalSurface: 'app', allowClear: false })}
-    ${timePicker({ label: 'Время', name: 'reminderTime', value: initialTime, allowEmpty: true, clearable: false, placeholder: 'Выбрать', minuteStep: 1, selector: true })}
+    ${timePicker({ label: 'Время', name: 'reminderTime', value: initialTime, allowEmpty: true, clearable: false, placeholder: 'Выбрать', minuteStep: 1 })}
   </div>`;
   return `<fieldset class="user-reminder" ${heading ? '' : 'aria-label="Напоминание"'} data-personal-reminder="${['record', 'event'].includes(kind) ? kind : 'note'}" data-reminder-zone="${escapeHtml(reminder.timeZone)}">
     ${heading ? '<legend>Напоминание</legend>' : ''}

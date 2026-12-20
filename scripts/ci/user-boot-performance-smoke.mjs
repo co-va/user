@@ -595,6 +595,37 @@ try {
   assert.equal(buttonStyles[0][2], 'rgb(255, 255, 255)', 'Note and event are white');
   const hBackground = await h.evaluate((node) => getComputedStyle(node).backgroundColor);
   assert.equal(buttonStyles[2][2], hBackground, 'Create booking uses H');
+  const checkTimePanel = async (container, field, clearable) => {
+    const trigger = container.locator('[data-time-picker="' + field + '"] [data-time-open]');
+    assert.equal(await trigger.locator('.ui-select__chevron').count(), 1);
+    await trigger.click();
+    const picker = page.locator('[data-anchored-picker="time"]');
+    await picker.waitFor();
+    assert.deepEqual(await picker.evaluate((panel) => {
+      const area = panel.getBoundingClientRect();
+      const bounds = [...panel.querySelectorAll('.time-picker-panel__actions > button')].map((button) => {
+        const rect = button.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(button);
+        const ink = text.getBoundingClientRect();
+        return {
+          fits: ink.left > rect.left && ink.right < rect.right && ink.top >= rect.top && ink.bottom <= rect.bottom,
+          width: rect.width, height: rect.height, left: rect.left, right: rect.right, top: rect.top,
+        };
+      });
+      return {
+        panelFits: area.left >= 0 && area.right <= window.innerWidth && panel.scrollWidth <= panel.clientWidth,
+        panelWidth: area.width,
+        wheels: [...panel.querySelectorAll('.time-wheel__viewport')].map((wheel) => wheel.offsetHeight),
+        separate: bounds.length === 1 || (bounds[1].left - bounds[0].right >= 8 && bounds[0].top === bounds[1].top),
+        buttons: bounds.map((button) => [button.fits, button.height]),
+      };
+    }), {
+      panelFits: true, panelWidth: 252, wheels: [110, 110], separate: true,
+      buttons: clearable ? [[true, 36], [true, 36]] : [[true, 36]],
+    }, field + ': shared time picker has readable actions and no overlap');
+    return picker;
+  };
   for (const [label, title, form] of [
     ['Создать заметку', 'Заметка', '[data-user-note-create]'],
     ['Создать событие', 'Событие', '[data-user-event-create]'],
@@ -619,7 +650,35 @@ try {
     assert.ok(bodyBox && footerBox && buttonBox && buttonBox.y >= bodyBox.y + bodyBox.height
       && Math.abs(buttonBox.x + buttonBox.width - footerBox.x - footerBox.width) <= 1,
       'Create is below the scroll area, aligned to the bottom right like Professional');
+    if (title === 'Заметка') {
+      const originalViewport = page.viewportSize();
+      for (const width of [320, 390, 430]) {
+        await page.setViewportSize({ width, height: originalViewport.height });
+        for (const field of ['from', 'to']) {
+          const picker = await checkTimePanel(editor, field, true);
+          const input = editor.locator('[name="' + field + '"]');
+          assert.equal(await input.inputValue(), '');
+          if (width === 320) {
+            await picker.locator('[data-time-wheel-type="minutes"][data-value="1"][data-cycle="2"]').click();
+            await picker.locator('[data-time-save]').click();
+            assert.equal(await input.inputValue(), '00:01');
+            const reopened = await checkTimePanel(editor, field, true);
+            await reopened.locator('[data-time-clear]').click();
+            assert.equal(await input.inputValue(), '');
+          } else {
+            await page.keyboard.press('Escape');
+          }
+          await picker.waitFor({ state: 'detached' });
+        }
+      }
+      await page.setViewportSize(originalViewport);
+    }
     if (title === 'Событие') {
+      for (const field of ['from', 'to']) {
+        const picker = await checkTimePanel(editor, field, false);
+        await page.keyboard.press('Escape');
+        await picker.waitFor({ state: 'detached' });
+      }
       assert.equal(await editor.locator('h2').count(), 1);
       assert.equal(await editor.locator('[data-record-creation-title], .record-creation-flow__title, [data-personal-reminder]').count(), 0);
       const eventForm = editor.locator(form);
@@ -646,6 +705,11 @@ try {
       await reminder.waitFor();
       assert.equal(await reminder.locator('[name="reminderDate"]').inputValue(), changedDate);
       assert.deepEqual(await reminder.locator('[name="reminderOffset"]').evaluateAll((fields) => fields.map((item) => item.value)), ['1440', '180', '60']);
+      await reminder.getByRole('checkbox', { name: 'Каждый год', exact: true }).click();
+      const reminderPicker = await checkTimePanel(reminder, 'reminderTime', false);
+      await page.keyboard.press('Escape');
+      await reminderPicker.waitFor({ state: 'detached' });
+      await reminder.getByRole('checkbox', { name: 'Каждый год', exact: true }).click();
       await reminder.getByRole('button', { name: 'Сохранить', exact: true }).click();
       await reminder.waitFor({ state: 'detached' });
       assert.equal(await date.inputValue(), changedDate);
