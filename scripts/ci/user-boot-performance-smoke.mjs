@@ -123,6 +123,7 @@ const server = createServer(async (req, res) => {
   ]);
   if (path === '/account/notes') return send(res, [
     { id: 'perf-note', date: '2026-10-26', title: 'Заметка с датой', text: 'Текст заметки' },
+    ...Array.from({ length: 5 }, (_, i) => ({ id: 'older-note-' + i, date: '2026-10-25', title: 'Ещё заметка ' + i })),
   ]);
   if (path === '/account/deleted-record-history') return send(res, { items: [
     { tenantId: 'perf-tenant', recordId: 'perf-deleted', date: '2026-11-08', from: '10:00', to: '11:00',
@@ -567,10 +568,32 @@ try {
   assert.equal(await example.locator('.user-record-moment-text').textContent(), '11.11.26 · 11:00');
   const historyNote = h.locator('[data-user-history-notes] [data-note-reel="perf-note"]');
   await historyNote.waitFor();
-  assert.ok(await h.locator('.user-history-screen').evaluate((screen) => {
-    const order = ['[data-user-history-search]', '[data-history-selection-toolbar]', '[data-user-history-notes]', '.user-h-history'];
-    return order.map((selector) => [...screen.children].indexOf(screen.querySelector(selector))).join() === '0,1,2,3';
-  }), 'Search, counter, horizontal notes and scrolling records/events stay in the approved order');
+  for (const width of [320, 390]) {
+    const initialSize = page.viewportSize();
+    await page.setViewportSize({ width, height: initialSize.height });
+    const row = await h.locator('.user-history-screen').evaluate((screen) => {
+      const rail = screen.querySelector('[data-user-history-notes] [data-v2-horizontal-rail]');
+      const notes = rail.closest('[data-user-history-notes]');
+      const counter = screen.querySelector('.user-history-selection__counts');
+      const list = screen.querySelector('.user-h-history');
+      const first = rail.firstElementChild;
+      const date = first.querySelector('.note-sticker__date');
+      const box = (el) => el.getBoundingClientRect();
+      const center = (el) => box(el).top + box(el).height / 2;
+      rail.scrollLeft = rail.scrollWidth;
+      const scrollable = rail.scrollLeft > 0;
+      rail.scrollLeft = 0;
+      return {
+        aligned: Math.abs(center(first) - center(counter)) <= 2 && box(first).left >= box(counter).right,
+        dateFits: box(date).right <= box(first).right && box(date).bottom <= box(first).bottom,
+        contained: box(notes).right <= box(screen).right && box(notes).bottom <= box(list).top,
+        scrollable,
+      };
+    });
+    assert.deepEqual(row, { aligned: true, dateFits: true, contained: true, scrollable: true },
+      'History counter and a horizontally scrollable notes rail share one row without clipping dates');
+    await page.setViewportSize(initialSize);
+  }
   const controls = [historySearch, h.getByRole('button', { name: 'Фильтр', exact: true }), h.getByRole('button', { name: 'Сортировка', exact: true })];
   const toolbarBeforeScroll = await Promise.all(controls.map((control) => control.boundingBox()));
   assert.ok(await historyList.evaluate((node) => { node.scrollTop = node.scrollHeight; return node.scrollTop > 0; }),

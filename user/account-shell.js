@@ -1163,9 +1163,9 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
             <span data-history-count aria-hidden="true">0 / 0</span>
             <span class="sr-only" data-history-count-label role="status">Всего 0, выбрано 0</span>
           </div>
+          <div data-user-history-notes></div>
           ${button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-history-remove-selected hidden' })}
         </div>
-        <div data-user-history-notes></div>
         <section class="user-h-history"><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>
       </div>`
       : `<p class="user-h-journal-note">Это твой календарь, не расписание специалиста.</p>
