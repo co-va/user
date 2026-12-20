@@ -552,7 +552,14 @@ try {
   const emptyTop = (await journal.boundingBox()).y;
   assert.equal(await yNotes.isVisible(), false, 'No empty notes row on the selected day');
   await journal.getByRole('button', { name: 'Следующий день' }).click();
-  await yNotes.locator('[data-note-reel="tomorrow-journal-note"]').waitFor({ state: 'visible' });
+  const journalNote = yNotes.locator('[data-note-reel="tomorrow-journal-note"]');
+  await journalNote.waitFor({ state: 'visible' });
+  await journalNote.click();
+  const noteX = page.locator('[data-v2-layer-kind="bottom"] .user-overview-note-x');
+  await noteX.waitFor();
+  const noteBox = await noteX.boundingBox();
+  await page.mouse.click(noteBox.x + noteBox.width / 2, noteBox.y - 20);
+  await noteX.waitFor({ state: 'hidden' });
   assert.ok((await journal.boundingBox()).y > emptyTop + 40, 'Y notes move the existing Z down');
   await journal.getByRole('button', { name: 'Предыдущий день' }).click();
   assert.equal(await yNotes.isVisible(), false);
@@ -562,6 +569,33 @@ try {
   assert.equal(await journal.getByRole('searchbox').count(), 0);
   await journal.getByRole('tab', { name: /^Список/ }).click();
   await journalBody.locator('.journal-list-event').waitFor();
+  await journalBody.locator('.journal-list-event').click();
+  const eventS = page.locator('[data-v2-layer-kind="top"] .user-overview-event-preview-s');
+  await eventS.waitFor();
+  assert.equal(await eventS.getByRole('button').count(), 0, 'Event opening is read-only');
+  const eventBox = await eventS.boundingBox();
+  await page.mouse.click(eventBox.x + eventBox.width / 2, eventBox.y + eventBox.height + 24);
+  await eventS.waitFor({ state: 'hidden' });
+  await journalBody.getByRole('button', { name: 'Действия события', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: 'Редактировать', exact: true }).isVisible(), true);
+  await page.keyboard.press('Escape');
+  await journalBody.locator('.journal-list-record').filter({ hasText: 'Стрижка' }).first().click();
+  const journalRecordX = page.getByRole('dialog', { name: 'Запись', exact: true })
+    .filter({ has: page.locator('[data-user-journal-record-preview]') });
+  await journalRecordX.waitFor();
+  assert.equal(await page.locator('[data-v2-q="true"]').count(), 0, 'V2 opens the record preview in X');
+  await journalRecordX.getByRole('button', { name: 'Открыть чек', exact: true }).click();
+  const journalReceipt = page.locator('[data-v2-layer-kind="top"] [data-history-receipt]');
+  await journalReceipt.waitFor();
+  assert.match(await journalReceipt.textContent(), /Запись создана.*Статус оплаты/s);
+  const receiptBox = await journalReceipt.boundingBox();
+  await page.mouse.click(receiptBox.x + receiptBox.width / 2, receiptBox.y + receiptBox.height + 35);
+  await journalReceipt.waitFor({ state: 'hidden' });
+  if (await journalRecordX.isVisible()) {
+    const previewBox = await journalRecordX.boundingBox();
+    await page.mouse.click(previewBox.x + previewBox.width / 2, previewBox.y - 20);
+    await journalRecordX.waitFor({ state: 'hidden' });
+  }
   assert.equal(await journal.getByRole('tab', { name: /Поток|По времени/ }).count(), 0);
   assert.equal(await journalBody.locator('.journal-list-record--deleted').count(), 0);
   for (const label of ['Фильтр', 'Сортировка']) {

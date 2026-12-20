@@ -295,16 +295,17 @@ try {
   assert.equal(deletedAppearance.bg, 'rgb(255, 255, 255)');
   assert.equal(deletedAppearance.rows, actual.normal.rows);
 
-  // Journal opens the SAME record mini-card as booking confirmation, in Q.
+  // Journal opens the SAME record mini-card as booking confirmation, in X.
   // The Repeat icon is INSIDE that card. No delete/hide action exists here.
   await page.locator('.journal-list-record--active').filter({ hasText: 'Стрижка-женская' }).click();
-  const liveQ = page.locator('[data-v2-q="true"]').last();
-  await liveQ.locator('[data-user-journal-record-preview] .record-summary-mini-card--confirmation').waitFor();
-  assert.equal(await liveQ.locator('[data-read-only-sheet]').count(), 0, 'Old X receipt must be removed');
-  assert.equal(await liveQ.locator('.modal-actions').count(), 0, 'No detached action buttons');
-  assert.equal(await liveQ.locator('[data-user-record-hide]').count(), 0, 'Journal has no delete/hide action');
-  assert.equal(await liveQ.locator('.mini-card__record-action--right[data-user-record-repeat]').count(), 1);
-  const dimensions = await liveQ.locator('.record-summary-mini-card--confirmation').evaluate((el) => ({
+  const liveX = page.locator('[data-v2-layer-kind="bottom"]').filter({ has: page.locator('[data-user-journal-record-preview]') }).last();
+  await liveX.locator('[data-user-journal-record-preview] .record-summary-mini-card--confirmation').waitFor();
+  assert.equal(await page.locator('[data-v2-q="true"]').count(), 0, 'Tapping a Journal record does not open Q');
+  assert.equal(await liveX.locator('[data-read-only-sheet]').count(), 0, 'No old receipt renderer');
+  assert.equal(await liveX.locator('.modal-actions').count(), 0, 'No detached action buttons');
+  assert.equal(await liveX.locator('[data-user-record-hide]').count(), 0, 'Journal has no delete/hide action');
+  assert.equal(await liveX.locator('.mini-card__record-action--right[data-user-record-repeat]').count(), 1);
+  const dimensions = await liveX.locator('.record-summary-mini-card--confirmation').evaluate((el) => ({
     width: el.getBoundingClientRect().width,
     height: el.getBoundingClientRect().height,
     top: el.querySelector('.mini-card__record-head')?.parentElement === el,
@@ -352,7 +353,7 @@ try {
     window.__repeat = null;
     window.addEventListener('cova:user-record-start', (event) => { window.__repeat = event.detail; }, { once: true });
   });
-  await liveQ.locator('[data-user-record-repeat]').click();
+  await liveX.locator('[data-user-record-repeat]').click();
   const repeatedCurrent = await page.evaluate(() => window.__repeat);
   assert.equal(repeatedCurrent?.contactId, 'tenant-one');
   assert.equal(repeatedCurrent?.repeatRequest?.id, 'future-1');
@@ -360,23 +361,23 @@ try {
   // A deleted notice can start a fresh booking or be dismissed permanently for this account.
   await filterList('deleted');
   await page.locator('.journal-list-record--deleted').click();
-  const deletedQ = page.locator('[data-v2-q="true"]').last();
-  await deletedQ.locator('[data-user-journal-record-preview] .record-summary-mini-card--confirmation').waitFor();
-  assert.equal(await deletedQ.locator('.mini-card__record-identity').innerText(), 'Запись');
-  assert.ok((await deletedQ.locator('.mini-card__record-phone').innerText()).includes('Удалена'));
-  assert.equal(await deletedQ.locator('[data-user-record-hide]').count(), 0);
-  assert.equal(await deletedQ.locator('.mini-card__record-stat--total .mini-card__record-stat-value').innerText(), '');
+  const deletedX = page.locator('[data-v2-layer-kind="bottom"]').filter({ has: page.locator('[data-user-journal-record-preview]') }).last();
+  await deletedX.locator('[data-user-journal-record-preview] .record-summary-mini-card--confirmation').waitFor();
+  assert.equal(await deletedX.locator('.mini-card__record-identity').innerText(), 'Запись');
+  assert.ok((await deletedX.locator('.mini-card__record-phone').innerText()).includes('Удалена'));
+  assert.equal(await deletedX.locator('[data-user-record-hide]').count(), 0);
+  assert.equal(await deletedX.locator('.mini-card__record-stat--total .mini-card__record-stat-value').innerText(), '');
   await page.evaluate(() => {
     window.__repeat = null;
     window.addEventListener('cova:user-record-start', (event) => { window.__repeat = event.detail; }, { once: true });
   });
-  await deletedQ.locator('[data-user-record-repeat]').click();
+  await deletedX.locator('[data-user-record-repeat]').click();
   const repeated = await page.evaluate(() => window.__repeat);
   assert.equal(repeated?.contactId, 'tenant-one');
   assert.equal(Boolean(repeated?.repeatRequest), false);
   assert.equal(sourceRecords.length, 3);
   await page.locator('.journal-list-record--deleted').click();
-  await deletedQ.getByRole('button', { name: 'Скрыть уведомление' }).click();
+  await deletedX.getByRole('button', { name: 'Скрыть уведомление' }).click();
   const hideConfirm = page.getByRole('dialog', { name: 'Скрыть уведомление?' });
   await hideConfirm.getByRole('button', { name: 'Скрыть', exact: true }).click();
   await page.locator('.journal-list-record--deleted').waitFor({ state: 'detached' });
@@ -406,7 +407,7 @@ try {
     [{ recordIds:['future-1'] }], 'One record open must create one seen API request with raw recordId');
   console.log('PASS: opening a composite-key User Journal record clears its unread marker once');
 
-  console.log('PASS: Journal Q uses shared mini-card; only archived notices may be dismissed');
+  console.log('PASS: Journal X uses shared mini-card; only archived notices may be dismissed');
 
 } finally {
   console.log('JOURNAL FIXTURE: closing browser and local server');

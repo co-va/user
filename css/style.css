@@ -249,6 +249,12 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-h-journal { --v2-z-viewport-overscan: 0px; }
 .user-h-journal:not(:has([data-record-creation-flow])) > [data-v2-z-header] > [data-v2-z-dismiss] { visibility: hidden; }
 .user-journal-search { position: relative; z-index: 19; }
+.user-journal-event-row { position: relative; min-width: 0; }
+.user-journal-event-row > .user-journal-event-menu {
+  position: absolute; inset-inline-end: 8px; inset-block-end: 8px; padding: 0;
+  inline-size: var(--ui-header-action-size); min-inline-size: var(--ui-header-action-size);
+}
+.user-journal-record-x .record-confirmation-view__card { margin-inline: auto; }
 .user-h-journal .user-journal-search .ui-header-query .ui-compact-control { color: var(--surface-dark); }
 .user-h-journal .user-journal-search .ui-header-query .ui-compact-control.is-active { color: #fff; background: var(--surface-dark); }
 .user-h-shell:has(.user-h-journal) > [data-v2-y-host]:not([hidden]) { padding-bottom: 6px; }

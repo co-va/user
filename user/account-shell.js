@@ -1240,10 +1240,14 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     context: 'account',
     historyOnly: history,
     historyQuery,
-    onOpenHistoryReceipt: history ? (record) => {
+    onOpenHistoryReceipt: (record) => {
       void markPersonalEntitySeen('record', record.id || record.recordId || record.sourceId, record.tenantId);
       return openHistoryReceiptS(record, state);
-    } : null,
+    },
+    recordPreviewAppearance: history ? null : (record) => bookingMiniCardAppearance(
+      record, state, state.overviewVenues?.get(bookingVenueKey(record)),
+      !overviewBookingRows([record]).some((entry) => activeOverviewBooking(entry, Date.now())),
+    ),
     historySelectionToolbar: history ? root.querySelector('[data-history-selection-toolbar]') : null,
     historyRecordAppearance: history ? historyRecordAppearance : null,
     journalListQuery,
