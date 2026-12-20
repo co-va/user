@@ -332,9 +332,7 @@ function openDayAction({ day, from, targetSource, rerender, onNoteCreated }) {
   });
   layer?.querySelector('[data-user-day-note]')?.addEventListener('click', () => {
     layer.v2Close?.();
-    const owner = openRecordCreationOwner({ variant: 'x', journalLayout: true, bottomTitle: 'Заметка', onCancel: rerender });
-    if (!owner) return;
-    createUserNoteFlow({ owner, date: day, bottom: true, noteActions: accountNoteActions, targetSource,
+    createUserNoteFlow({ date: day, journalLayout: true, onCancel: rerender, noteActions: accountNoteActions, targetSource,
       onCreated: () => { rerender(); onNoteCreated?.(); },
     });
   });

@@ -604,6 +604,11 @@ try {
     await editor.locator(form).waitFor();
     assert.deepEqual(await editor.getByRole('heading', { level: 2 }).allTextContents(), [title],
       'Creation X shows exactly one visible title');
+    if (title === 'Заметка') {
+      assert.equal(await editor.locator('h2').count(), 1, 'No hidden duplicate heading in the DOM');
+      assert.equal(await editor.locator('[data-record-creation-title], .record-creation-flow__title').count(), 0,
+        'The note creation surface does not instantiate a shell title');
+    }
     assert.equal(await editor.evaluate((node) => node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind), 'bottom');
     assert.equal(await journal.locator('[data-record-creation-flow]').count(), 0, 'Journal Z is not replaced by the editor');
     const [bodyBox, footerBox, buttonBox] = await Promise.all([

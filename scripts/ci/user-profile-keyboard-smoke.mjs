@@ -675,9 +675,9 @@ try {
       inlineEvent.close();
 
       console.log('Checking inline note Z');
-      const inlineNote = openRecordCreationOwner({ surfaceRoot: z, bodyRoot: zBody });
+      const inlineNote = createUserNoteFlow({ surfaceRoot: z, bodyRoot: zBody, date: '2026-11-06', noteActions });
       if (!inlineNote) throw new Error('Inline note creation did not open');
-      createUserNoteFlow({ owner: inlineNote, date: '2026-11-06', noteActions });
+      if (inlineNote.layer.querySelector('[data-record-creation-title]')) throw new Error('Note form owns its heading');
       record('Создание заметки в Журнале', 'z', inlineNote.layer,
         '[data-user-note-create-submit]', '.record-creation-flow__body');
       inlineNote.close();

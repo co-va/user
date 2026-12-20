@@ -52,6 +52,7 @@
 .record-creation-x > .record-creation-flow {
   flex: 0 1 auto; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden;
 }
+.record-creation-x > .record-creation-flow[data-record-heading-in-form] { grid-template-rows: minmax(0, 1fr) auto; }
 .record-creation-x .record-creation-flow__body { min-height: 0; overflow-y: auto; }
 .record-creation-x .record-creation-flow__title:has(> [data-record-creation-x-back]) {
   display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 8px;

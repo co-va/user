@@ -369,15 +369,11 @@ function bookingMiniCardAppearance(record, state, projection, past) {
 }
 
 function openOverviewEditor(kind, { records, onEvent, onNote }) {
-  const title = kind === 'event' ? 'Событие' : 'Заметка';
-  const owner = openRecordCreationOwner({ variant: 'x', bottomTitle: title });
-  if (!owner) return;
-  owner.setShellHeader?.(`<div class="record-creation-step-title">${title}</div>`);
   if (kind === 'note') {
-    createUserNoteFlow({ owner, bottom: true, noteActions: accountNoteActions,
-      targetSource: targetSourceFor(records), onCreated: onNote });
-    return;
+    return createUserNoteFlow({ noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: onNote });
   }
+  const owner = openRecordCreationOwner({ variant: 'x', bottomTitle: 'Событие' });
+  if (!owner) return;
   const today = new Date();
   const proposed = new Date(today);
   proposed.setMinutes(Math.floor(today.getMinutes() / 30) * 30 + 30, 0, 0);
