@@ -257,6 +257,10 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-journal-record-x .record-confirmation-view__card { margin-inline: auto; }
 .user-h-journal .user-journal-search .ui-header-query .ui-compact-control { color: var(--surface-dark); }
 .user-h-journal .user-journal-search .ui-header-query .ui-compact-control.is-active { color: #fff; background: var(--surface-dark); }
+.user-journal-help { color: #111; font-size: 19px; line-height: 1.45; }
+.user-journal-help h2 { margin: 0 0 20px; font-size: 24px; line-height: 1.2; }
+.user-journal-help p { margin: 0 0 16px; }
+.user-journal-help p:last-child { margin-bottom: 0; }
 .user-journal-info { position: relative; }
 .user-journal-info [data-user-journal-info] { background: transparent; }
 [data-user-journal-guide] {

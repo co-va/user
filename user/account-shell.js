@@ -1180,10 +1180,14 @@ function bindJournalGuide(root, state) {
     owner.classList.remove('is-guided');
     if (guide) guide.hidden = true;
     button.removeAttribute('aria-describedby');
-    openNotice({
-      title: 'О журнале',
-      message: 'Это ваш календарь, а не расписание специалиста. В нём видны ваши записи на услуги: когда, куда и к кому идти. Добавляйте свои события и заметки, чтобы держать планы в одном месте. Можно смотреть день, месяц или список, искать записи и отбирать нужное фильтром.',
-    });
+    mountModal(document.body, modal(`
+      <section class="user-journal-help">
+        <h2>О журнале</h2>
+        <p><strong>Это ваш календарь, не расписание специалиста.</strong></p>
+        <p>Смотрите свои записи, добавляйте события и заметки.</p>
+        <p>Выберите День, Месяц или Список. В Списке можно искать записи и пользоваться фильтрами.</p>
+      </section>
+    `, { variant: 'technical', title: 'О журнале' }));
   });
 }
 

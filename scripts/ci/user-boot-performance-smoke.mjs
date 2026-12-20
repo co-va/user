@@ -548,9 +548,26 @@ try {
   await journalInfo.click();
   assert.equal(await h.locator('[data-user-journal-guide]').isVisible(), false);
   const journalNotice = page.getByRole('dialog', { name: 'О журнале' });
-  assert.match(await journalNotice.textContent(), /не расписание специалиста.*события и заметки/);
-  const noticeBox = await journalNotice.boundingBox();
-  await page.mouse.click(noticeBox.x + noticeBox.width / 2, noticeBox.y + noticeBox.height + 24);
+  const initialGuideViewport = page.viewportSize();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: initialGuideViewport.height });
+    const text = journalNotice.locator('.user-journal-help');
+    assert.match(await text.textContent(), /не расписание специалиста.*события и заметки/s);
+    assert.deepEqual(await text.evaluate((help) => {
+      const dialog = help.closest('[role="dialog"]');
+      const p = help.querySelector('p');
+      return {
+        technical: dialog.classList.contains('v2-layer--technical'),
+        paper: getComputedStyle(dialog).backgroundColor,
+        ink: getComputedStyle(p).color,
+        size: parseFloat(getComputedStyle(p).fontSize),
+        paragraphs: help.querySelectorAll('p').length,
+        fits: help.scrollWidth <= help.clientWidth,
+      };
+    }), { technical: true, paper: 'rgb(255, 255, 255)', ink: 'rgb(17, 17, 17)', size: 19, paragraphs: 3, fits: true });
+  }
+  await page.setViewportSize(initialGuideViewport);
+  await journalNotice.getByRole('button', { name: 'Закрыть' }).click();
   await journalNotice.waitFor({ state: 'hidden' });
   await journalMenu.click();
   assert.equal(await h.getByRole('button', { name: 'Создать заметку' }).isVisible(), true);
