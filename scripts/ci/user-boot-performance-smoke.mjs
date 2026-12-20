@@ -905,9 +905,11 @@ try {
   await receipt.waitFor({ state: 'detached' });
   await page.evaluate(() => {
     window.__historyRepeat = null;
+    // This assertion checks the repeat handoff, not the mock specialist's missing schedule.
     window.addEventListener('cova:user-record-start', (event) => {
       window.__historyRepeat = event.detail;
-    }, { once: true });
+      event.stopImmediatePropagation();
+    }, { once: true, capture: true });
   });
   await recordMenu.click();
   assert.equal(await menu.getByRole('button', { name: 'Убрать из списка', exact: true }).count(), 0, 'User cannot hide a valid booking from History');
