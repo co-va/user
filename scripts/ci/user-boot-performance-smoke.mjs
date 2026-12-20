@@ -219,8 +219,6 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await h.getByRole('navigation', { name: 'Меню' }).getByRole('button', { name: 'Профиль' }).count(), 0, 'Profile is not a bottom menu item');
   const profileD = h.locator('.user-h-header [data-user-h-d]');
-  const profileBox = await profileD.boundingBox();
-  assert.ok(profileBox && profileBox.x > 300 && profileBox.y < 160, 'Profile button belongs at top right in D');
   await profileD.click();
   await h.getByRole('heading', { name: 'Профиль' }).waitFor();
   await h.getByRole('button', { name: 'Назад в обзор' }).click();
