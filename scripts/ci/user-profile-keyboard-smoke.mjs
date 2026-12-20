@@ -560,11 +560,10 @@ try {
   // independently scrolling form specific to one editor.
   const editorCases = await Promise.race([
     page.evaluate(async () => {
-      const [{ openUserEventView }, { openUserNoteView }, { openRecordCreationOwner },
+      const [{ openUserEventView }, { openUserNoteView },
         { createUserEventFlow }, { createUserNoteFlow }, { openSharedPasswordAction }] = await Promise.all([
         import('/user/event-view.js'),
         import('/user/note-view.js'),
-        import('/ui/record/creation-flow.js'),
         import('/user/event-create.js'),
         import('/user/note-create.js'),
         import('/ui/profile/index.js'),
@@ -666,13 +665,11 @@ try {
       record('Изменение заметки', 'q', noteLayer, '[data-user-note-save]');
       noteLayer.v2Close?.();
 
-      console.log('Checking inline event Z');
-      const inlineEvent = openRecordCreationOwner({ surfaceRoot: z, bodyRoot: zBody });
-      if (!inlineEvent) throw new Error('Inline event creation did not open');
-      createUserEventFlow({ owner: inlineEvent, date: '2026-11-06', eventActions });
-      record('Создание события в Журнале', 'z', inlineEvent.layer,
-        '[data-user-event-create-submit]', '.record-creation-flow__body');
-      inlineEvent.close();
+      console.log('Checking Journal event X');
+      const journalEvent = createUserEventFlow({ journalLayout: true, date: '2026-11-06', eventActions });
+      if (!journalEvent) throw new Error('Journal event creation did not open');
+      record('Создание события в Журнале', 'x', journalEvent.layer, '[data-user-event-create-submit]');
+      journalEvent.close();
 
       console.log('Checking inline note Z');
       const inlineNote = createUserNoteFlow({ surfaceRoot: z, bodyRoot: zBody, date: '2026-11-06', noteActions });
@@ -682,13 +679,11 @@ try {
         '[data-user-note-create-submit]', '.record-creation-flow__body');
       inlineNote.close();
 
-      console.log('Checking creation Q');
-      const qOwner = openRecordCreationOwner();
-      if (!qOwner) throw new Error('Q creation owner did not open');
-      createUserEventFlow({ owner: qOwner, date: '2026-11-06', eventActions });
-      record('Создание события через Q', 'q', qOwner.layer,
-        '[data-user-event-create-submit]', '.record-creation-flow__body');
-      qOwner.close();
+      console.log('Checking Overview event X');
+      const overviewEvent = createUserEventFlow({ date: '2026-11-06', eventActions });
+      if (!overviewEvent) throw new Error('Overview event creation did not open');
+      record('Создание события в Обзоре', 'x', overviewEvent.layer, '[data-user-event-create-submit]');
+      overviewEvent.close();
 
       console.log('Checking password X');
       const passwordLayer = openSharedPasswordAction({ onSubmit: async () => {} });
@@ -717,7 +712,7 @@ try {
     assert.ok(item.end <= item.scrollCapacity + 1, item.name + ': scrolling must stop at content');
     assert.equal(item.saveVisibleAfterClose, true, item.name + ': action must be visible after keyboard closes');
   }
-  assert.deepEqual(editorCases.map((item) => item.scrollElement), ['Q', 'Q', 'Z', 'Z', 'Q', 'X']);
+  assert.deepEqual(editorCases.map((item) => item.scrollElement), ['Q', 'Q', 'X', 'Z', 'X', 'X']);
 
   // One shared 290 × 200 record mini-card, with fixed identity/time header and total footer:
   // workplace, date+time, each selected service and its prepared price,

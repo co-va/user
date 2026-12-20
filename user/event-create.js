@@ -66,5 +66,5 @@ export function createUserEventFlow({ date, timeHint = '', eventActions, onCreat
   };
 
   render();
-  return { resume: render, getState: () => ({ ...state }) };
+  return owner;
 }
