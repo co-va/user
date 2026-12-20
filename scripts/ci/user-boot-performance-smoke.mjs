@@ -580,9 +580,9 @@ try {
       const date = first.querySelector('.note-sticker__date');
       const box = (el) => el.getBoundingClientRect();
       const center = (el) => box(el).top + box(el).height / 2;
-      rail.scrollLeft = rail.scrollWidth;
+      rail.scrollTo({ left: rail.scrollWidth, behavior: 'instant' });
       const scrollable = rail.scrollLeft > 0;
-      rail.scrollLeft = 0;
+      rail.scrollTo({ left: 0, behavior: 'instant' });
       return {
         aligned: Math.abs(center(first) - center(counter)) <= 2 && box(first).left >= box(counter).right,
         dateFits: box(date).right <= box(first).right && box(date).bottom <= box(first).bottom,
@@ -591,7 +591,7 @@ try {
       };
     });
     assert.deepEqual(row, { aligned: true, dateFits: true, contained: true, scrollable: true },
-      'History counter and a horizontally scrollable notes rail share one row without clipping dates');
+      'History counter and notes share a scrollable row without clipping dates at ' + width + 'px');
     await page.setViewportSize(initialSize);
   }
   const controls = [historySearch, h.getByRole('button', { name: 'Фильтр', exact: true }), h.getByRole('button', { name: 'Сортировка', exact: true })];
