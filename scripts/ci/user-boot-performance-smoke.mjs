@@ -425,7 +425,7 @@ try {
   assert.equal(contactDelivery.push,true,'Disabling platform Push leaves the professional preference untouched');
   assert.equal(channelWrites.length,3,'Opening preferences must never change notification settings');
   await contactControls.evaluate((node) => node.closest('[data-v2-layer]')?.v2Close?.());
-  await contactHeader.getByRole('button', {name:'Назад в контакты'}).click();
+  await bottomMenu.getByRole('button', {name:'Контакты', exact:true}).click();
   await search.waitFor();
   assert.equal(await contactHeader.getByRole('heading', {name:'Контакты', exact:true}).count(),1);
   secondContactCards = false;
@@ -436,7 +436,7 @@ try {
     assert.equal(await section.locator('[data-entity-card-rail]').evaluate(rail => rail.children.length), 1);
     assert.equal(await section.evaluate(node => node.classList.contains('has-v2-horizontal-rail')), false, title + ': no arrow for a single card');
   }
-  await contactHeader.getByRole('button', {name:'Назад в контакты'}).click();
+  await bottomMenu.getByRole('button', {name:'Контакты', exact:true}).click();
   await search.waitFor();
   const toolbarFilter = h.getByRole('button', { name: 'Фильтр', exact: true });
   const toolbarSort = h.getByRole('button', { name: 'Сортировка', exact: true });
