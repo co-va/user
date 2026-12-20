@@ -264,6 +264,7 @@ try{
     const book=actions.getByRole('button',{name:'Записаться',exact:true});
     const more=actions.getByRole('button',{name:'Настройки контакта',exact:true});
     await book.waitFor({state:'visible'});
+    assert.equal(await page.locator('.user-h-header').getByRole('button',{name:'Назад в контакты'}).count(),0);
     for (const [card, name] of [
       ['[data-global-contact-workplace="space"]',workplaceTitle],
       ['[data-global-contact-personal-account]','Личный счёт'],
@@ -432,6 +433,9 @@ try{
       await more.waitFor({state:'visible'});
       assert.equal(await more.evaluate(el=>!el.closest('[inert]')),true,'Closing Q restores the H controls');
     }
+    await page.getByRole('navigation',{name:'Меню'}).getByRole('button',{name:'Контакты',exact:true}).click();
+    await page.getByRole('heading',{name:'Контакты',exact:true}).waitFor();
+    assert.equal(await page.locator('[data-contact-detail-content]').count(),0,'Contacts returns from the professional profile to the list');
     await page.close();
   }
 }finally{

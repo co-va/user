@@ -2314,7 +2314,7 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
 
   renderHShell(root, state, handlers, {
     title: relationshipTitle(relationship),
-    backTab: 'contacts',
+    showBack: false,
     tools: accountControl('bell', 'Уведомления и документы', 'data-contact-controls'),
     headerActions: `<div class="user-overview-actions user-contact-profile-actions" data-v2-q-cover-row>
       <span data-global-contact-record-slot hidden>${button('Записаться', {
