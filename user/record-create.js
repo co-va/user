@@ -283,8 +283,10 @@ async function startUserRecord(contactId, owner, options = {}) {
   renderWorkplaces();
 }
 
-export async function openUserRecordContactSelector(existingOwner = null) {
-  const owner = existingOwner || openRecordCreationOwner();
+export async function openUserRecordContactSelector(existingOwner = null, { variant = 'q' } = {}) {
+  const owner = existingOwner || openRecordCreationOwner(variant === 'x'
+    ? { variant: 'x', journalLayout: true, bottomBack: true, bottomTitle: 'Создать запись' }
+    : {});
   if (!owner) return null;
   owner.setBackHandler?.(null);
 
@@ -349,7 +351,7 @@ function startFromEvent(event) {
   });
 }
 
-window.addEventListener('cova:user-record-open-contacts', () => {
-  void openUserRecordContactSelector();
+window.addEventListener('cova:user-record-open-contacts', (event) => {
+  void openUserRecordContactSelector(null, { variant: event.detail?.variant === 'x' ? 'x' : 'q' });
 });
 window.addEventListener('cova:user-record-start', startFromEvent);

@@ -108,6 +108,11 @@ const server = createServer(async (req, res) => {
     directoryQueries.push(phone);
     return send(res, phone === '+79101112233' ? [directoryProfessional] : []);
   }
+  if (path === '/account/contacts/own-pro/record-context') return send(res, {
+    workplaces: [{ key: 'studio', name: 'Студия' }],
+    procedures: [{ id: 'cut', name: 'Стрижка', duration: 60, workplaces: [{ workplaceId: 'studio', price: 6000 }] }],
+    days: [{ workplaceId: 'studio', date: tomorrowJournalDate, from: '09:00', to: '18:00' }],
+  });
   if (path === '/account/record-targets') return send(res, [{ tenantId: 'own-pro' }, ...(accepted ? [{ tenantId: 'directory-pro' }] : [])]);
   if (path === '/account/contacts/directory-pro/consents') {
     if (req.method === 'POST') { consentWrites++; accepted = true; }
@@ -590,15 +595,28 @@ try {
   assert.equal(buttonStyles[0][2], 'rgb(255, 255, 255)', 'Note and event are white');
   const hBackground = await h.evaluate((node) => getComputedStyle(node).backgroundColor);
   assert.equal(buttonStyles[2][2], hBackground, 'Create booking uses H');
-  await createMenu.getByRole('button', { name: 'Создать заметку', exact: true }).click();
-  await journal.locator('[data-record-creation-flow]').waitFor();
-  assert.match(await journal.locator('[data-v2-z-header]').textContent(), /Заметка/);
-  await journal.locator('[data-v2-z-dismiss]').click();
-  await slot.click();
-  await createMenu.getByRole('button', { name: 'Создать событие', exact: true }).click();
-  await journal.locator('[data-record-creation-flow]').waitFor();
-  assert.match(await journal.locator('[data-v2-z-header]').textContent(), /Событие/);
-  await journal.locator('[data-v2-z-dismiss]').click();
+  for (const [label, title, form] of [
+    ['Создать заметку', 'Заметка', '[data-user-note-create]'],
+    ['Создать событие', 'Событие', '[data-user-event-create]'],
+  ]) {
+    await createMenu.getByRole('button', { name: label, exact: true }).click();
+    const editor = page.getByRole('dialog', { name: title, exact: true });
+    await editor.locator(form).waitFor();
+    assert.equal(await editor.evaluate((node) => node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind), 'bottom');
+    assert.equal(await journal.locator('[data-record-creation-flow]').count(), 0, 'Journal Z is not replaced by the editor');
+    const [bodyBox, footerBox, buttonBox] = await Promise.all([
+      editor.locator('[data-record-creation-body]').boundingBox(),
+      editor.locator('[data-record-creation-action]').boundingBox(),
+      editor.getByRole('button', { name: 'Создать', exact: true }).boundingBox(),
+    ]);
+    assert.ok(bodyBox && footerBox && buttonBox && buttonBox.y >= bodyBox.y + bodyBox.height
+      && Math.abs(buttonBox.x + buttonBox.width - footerBox.x - footerBox.width) <= 1,
+      'Create is below the scroll area, aligned to the bottom right like Professional');
+    const editorBox = await editor.boundingBox();
+    await page.mouse.click(editorBox.x + editorBox.width / 2, editorBox.y - 20);
+    await editor.waitFor({ state: 'hidden' });
+    if (title === 'Заметка') await slot.click();
+  }
   const journalNote = yNotes.locator('[data-note-reel="today-journal-note"]');
   await journalNote.waitFor({ state: 'visible' });
   assert.equal(await yNotes.locator('[data-note-reel]').count(), 1, 'Undated note uses its creation day, not the scheduled note created today');
@@ -994,10 +1012,21 @@ try {
   await page.evaluate(() => import('/user/record-create.js'));
   await slot.click();
   await createMenu.getByRole('button', { name: 'Создать запись', exact: true }).click();
-  const booking = page.locator('[data-v2-q="true"]').filter({ has: page.locator('[data-user-record-contact-list]') });
-  await booking.waitFor();
+  const booking = page.getByRole('dialog', { name: 'Создать запись', exact: true });
+  await booking.locator('[data-user-record-contact-list]').waitFor();
+  assert.equal(await booking.evaluate((node) => node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind), 'bottom');
   assert.equal(await booking.locator('[data-records-time]').count(), 0, 'Creating a booking does not commit the tapped Journal time');
-  await booking.locator('[data-v2-z-dismiss]').click();
+  assert.equal(await booking.getByRole('searchbox').count(), 1);
+  await booking.locator('[data-user-record-contact="own-pro"]').click();
+  await booking.locator('[data-records-procedure]').click();
+  const next = booking.getByRole('button', { name: 'Далее', exact: true });
+  await next.click();
+  await booking.locator('[data-records-calendar]').waitFor();
+  await booking.getByRole('button', { name: 'Назад', exact: true }).click();
+  await booking.locator('[data-records-procedure]').waitFor();
+  await booking.getByRole('button', { name: 'Назад', exact: true }).click();
+  await booking.locator('[data-user-record-contact-list]').waitFor();
+  await booking.getByRole('button', { name: 'Назад', exact: true }).click();
   await booking.waitFor({ state: 'hidden' });
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');

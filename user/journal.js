@@ -309,7 +309,7 @@ export function targetSourceFor(records) {
   };
 }
 
-function openDayAction({ root, day, from, targetSource, rerender, onNoteCreated }) {
+function openDayAction({ day, from, targetSource, rerender, onNoteCreated }) {
   const layer = mountModal(document.body, modal(`<div class="user-journal-slot-actions">
     ${button('Создать заметку', { variant: 'secondary', data: 'data-user-day-note' })}
     ${button('Создать событие', { variant: 'secondary', data: 'data-user-day-event' })}
@@ -322,29 +322,19 @@ function openDayAction({ root, day, from, targetSource, rerender, onNoteCreated 
   }));
   layer?.querySelector('[data-user-day-record]')?.addEventListener('click', () => {
     layer.v2Close?.();
-    window.dispatchEvent(new CustomEvent('cova:user-record-open-contacts'));
+    window.dispatchEvent(new CustomEvent('cova:user-record-open-contacts', { detail: { variant: 'x' } }));
   });
   layer?.querySelector('[data-user-day-event]')?.addEventListener('click', () => {
     layer.v2Close?.();
-    const owner = openRecordCreationOwner({
-      surfaceRoot: root.closest('[data-v2-z],[data-v2-z-layer]'),
-      bodyRoot: root,
-      onCancel: rerender,
-    });
+    const owner = openRecordCreationOwner({ variant: 'x', journalLayout: true, bottomTitle: 'Событие', onCancel: rerender });
     if (!owner) return;
-    owner.setShellHeader?.('<div class="record-creation-step-title">Событие</div>');
     createUserEventFlow({ owner, date: day, timeHint: from, eventActions: accountEventActions, onCreated: rerender });
   });
   layer?.querySelector('[data-user-day-note]')?.addEventListener('click', () => {
     layer.v2Close?.();
-    const owner = openRecordCreationOwner({
-      surfaceRoot: root.closest('[data-v2-z],[data-v2-z-layer]'),
-      bodyRoot: root,
-      onCancel: rerender,
-    });
+    const owner = openRecordCreationOwner({ variant: 'x', journalLayout: true, bottomTitle: 'Заметка', onCancel: rerender });
     if (!owner) return;
-    owner.setShellHeader?.('<div class="record-creation-step-title">Заметка</div>');
-    createUserNoteFlow({ owner, date: day, noteActions: accountNoteActions, targetSource,
+    createUserNoteFlow({ owner, date: day, bottom: true, noteActions: accountNoteActions, targetSource,
       onCreated: () => { rerender(); onNoteCreated?.(); },
     });
   });
@@ -384,7 +374,7 @@ function renderDay(root, { date, records, navigationRoot, onChange, openRecord, 
         const record = recordById.get(id);
         if (record) openRecord(record);
       },
-      onSlotClick: ({ from }) => openDayAction({ root, day, from, targetSource, rerender, onNoteCreated }),
+      onSlotClick: ({ from }) => openDayAction({ day, from, targetSource, rerender, onNoteCreated }),
     });
   };
   if (!accountEventsLoaded()) void loadAccountEvents().then(rerender).catch(() => {});

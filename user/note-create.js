@@ -20,7 +20,7 @@ export function createUserNoteFlow({ owner, date, noteActions, bottom = false, t
   const render = () => {
     const view = owner.render({
       step: 'note',
-      title: false,
+      title: bottom ? 'Заметка' : false,
       body: userNoteEditorMarkup(state, {
         targetSource,
         formData: 'data-user-note-create',

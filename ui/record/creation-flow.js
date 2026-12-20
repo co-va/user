@@ -3,6 +3,7 @@ import { modal, mountModal } from '../modals/index.js';
 import { actionBlock } from '../page/page.js';
 import { timeSlots } from '../time/index.js';
 import { setSurfaceHeaderActions, setV2ZHeaderRows } from '../v2/z-layout.js';
+import { v2BackIcon } from '../v2/z-affordance.js';
 
 const STEP_TITLES = {
   workplace: 'Выбор пространства',
@@ -51,9 +52,11 @@ export function recordCreationTimeRows(items = [], {
   });
 }
 
-function flowMarkup() {
+function flowMarkup({ bottomBack = false } = {}) {
   return `<div class="record-creation-flow" data-record-creation-flow>
     <div class="modal-title record-creation-flow__title">
+      ${bottomBack ? button(v2BackIcon(), { variant: 'secondary', className: 'record-creation-flow__back',
+        data: 'data-record-creation-x-back', aria: 'Назад' }) : ''}
       <div data-record-creation-step-header></div>
       <h2 data-record-creation-title></h2>
     </div>
@@ -68,6 +71,8 @@ export function openRecordCreationOwner({
   bodyRoot = null,
   variant = 'q',
   bottomTitle = '',
+  journalLayout = false,
+  bottomBack = false,
 } = {}) {
   const inline = Boolean(surfaceRoot && bodyRoot);
   const bottom = !inline && variant === 'x';
@@ -89,11 +94,11 @@ export function openRecordCreationOwner({
     bodyRoot.innerHTML = flowMarkup();
     layer = bodyRoot;
   } else {
-    layer = mountModal(document.body, modal(flowMarkup(), {
+    layer = mountModal(document.body, modal(flowMarkup({ bottomBack: bottom && bottomBack }), {
       variant: bottom ? 'x' : 'q',
       surface: 'app',
       title: bottom ? bottomTitle : '',
-      className: bottom ? 'user-overview-event-x' : 'record-creation-q',
+      className: bottom ? (journalLayout ? 'record-creation-x' : 'user-overview-event-x') : 'record-creation-q',
     }));
   }
   if (!layer) return null;
@@ -145,6 +150,9 @@ export function openRecordCreationOwner({
   } else {
     layer.v2Back = invokeBack;
     layer.querySelector('[data-modal-close]')?.addEventListener('click', handleBackControl, true);
+    layer.querySelector('[data-record-creation-x-back]')?.addEventListener('click', (event) => {
+      if (!handleBackControl(event)) layer.v2Close?.();
+    });
     layer.v2Close = () => {
       if (!layer.isConnected) return;
       const cancelled = !committed;
@@ -185,7 +193,7 @@ export function openRecordCreationOwner({
       if (titleWrap) titleWrap.hidden = true;
     } else {
       titleHost.textContent = resolvedTitle;
-      if (titleWrap) titleWrap.hidden = !resolvedTitle && !String(header || '').trim();
+      if (titleWrap) titleWrap.hidden = !(bottom && bottomBack) && !resolvedTitle && !String(header || '').trim();
     }
     bodyHost.innerHTML = body;
 
