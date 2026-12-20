@@ -33,8 +33,10 @@ const send = (res, data) => {
   res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(data));
 };
+const journalTestToday = new Date();
+journalTestToday.setHours(10, 17, 0, 0);
 const tomorrowJournalDate = (() => {
-  const date = new Date();
+  const date = new Date(journalTestToday);
   date.setDate(date.getDate() + 1);
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
     .map((part) => String(part).padStart(2, '0')).join('-');
@@ -128,7 +130,8 @@ const server = createServer(async (req, res) => {
     { id: 'perf-event', date: '2026-10-27', from: '09:30', to: '10:00', title: 'Консультация', color: '#FFFF00' },
   ]);
   if (path === '/account/notes') return send(res, [
-    { id: 'tomorrow-journal-note', date: tomorrowJournalDate, title: 'План на завтра' },
+    { id: 'tomorrow-journal-note', date: tomorrowJournalDate, createdAt: journalTestToday.toISOString(), title: 'План на завтра' },
+    { id: 'today-journal-note', createdAt: journalTestToday.toISOString(), title: 'План на сегодня' },
     { id: 'perf-note', date: '2026-10-26', title: 'Заметка с датой', text: 'Текст заметки' },
     ...Array.from({ length: 5 }, (_, i) => ({ id: 'older-note-' + i, date: '2026-10-25', title: 'Ещё заметка ' + i })),
   ]);
@@ -505,6 +508,7 @@ try {
   await bottomMenu.getByRole('button', { name: 'Настройки' }).click();
   const toggle = h.getByRole('checkbox', { name: 'Личный журнал' });
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  await page.clock.setFixedTime(journalTestToday);
   await toggle.click();
   await h.getByRole('heading', { name: 'Журнал', exact: true }).waitFor();
   await page.locator('[data-account-journal-root]').waitFor({ state: 'attached', timeout: 12000 });
@@ -572,9 +576,17 @@ try {
   await journalMenu.click();
   assert.equal(await h.getByRole('button', { name: 'Создать заметку' }).isVisible(), true);
   await journalMenu.click();
-  const journalNote = yNotes.locator('[data-note-reel="tomorrow-journal-note"]');
+  const journalNote = yNotes.locator('[data-note-reel="today-journal-note"]');
   await journalNote.waitFor({ state: 'visible' });
-  assert.equal(await yNotes.locator('[data-note-reel]').count(), 7, 'Notes across all dates share one rail');
+  assert.equal(await yNotes.locator('[data-note-reel]').count(), 1, 'Undated note uses its creation day, not the scheduled note created today');
+  const marker = journalBody.locator('[data-time-now]');
+  await marker.waitFor();
+  assert.equal(await marker.textContent(), '10:17');
+  const position = await marker.evaluate((node) => parseFloat(node.style.top));
+  await page.clock.setFixedTime(new Date(journalTestToday.getTime() + 60_000));
+  await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+  assert.equal(await marker.textContent(), '10:18');
+  assert.ok(await marker.evaluate((node, before) => parseFloat(node.style.top) > before, position));
   const top = (await journal.boundingBox()).y;
   const railBox = await yNotes.boundingBox();
   assert.ok(railBox && railBox.height >= 60 && top >= railBox.y + railBox.height - 1, 'Y pushes the Z down below the rail');
@@ -585,15 +597,20 @@ try {
   await page.mouse.click(noteBox.x + noteBox.width / 2, noteBox.y - 20);
   await noteX.waitFor({ state: 'hidden' });
   await journal.getByRole('button', { name: 'Следующий день' }).click();
-  assert.equal(await yNotes.locator('[data-note-reel]').count(), 7, 'Changing the date keeps all notes');
+  assert.equal(await yNotes.locator('[data-note-reel]').count(), 1);
+  assert.equal(await yNotes.locator('[data-note-reel="tomorrow-journal-note"]').isVisible(), true);
+  assert.equal(await marker.isVisible(), false, 'The red line never appears on another day');
+  await journal.getByRole('button', { name: 'Предыдущий день' }).click();
+  assert.equal(await marker.textContent(), '10:18', 'Current-time line returns on today');
   assert.ok(Math.abs((await journal.boundingBox()).y - top) < 2);
   await journal.getByRole('tab', { name: 'Месяц', exact: true }).click();
   assert.equal(await journalBody.locator('[data-calendar]').isVisible(), true);
-  assert.equal(await yNotes.locator('[data-note-reel]').count(), 7, 'Month keeps the same rail');
+  assert.equal(await yNotes.isVisible(), false, 'Month has no notes rail');
+  assert.ok((await journal.boundingBox()).y < top - 40, 'Z moves up without notes in Month');
   assert.equal(await journal.getByRole('searchbox').count(), 0);
   await journal.getByRole('tab', { name: /^Список/ }).click();
   await journalBody.locator('.journal-list-event').waitFor();
-  assert.equal(await yNotes.locator('[data-note-reel]').count(), 7, 'List keeps the same rail');
+  assert.equal(await yNotes.locator('[data-note-reel]').count(), 8, 'List shows all notes across dates');
   await journalBody.locator('.journal-list-event').click();
   const eventS = page.locator('[data-v2-layer-kind="top"] .user-overview-event-preview-s');
   await eventS.waitFor();

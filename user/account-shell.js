@@ -1194,8 +1194,9 @@ function bindJournalGuide(root, state) {
 function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
   const historyQuery = history ? { text: '', filter: 'all', sort: 'newest' } : null;
   const journalListQuery = history ? null : { text: '', filter: 'all', sort: 'newest' };
+  let selectedJournalDate = state.accountJournalDate instanceof Date ? state.accountJournalDate : new Date();
   const create = (kind) => openPersonalJournalEditor(kind, {
-    records: () => state.accountRecords, selectedDate: state.accountJournalDate, datedNote: true,
+    records: () => state.accountRecords, selectedDate: selectedJournalDate, datedNote: true,
     onEvent: () => journalRoot.userJournalRefresh?.(), onNote: () => drawNotes(),
   });
   const menuActions = history ? {} : {
@@ -1239,6 +1240,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
   bindJournalGuide(root, state);
   const notesHost = root.querySelector(history ? '[data-user-history-notes]' : '[data-v2-y-host]');
   if (notesHost && !history) notesHost.dataset.userJournalNotes = '';
+  let journalView = 'day';
   const historyVenues = history ? (state.overviewVenues ||= new Map()) : null;
   const requestedHistoryVenues = new Set();
   const historyToken = getAccountToken();
@@ -1284,10 +1286,16 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     historyRecordAppearance: history ? historyRecordAppearance : null,
     journalListQuery,
     onNoteCreated: history ? null : drawNotes,
-    onViewChange: journalToolbar ? (view) => { journalToolbar.hidden = view !== 'list'; } : null,
-    onDateChange: history ? null : (date) => { state.accountJournalDate = date; },
+    onViewChange: journalToolbar ? (view) => {
+      journalToolbar.hidden = view !== 'list';
+      if (journalView !== view) { journalView = view; drawNotes(); }
+    } : null,
+    onDateChange: history ? null : (date) => {
+      selectedJournalDate = state.accountJournalDate = date;
+      if (journalView === 'day') drawNotes();
+    },
     initialView: history ? 'list' : undefined,
-    initialDate: state.accountJournalDate instanceof Date ? state.accountJournalDate : undefined,
+    initialDate: selectedJournalDate,
     records: () => (Array.isArray(state.accountRecords) ? state.accountRecords : []).map((record) => ({
       ...record,
       workplaceName: String(record.workplaceName || '') || workplaceNames.get(JSON.stringify([
@@ -1298,7 +1306,15 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
   function drawNotes() {
     if (!notesHost?.isConnected || !state.account || getAccountToken() !== historyToken) return;
     const records = targetSourceFor(() => state.accountRecords);
-    const notes = getAccountNotes().sort((a, b) => historyNotesTime(b) - historyNotesTime(a)
+    const selectedDay = overviewDayKey(selectedJournalDate.getTime());
+    const notes = getAccountNotes().filter((note) => {
+      if (history || journalView === 'list') return true;
+      if (journalView === 'month') return false;
+      const created = Date.parse(note.createdAt || '');
+      // A scheduled date wins; creation day is used only for undated notes.
+      const day = note.date?.slice(0, 10) || (Number.isFinite(created) ? overviewDayKey(created) : '');
+      return day === selectedDay;
+    }).sort((a, b) => historyNotesTime(b) - historyNotesTime(a)
       || String(b.createdAt).localeCompare(String(a.createdAt)));
     const scroll = notesHost.querySelector('[data-v2-horizontal-rail]')?.scrollLeft || 0;
     const markup = noteReels(notes, { showDate: true, targetLabel: (note) => noteTargetLabel(note, { source: records }) });

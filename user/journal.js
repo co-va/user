@@ -351,53 +351,50 @@ function openDayAction({ root, day, from, targetSource, rerender, onNoteCreated 
 }
 
 function renderDay(root, { date, records, navigationRoot, onChange, openRecord, onNoteCreated }) {
-  root.innerHTML = '<div data-user-journal-day-content><div data-user-journal-timeline></div></div>';
   if (navigationRoot) initDateNavigator(navigationRoot, { date, onChange });
   const day = dateKey(date);
   let disposed = false;
+  let disposeClock = () => {};
   const rerender = () => {
-    if (disposed || !root.isConnected) return;
-    if (root.querySelector('[data-record-creation-flow]')) return;
-    dispose();
-    renderDay(root, { date, records, navigationRoot, onChange, openRecord, onNoteCreated });
+    if (disposed || !root.isConnected || root.querySelector('[data-record-creation-flow]')) return;
+    disposeClock();
+    root.innerHTML = '<div data-user-journal-day-content><div data-user-journal-timeline></div></div>';
+    const visible = readRecords(records)
+      .filter((record) => String(record?.date || '').slice(0, 10) === day)
+      .filter((record) => String(record?.status || '').toLowerCase() !== 'cancelled');
+    const events = getAccountEvents().filter((event) => String(event?.date || '').slice(0, 10) === day);
+    const targetSource = targetSourceFor(records);
+    const usages = withOverlaps([
+      ...visible.map((record) => recordUsage(record)),
+      ...events.map(eventUsage),
+    ]);
+    const recordById = new Map(visible.map((record) => [recordId(record), record]).filter(([id]) => Boolean(id)));
+    const eventById = new Map(events.map((event) => [String(event?.id || ''), event]).filter(([id]) => Boolean(id)));
+    const timeline = root.querySelector('[data-user-journal-timeline]');
+    if (!timeline) return;
+    timeline.innerHTML = journalDayTimeline({ from: JOURNAL_DAY_FROM, to: JOURNAL_DAY_TO, usages, day });
+    disposeClock = initJournalDayTimeline(timeline, {
+      onUsageClick: ({ usageId }) => {
+        const id = String(usageId || '');
+        const event = eventById.get(id);
+        if (event) {
+          if (openUserEventPreviewS(event)) void markPersonalEntitySeen('event', id);
+          return;
+        }
+        const record = recordById.get(id);
+        if (record) openRecord(record);
+      },
+      onSlotClick: ({ from }) => openDayAction({ root, day, from, targetSource, rerender, onNoteCreated }),
+    });
   };
-  const dispose = () => { disposed = true; };
-
   if (!accountEventsLoaded()) void loadAccountEvents().then(rerender).catch(() => {});
   void syncAccountCalendars().then(async (result) => {
     if (disposed || Number(result?.synced || 0) <= 0) return;
     await loadAccountEvents({ force: true });
     rerender();
   }).catch(() => {});
-
-  const visible = readRecords(records)
-    .filter((record) => String(record?.date || '').slice(0, 10) === day)
-    .filter((record) => String(record?.status || '').toLowerCase() !== 'cancelled');
-  const events = getAccountEvents().filter((event) => String(event?.date || '').slice(0, 10) === day);
-  const targetSource = targetSourceFor(records);
-  const usages = withOverlaps([
-    ...visible.map((record) => recordUsage(record)),
-    ...events.map(eventUsage),
-  ]);
-  const recordById = new Map(visible.map((record) => [recordId(record), record]).filter(([id]) => Boolean(id)));
-  const eventById = new Map(events.map((event) => [String(event?.id || ''), event]).filter(([id]) => Boolean(id)));
-  const timeline = root.querySelector('[data-user-journal-timeline]');
-  if (!timeline) return dispose;
-  timeline.innerHTML = journalDayTimeline({ from: JOURNAL_DAY_FROM, to: JOURNAL_DAY_TO, usages });
-  initJournalDayTimeline(timeline, {
-    onUsageClick: ({ usageId }) => {
-      const id = String(usageId || '');
-      const event = eventById.get(id);
-      if (event) {
-        if (openUserEventPreviewS(event)) void markPersonalEntitySeen('event', id);
-        return;
-      }
-      const record = recordById.get(id);
-      if (record) openRecord(record);
-    },
-    onSlotClick: ({ from }) => openDayAction({ root, day, from, targetSource, rerender, onNoteCreated }),
-  });
-  return dispose;
+  rerender();
+  return () => { disposed = true; disposeClock(); };
 }
 
 function monthRecordColor(record = {}) {

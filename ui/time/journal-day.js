@@ -123,10 +123,67 @@ function slotsMarkup(start, end, { interactiveStart = start, interactiveEnd = en
   return slots.join('');
 }
 
+// The clock follows Journal's existing local calendar and visible Time range.
+// It is presentation only and never creates a Time usage or changes availability.
+function localDateKey(date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((value, index) => String(value).padStart(index ? 2 : 4, '0')).join('-');
+}
+
+export function journalNowPosition({day='',start,end,now=new Date()}={}) {
+  if(!day||day!==localDateKey(now)||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return null;
+  const minute=now.getHours()*60+now.getMinutes();
+  if(minute<start||minute>end)return null;
+  return {label:minutesToTime(minute),percent:(minute-start)/(end-start)*100};
+}
+
+const NOW_LABEL_MARKUP = '<span data-time-now-label></span>';
+
+function nowTrackMarkup(day,start,end) {
+  if(!day)return '';
+  return `<div class="time-timeline__now-track" data-time-now-track data-time-now-day="${escape(day)}" data-time-now-start="${start}" data-time-now-end="${end}" aria-hidden="true"><div class="time-timeline__now" data-time-now hidden>${NOW_LABEL_MARKUP}</div></div>`;
+}
+
+function bindCurrentTime(root) {
+  const track=root.querySelector('[data-time-now-track]');
+  const marker=track?.querySelector('[data-time-now]');
+  const label=marker?.querySelector('[data-time-now-label]');
+  if(!track||!marker||!label)return ()=>{};
+  let timer=0,disposed=false;
+  const stop=()=>{
+    if(disposed)return;
+    disposed=true;
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange',refresh);
+    window.removeEventListener('pageshow',refresh);
+  };
+  function refresh() {
+    clearTimeout(timer);
+    if(disposed)return;
+    if(!root.isConnected){stop();return;}
+    const now=new Date();
+    const position=journalNowPosition({day:track.dataset.timeNowDay,start:Number(track.dataset.timeNowStart),end:Number(track.dataset.timeNowEnd),now});
+    marker.hidden=!position;
+    if(position){
+      label.textContent=position.label;
+      marker.style.top=position.percent+'%';
+    }
+    // Align with wall-clock minute boundaries, never count elapsed ticks.
+    // Recalculate when iOS returns from sleep or a backgrounded web app.
+    if(!document.hidden)timer=setTimeout(refresh,60000-(now.getTime()%60000)+10);
+  }
+  document.addEventListener('visibilitychange',refresh);
+  window.addEventListener('pageshow',refresh);
+  refresh();
+  return stop;
+}
+
+
 export function journalDayTimeline({
   from = '09:00',
   to = '18:00',
   usages = [],
+  day = '',
 } = {}) {
   const interactiveStart = timeToMinutes(from), interactiveEnd = timeToMinutes(to);
   if (interactiveStart == null || interactiveEnd == null || interactiveEnd <= interactiveStart) return '';
@@ -153,7 +210,7 @@ export function journalDayTimeline({
     return `<div class="time-timeline__usage" style="top:${top}%;height:${height}%${horizontal}">${usageMarkup(usage, { overlapConflict: Boolean(lane?.overlapConflict) })}</div>`;
   }).join('');
 
-  return `<section class="time-timeline">${slotsMarkup(start, end, { interactiveStart, interactiveEnd })}<div class="time-timeline__usages">${overlays}</div></section>`;
+  return `<section class="time-timeline">${slotsMarkup(start, end, { interactiveStart, interactiveEnd })}<div class="time-timeline__usages">${overlays}</div>${nowTrackMarkup(day, start, end)}</section>`;
 }
 
 export function initJournalDayTimeline(root, {
@@ -172,4 +229,5 @@ export function initJournalDayTimeline(root, {
     const usageId = String(node.dataset.journalUsage || '');
     if (usageId) onUsageClick({ usageId });
   }));
+  return bindCurrentTime(root);
 }
