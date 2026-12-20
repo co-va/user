@@ -579,7 +579,7 @@ try {
   await journalBody.getByRole('button', { name: 'Действия события', exact: true }).click();
   assert.equal(await page.getByRole('button', { name: 'Редактировать', exact: true }).isVisible(), true);
   await page.keyboard.press('Escape');
-  await journalBody.locator('.journal-list-record').filter({ hasText: 'Стрижка' }).first().click();
+  await journalBody.locator('[data-user-journal-record=' + JSON.stringify(JSON.stringify(['perf-tenant', 'perf-record'])) + ']').click();
   const journalRecordX = page.getByRole('dialog', { name: 'Запись', exact: true })
     .filter({ has: page.locator('[data-user-journal-record-preview]') });
   await journalRecordX.waitFor();
@@ -587,6 +587,7 @@ try {
   await journalRecordX.getByRole('button', { name: 'Открыть чек', exact: true }).click();
   const journalReceipt = page.locator('[data-v2-layer-kind="top"] [data-history-receipt]');
   await journalReceipt.waitFor();
+  await journalReceipt.getByText('Стрижка-Мужская', { exact: true }).waitFor();
   assert.match(await journalReceipt.textContent(), /Запись создана.*Статус оплаты/s);
   const receiptBox = await journalReceipt.boundingBox();
   await page.mouse.click(receiptBox.x + receiptBox.width / 2, receiptBox.y + receiptBox.height + 35);
