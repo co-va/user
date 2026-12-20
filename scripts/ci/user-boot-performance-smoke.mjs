@@ -557,10 +557,10 @@ try {
   await journal.getByRole('button', { name: 'Предыдущий день' }).click();
   assert.equal(await yNotes.isVisible(), false);
   assert.ok(Math.abs((await journal.boundingBox()).y - emptyTop) < 2, 'Z returns up without notes');
-  await journal.getByRole('button', { name: 'Месяц', exact: true }).click();
+  await journal.getByRole('tab', { name: 'Месяц', exact: true }).click();
   assert.equal(await journalBody.locator('[data-calendar]').isVisible(), true);
   assert.equal(await journal.getByRole('searchbox').count(), 0);
-  await journal.getByRole('button', { name: 'Список', exact: true }).click();
+  await journal.getByRole('tab', { name: /^Список/ }).click();
   await journalBody.locator('.journal-list-event').waitFor();
   const journalSearch = journal.getByRole('searchbox', { name: 'Поиск в журнале' });
   await journalSearch.fill('консультация');
