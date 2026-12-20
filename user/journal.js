@@ -25,8 +25,6 @@ import { clearV2Y, setV2Y } from '../ui/v2/index.js';
 import { clearV2ZHeaderRows, setV2ZHeaderRows } from '../ui/v2/z-layout.js';
 import { initNoteReels, noteReels } from '../ui/note/index.js';
 import {
-  isRecordCompletedSide,
-  recordActivityTime,
   recordAppointmentTime,
   recordVisualState,
 } from '../core/record/state.js';
@@ -59,10 +57,6 @@ const VIEWS = [
   { id: 'day', label: 'День' },
   { id: 'month', label: 'Месяц' },
   { id: 'list', label: 'Список' },
-];
-const LIST_MODES = [
-  { id: 'flow', label: 'Поток' },
-  { id: 'time', label: 'По времени' },
 ];
 const JOURNAL_DAY_FROM = '09:00';
 const JOURNAL_DAY_TO = '23:00';
@@ -223,8 +217,12 @@ function repeatUserRecord(record) {
 }
 
 function openUserRecord(record) {
+  const removableNotice = record.deleted === true && record.tenantId && recordId(record);
+  const remove = removableNotice ? `<div class="modal-actions">${button('Скрыть уведомление', {
+    variant: 'danger', data: 'data-user-journal-remove-notice',
+  })}</div>` : '';
   const layer = mountModal(document.body, modal(
-    `<div class="record-confirmation-view__card" data-user-journal-record-preview>${userRecordMiniCard(record)}</div>`, {
+    `<div class="record-confirmation-view__card" data-user-journal-record-preview>${userRecordMiniCard(record)}</div>${remove}`, {
       variant: 'q',
       surface: 'app',
       title: '',
@@ -233,6 +231,19 @@ function openUserRecord(record) {
   layer?.querySelector('[data-user-record-repeat]')?.addEventListener('click', () => {
     layer.v2Close?.();
     repeatUserRecord(record);
+  });
+  layer?.querySelector('[data-user-journal-remove-notice]')?.addEventListener('click', () => {
+    const tenantId = String(record.tenantId);
+    const id = recordId(record);
+    confirmRemoval({
+      title: 'Скрыть уведомление?', actionLabel: 'Скрыть', failureTitle: 'Не удалось скрыть уведомление',
+      message: 'Оно больше не появится в твоём журнале и истории.',
+      onConfirm: () => hideJournalRecord(tenantId, id),
+      onRemoved: () => {
+        layer.v2Close?.();
+        window.dispatchEvent(new CustomEvent('cova:user-record-hidden', { detail: { tenantId, recordId: id } }));
+      },
+    });
   });
   return layer;
 }
@@ -601,11 +612,6 @@ function eventAppointmentTime(event = {}, edge = 'from') {
   return from != null && minutes <= from ? stamp + 24 * 60 * 60 * 1000 : stamp;
 }
 
-function eventActivityTime(event = {}) {
-  const activity = Date.parse(String(event?.updatedAt || event?.createdAt || ''));
-  return Number.isFinite(activity) ? activity : eventAppointmentTime(event, 'from');
-}
-
 function lightEventFill(event = {}) {
   // Stored Event colors are saturated; in a list they become a pale full-card tint.
   const color = monthEventColor(event);
@@ -808,13 +814,13 @@ function searchHistoryText(value) {
   return String(value || '').toLocaleLowerCase('ru').replaceAll('ё', 'е');
 }
 
-function filterCalendarItems(items, query, { includeDeleted = false } = {}) {
+function filterCalendarItems(items, query) {
   const words = searchHistoryText(query.text).trim().split(/\s+/).filter(Boolean);
   return items.filter((item) => {
     const value = item.value;
     const event = item.type === 'event';
     const deleted = item.type === 'deleted-notice' || value.deleted === true;
-    if (query.filter === 'deleted' ? !deleted : deleted && (!includeDeleted || query.filter !== 'all')) return false;
+    if (query.filter === 'deleted' ? !deleted : deleted) return false;
     if (query.filter === 'events' && !event) return false;
     if (query.filter === 'records' && event) return false;
     if (!words.length) return true;
@@ -926,7 +932,7 @@ function bindHistorySelection(root, selection, ordered, hiddenKeys, draw) {
   };
 }
 
-function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery, journalListQuery, onOpenHistoryReceipt, historySelection, historyRecordAppearance }) {
+function renderList(root, { records, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery, journalListQuery, onOpenHistoryReceipt, historySelection, historyRecordAppearance }) {
   let disposed = false;
   // Keep the same deleted rows while switching List modes; never flash them away.
   let deletedNotices = deletedHistory.items;
@@ -938,16 +944,19 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
     const currentKeys = new Set(recordRows.map((row) => JSON.stringify([
       String(row.tenantId || ''), recordId(row),
     ])));
-    const deletedRows = deletedNotices.filter((notice) =>
-      !currentKeys.has(JSON.stringify([String(notice.tenantId || ''), String(notice.recordId || '')]))
-      && !hiddenKeys.has(recordKey({ tenantId: notice.tenantId, id: notice.recordId })));
+    const deletedRows = deletedNotices.filter((notice) => {
+      const key = recordKey({ tenantId: notice.tenantId, id: notice.recordId });
+      if (currentKeys.has(key) || hiddenKeys.has(key)) return false;
+      currentKeys.add(key);
+      return true;
+    });
     const allItems = [
       ...recordRows.map((value) => ({ type: 'record', value })),
       ...eventRows.map((value) => ({ type: 'event', value })),
       ...deletedRows.map((value) => ({ type: 'deleted-notice', value })),
     ];
 
-    const items = journalListQuery ? filterCalendarItems(allItems, journalListQuery, { includeDeleted: true }) : allItems;
+    const items = journalListQuery ? filterCalendarItems(allItems, journalListQuery) : allItems;
     if (journalListQuery && !items.length && allItems.length) {
       root.innerHTML = emptyState('Ничего не найдено', 'Измените запрос или фильтр.');
       return;
@@ -972,59 +981,23 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
       return;
     }
 
-    if (mode === 'time' || (journalListQuery?.sort && journalListQuery.sort !== 'default')) {
-      const ordered = sortCalendarItems(items, journalListQuery?.sort === 'newest' ? 'newest' : 'oldest');
-      root.innerHTML = v2ListEntries(ordered.map((item) => listItemEntry(item)));
-      bindListItems(root, recordRows, eventRows, deletedRows, draw);
-      return;
-    }
-
-    const now = Date.now();
-    const prepared = items.map((item) => {
-      if (item.type === 'deleted-notice') {
-        return {
-          ...item,
-          completed: true,
-          activity: Date.parse(String(item.value?.removedAt || '')) || 0,
-        };
-      }
-      if (item.type === 'event') {
-        const end = eventAppointmentTime(item.value, 'to');
-        return {
-          ...item,
-          completed: Number.isFinite(end) && end <= now,
-          activity: eventActivityTime(item.value),
-        };
-      }
-      const payment = paymentFor(item.value);
-      const completed = isRecordCompletedSide(item.value, { paid: payment.paid, now });
-      return {
-        ...item,
-        completed,
-        activity: recordActivityTime(item.value, payment.activity, { completed }),
-      };
-    });
-    const completed = prepared.filter((item) => item.completed)
-      .sort((a, b) => (Number.isFinite(a.activity) ? a.activity : 0) - (Number.isFinite(b.activity) ? b.activity : 0));
-    const pending = prepared.filter((item) => !item.completed)
-      .sort((a, b) => (Number.isFinite(b.activity) ? b.activity : 0) - (Number.isFinite(a.activity) ? a.activity : 0));
-    const ordered = [...completed, ...pending];
+    const ordered = sortCalendarItems(items, journalListQuery?.sort || 'newest');
     root.innerHTML = v2ListEntries(ordered.map((item) => listItemEntry(item)));
     bindListItems(root, recordRows, eventRows, deletedRows, draw);
   };
 
   draw();
-  void loadDeletedHistory().then((items) => {
+  if (!journalListQuery || journalListQuery.filter === 'deleted') void loadDeletedHistory().then((items) => {
     if (disposed) return;
     if (deletedNotices !== items) {
       deletedNotices = items;
       draw();
     }
     // A deleted record is acknowledged once only after it is present in List.
-    const visibleNotices = journalListQuery
-      ? filterCalendarItems(items.map((value) => ({ type: 'deleted-notice', value })), journalListQuery,
-        { includeDeleted: true }).map(({ value }) => value) : items;
-    const ids = [...new Set(visibleNotices.filter((notice) => !notice.read)
+    const shownKeys = new Set([...root.querySelectorAll('[data-user-journal-record], [data-user-history-record]')]
+      .map((row) => row.dataset.userJournalRecord || row.dataset.userHistoryRecord));
+    const ids = [...new Set(items.filter((notice) => !notice.read
+      && shownKeys.has(recordKey({ tenantId: notice.tenantId, id: notice.recordId })))
       .map((notice) => String(notice.recordId || '')).filter(Boolean))]
       .filter((id) => !deletedHistory.seen.has(id) && !deletedHistory.marking.has(id));
     for (let i = 0; i < ids.length; i += 100) {
@@ -1050,7 +1023,7 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
 
 export function renderJournal(root, options = {}) {
   let activeView = VIEWS.some((view) => view.id === options.initialView) ? options.initialView : 'day';
-  let listMode = 'flow';
+  const journalListQuery = options.historyOnly ? null : (options.journalListQuery || { text: '', filter: 'all', sort: 'newest' });
   let selectedDate = options.initialDate instanceof Date && !Number.isNaN(options.initialDate.getTime())
     ? new Date(options.initialDate)
     : new Date();
@@ -1060,13 +1033,16 @@ export function renderJournal(root, options = {}) {
     ? { toolbar: options.historySelectionToolbar, keys: new Set(), busy: false }
     : null;
   const hiddenKeys = new Set();
-  // One Account history request per mounted Journal; List modes share its
-  // result and don't replay the same expensive Core call.
+  let hiddenRecordsLoaded = false;
+  // Never show archived notices before applying the account's saved exclusions.
   const deletedHistory = { items: [], loaded: false, promise: null, seen: new Set(), marking: new Set() };
   const loadDeletedHistory = () => {
     if (deletedHistory.loaded) return Promise.resolve(deletedHistory.items);
     if (!deletedHistory.promise) {
-      deletedHistory.promise = loadDeletedRecordHistory().then((items) => {
+      deletedHistory.promise = hiddenRecordsReady.then((ready) => {
+        if (!ready) throw new Error('Не удалось проверить скрытые уведомления.');
+        return loadDeletedRecordHistory();
+      }).then((items) => {
         deletedHistory.items = items;
         deletedHistory.loaded = true;
         return items;
@@ -1074,15 +1050,14 @@ export function renderJournal(root, options = {}) {
     }
     return deletedHistory.promise;
   };
-  const visibleRecords = () => readRecords(records).filter((record) => !hiddenKeys.has(recordKey(record)));
+  const visibleRecords = () => readRecords(records).filter((record) =>
+    (hiddenRecordsLoaded || record.deleted !== true) && !hiddenKeys.has(recordKey(record)));
 
   const render = () => {
     disposeView();
     disposeView = () => {};
     options.onViewChange?.(activeView);
-    const secondary = activeView === 'list'
-      ? viewNavigation({ views: LIST_MODES, activeView: listMode, ariaLabel: 'Режим списка' })
-      : '<div data-user-journal-period-navigation></div>';
+    const secondary = activeView === 'day' ? '<div data-user-journal-period-navigation></div>' : '';
     const views = VIEWS.map((view) => view.id === 'list'
       ? { ...view, notification: getServiceUnseenState().total > 0 }
       : view);
@@ -1091,7 +1066,7 @@ export function renderJournal(root, options = {}) {
     if (options.historyOnly) {
       rows = [];
     } else {
-      rows = setV2ZHeaderRows(root, [primary, secondary]);
+      rows = setV2ZHeaderRows(root, secondary ? [primary, secondary] : [primary]);
     }
     const primaryRoot = rows[0] || null;
     const secondaryRoot = rows[1] || null;
@@ -1128,15 +1103,7 @@ export function renderJournal(root, options = {}) {
         },
       });
     } else {
-      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery, journalListQuery: options.journalListQuery, onOpenHistoryReceipt: options.onOpenHistoryReceipt, historySelection, historyRecordAppearance: options.historyRecordAppearance });
-      if (secondaryRoot) initViewNavigation(secondaryRoot, {
-        views: LIST_MODES,
-        activeView: listMode,
-        onChange: (nextMode) => {
-          listMode = nextMode;
-          render();
-        },
-      });
+      disposeView = renderList(viewRoot, { records: visibleRecords, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery, journalListQuery, onOpenHistoryReceipt: options.onOpenHistoryReceipt, historySelection, historyRecordAppearance: options.historyRecordAppearance });
     }
 
     if (primaryRoot && !options.historyOnly) initViewNavigation(primaryRoot, {
@@ -1161,19 +1128,17 @@ export function renderJournal(root, options = {}) {
     refresh();
   };
   window.addEventListener('cova:user-record-hidden', onRecordHidden);
-  // One account-scoped visibility read, not one request per deleted Record.
-  void loadJournalHiddenRecords().then((items) => {
-    if (!root.isConnected) return;
-    let changed = false;
+  const hiddenRecordsReady = loadJournalHiddenRecords().then((items) => {
+    if (!root.isConnected) return false;
     for (const item of items) {
-      const key = recordKey(item);
-      if (!hiddenKeys.has(key)) { hiddenKeys.add(key); changed = true; }
+      hiddenKeys.add(recordKey({ tenantId: item.tenantId, id: item.recordId }));
     }
-    if (changed) refresh();
-  }).catch(() => {
-    // Journal remains usable if the new Account visibility API is not yet deployed.
-    // A requested deletion reports a clear error if persistence fails.
-  });
+    hiddenRecordsLoaded = true;
+    if (readRecords(records).some((record) => record.deleted === true || hiddenKeys.has(recordKey(record)))) {
+      refresh();
+    }
+    return true;
+  }).catch(() => false);
   const onServiceUnseen = () => {
     if (!root.isConnected) return;
     setViewNotification(root.closest('[data-v2-app]') || document, 'list', getServiceUnseenState().total > 0);

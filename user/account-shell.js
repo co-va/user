@@ -1162,7 +1162,7 @@ function bindCalendarQuery(root, menuActions, query, refresh, { section = 'histo
 
 function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
   const historyQuery = history ? { text: '', filter: 'all', sort: 'newest' } : null;
-  const journalListQuery = history ? null : { text: '', filter: 'all', sort: 'default' };
+  const journalListQuery = history ? null : { text: '', filter: 'all', sort: 'newest' };
   const create = (kind) => openPersonalJournalEditor(kind, {
     records: () => state.accountRecords, selectedDate: state.accountJournalDate, datedNote: true,
     onEvent: () => journalRoot.userJournalRefresh?.(), onNote: () => journalRoot.userJournalRefresh?.(),
@@ -1284,7 +1284,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     const body = journalRoot.closest('[data-v2-z-body]');
     if (body) body.scrollTop = 0;
     journalRoot.userJournalRefresh?.();
-  }, { section: 'journal', sorts: [['default', 'По умолчанию'], ...HISTORY_SORT] });
+  }, { section: 'journal' });
   if (historyQuery) bindCalendarQuery(root, menuActions, historyQuery, () => {
     journalRoot.closest('.user-h-history').scrollTop = 0;
     journalRoot.userJournalRefresh?.();

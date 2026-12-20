@@ -249,8 +249,8 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-h-journal { --v2-z-viewport-overscan: 0px; }
 .user-h-journal:not(:has([data-record-creation-flow])) > [data-v2-z-header] > [data-v2-z-dismiss] { visibility: hidden; }
 .user-journal-search { position: relative; z-index: 19; }
-.user-journal-search .ui-header-query .ui-compact-control { color: var(--v2-ink); }
-.user-journal-search .ui-header-query .ui-compact-control.is-active { color: #fff; background: var(--surface-dark); }
+.user-h-journal .user-journal-search .ui-header-query .ui-compact-control { color: var(--surface-dark); }
+.user-h-journal .user-journal-search .ui-header-query .ui-compact-control.is-active { color: #fff; background: var(--surface-dark); }
 .user-h-shell:has(.user-h-journal) > [data-v2-y-host]:not([hidden]) { padding-bottom: 6px; }
 .user-h-shell:has(.user-h-journal) > [data-v2-y-host] .note-reels__rail {
   overflow-y: hidden; overscroll-behavior: none; touch-action: pan-x pinch-zoom;

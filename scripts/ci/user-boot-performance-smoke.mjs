@@ -562,6 +562,12 @@ try {
   assert.equal(await journal.getByRole('searchbox').count(), 0);
   await journal.getByRole('tab', { name: /^Список/ }).click();
   await journalBody.locator('.journal-list-event').waitFor();
+  assert.equal(await journal.getByRole('tab', { name: /Поток|По времени/ }).count(), 0);
+  assert.equal(await journalBody.locator('.journal-list-record--deleted').count(), 0);
+  for (const label of ['Фильтр', 'Сортировка']) {
+    assert.equal(await journal.getByRole('button', { name: label, exact: true }).evaluate((node) => getComputedStyle(node).color),
+      await h.evaluate((node) => getComputedStyle(node).backgroundColor), 'Journal search icons use the dark H color on Z');
+  }
   const journalSearch = journal.getByRole('searchbox', { name: 'Поиск в журнале' });
   await journalSearch.fill('консультация');
   assert.equal(await journalBody.locator('.journal-list-event').count(), 1);
@@ -576,6 +582,10 @@ try {
   await journal.getByRole('button', { name: 'Сортировка', exact: true }).click();
   await journal.getByRole('checkbox', { name: 'Сначала старые' }).click();
   assert.notEqual(await journalBody.locator('.journal-list-record').first().getAttribute('aria-label'), newest);
+  await journal.getByRole('button', { name: 'Фильтр', exact: true }).click();
+  await journal.getByRole('checkbox', { name: 'Удалённые записи', exact: true }).click();
+  await journalBody.locator('.journal-list-record--deleted').waitFor();
+  assert.equal(await journalBody.locator('.journal-list-record--active').count(), 0);
 
   assert.equal(await overview.count(), 0, 'Overview is replaced when Journal is enabled');
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 1);
