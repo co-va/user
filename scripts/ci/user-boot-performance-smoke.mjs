@@ -543,7 +543,8 @@ try {
   await journalInfo.click();
   const journalNotice = page.getByRole('dialog', { name: 'Личный журнал' });
   assert.match(await journalNotice.textContent(), /не расписание специалиста.*события и заметки/);
-  await page.keyboard.press('Escape');
+  const noticeBox = await journalNotice.boundingBox();
+  await page.mouse.click(noticeBox.x + noticeBox.width / 2, noticeBox.y + noticeBox.height + 24);
   await journalNotice.waitFor({ state: 'hidden' });
   await journalMenu.click();
   assert.equal(await h.getByRole('button', { name: 'Создать заметку' }).isVisible(), true);
