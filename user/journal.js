@@ -311,8 +311,8 @@ export function targetSourceFor(records) {
 
 function openDayAction({ root, day, from, targetSource, rerender, onNoteCreated }) {
   const layer = mountModal(document.body, modal(`<div class="user-journal-slot-actions">
-    ${button('Создать заметку', { data: 'data-user-day-note' })}
-    ${button('Создать событие', { data: 'data-user-day-event' })}
+    ${button('Создать заметку', { variant: 'secondary', data: 'data-user-day-note' })}
+    ${button('Создать событие', { variant: 'secondary', data: 'data-user-day-event' })}
     ${button('Создать запись', { data: 'data-user-day-record' })}
   </div>`, {
     variant: 'x',

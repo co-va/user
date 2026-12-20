@@ -584,7 +584,12 @@ try {
     const style = getComputedStyle(button);
     return [rect.width, rect.height, style.backgroundColor, style.color, style.borderColor];
   }));
-  assert.deepEqual(buttonStyles, Array(3).fill(buttonStyles[0]), 'All three Journal actions have the same appearance');
+  assert.deepEqual(buttonStyles.map((style) => style.slice(0, 2)), Array(3).fill(buttonStyles[0].slice(0, 2)),
+    'All three Journal actions have the same dimensions');
+  assert.deepEqual(buttonStyles[0].slice(2), buttonStyles[1].slice(2), 'Note and event use the same style');
+  assert.equal(buttonStyles[0][2], 'rgb(255, 255, 255)', 'Note and event are white');
+  const hBackground = await h.evaluate((node) => getComputedStyle(node).backgroundColor);
+  assert.equal(buttonStyles[2][2], hBackground, 'Create booking uses H');
   await createMenu.getByRole('button', { name: 'Создать заметку', exact: true }).click();
   await journal.locator('[data-record-creation-flow]').waitFor();
   assert.match(await journal.locator('[data-v2-z-header]').textContent(), /Заметка/);
