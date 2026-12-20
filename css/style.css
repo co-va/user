@@ -313,7 +313,7 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .ui-anchored-picker .user-h-option[data-history-action] { justify-content: center; text-align: center; }
 .ui-anchored-picker .user-h-option > svg { width: 20px; height: 20px; flex: none; }
 
-.user-history-selection{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;margin-bottom:8px;color:#fff}
+.user-history-selection{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:36px;margin-block:4px 16px;color:#fff}
 .user-history-selection__counts{flex:none;display:flex;align-items:center;gap:6px;min-width:0;font-size:14px;font-variant-numeric:tabular-nums}
 .user-history-selection__counts [data-history-count]{white-space:nowrap}
 .user-history-selection [data-history-remove-selected]{flex:none;margin-inline-start:auto}

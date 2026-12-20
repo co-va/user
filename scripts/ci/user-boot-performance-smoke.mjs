@@ -576,6 +576,8 @@ try {
       const notes = rail.closest('[data-user-history-notes]');
       const counter = screen.querySelector('.user-history-selection__counts');
       const list = screen.querySelector('.user-h-history');
+      const toolbar = notes.closest('[data-history-selection-toolbar]');
+      const query = screen.querySelector('.user-account-query');
       const first = rail.firstElementChild;
       const date = first.querySelector('.note-sticker__date');
       const box = (el) => el.getBoundingClientRect();
@@ -585,12 +587,15 @@ try {
       rail.scrollTo({ left: 0, behavior: 'instant' });
       return {
         aligned: Math.abs(center(first) - center(counter)) <= 2 && box(first).left >= box(counter).right,
+        spaced: box(toolbar).top - box(query).bottom >= 15.5
+          && box(first).left - box(counter).right >= 15.5
+          && box(list).top - box(toolbar).bottom >= 15.5,
         dateFits: box(date).right <= box(first).right && box(date).bottom <= box(first).bottom,
         contained: box(notes).right <= box(screen).right && box(notes).bottom <= box(list).top,
         scrollable,
       };
     });
-    assert.deepEqual(row, { aligned: true, dateFits: true, contained: true, scrollable: true },
+    assert.deepEqual(row, { aligned: true, spaced: true, dateFits: true, contained: true, scrollable: true },
       'History counter and notes share a scrollable row without clipping dates at ' + width + 'px');
     await page.setViewportSize(initialSize);
   }
