@@ -33,6 +33,12 @@ const send = (res, data) => {
   res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(data));
 };
+const tomorrowJournalDate = (() => {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((part) => String(part).padStart(2, '0')).join('-');
+})();
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://127.0.0.1').pathname;
   if (path === '/__performance__') {
@@ -122,6 +128,7 @@ const server = createServer(async (req, res) => {
     { id: 'perf-event', date: '2026-10-27', from: '09:30', to: '10:00', title: 'Консультация', color: '#FFFF00' },
   ]);
   if (path === '/account/notes') return send(res, [
+    { id: 'tomorrow-journal-note', date: tomorrowJournalDate, title: 'План на завтра' },
     { id: 'perf-note', date: '2026-10-26', title: 'Заметка с датой', text: 'Текст заметки' },
     ...Array.from({ length: 5 }, (_, i) => ({ id: 'older-note-' + i, date: '2026-10-25', title: 'Ещё заметка ' + i })),
   ]);
@@ -522,6 +529,53 @@ try {
   assert.equal(await page.evaluate(() => window.__journalSurface.isConnected), true,
     'History hydration must not rebuild the whole Journal shell');
   assert.equal(recordsRequested, 1, 'History must be fetched only once');
+  const journal = h.locator('[data-v2-z].user-h-journal');
+  const journalBody = journal.locator('[data-v2-z-body]');
+  const yNotes = h.locator('[data-v2-y-host]');
+  assert.equal(await h.getByText('расписание специалиста', { exact: false }).count(), 0, 'No permanent disclaimer in Journal');
+  const journalInfo = h.getByRole('button', { name: 'О личном журнале' });
+  assert.equal(await journalInfo.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');
+  const journalMenu = h.getByRole('button', { name: 'Действия журнала' });
+  const headBoxes = await Promise.all([h.locator('.user-h-header [data-user-h-d]'), journalInfo, journalMenu]
+    .map((button) => button.boundingBox()));
+  assert.ok(headBoxes.every(Boolean) && headBoxes.every((box) => Math.abs(box.y - headBoxes[0].y) < 1)
+    && headBoxes[0].x < headBoxes[1].x && headBoxes[1].x < headBoxes[2].x, 'Profile, information and actions share the H header');
+  await journalInfo.click();
+  const journalNotice = page.getByRole('dialog', { name: 'Личный журнал' });
+  assert.match(await journalNotice.textContent(), /не расписание специалиста.*события и заметки/);
+  await page.keyboard.press('Escape');
+  await journalNotice.waitFor({ state: 'hidden' });
+  await journalMenu.click();
+  assert.equal(await h.getByRole('button', { name: 'Создать заметку' }).isVisible(), true);
+  await journalMenu.click();
+  const emptyTop = (await journal.boundingBox()).y;
+  assert.equal(await yNotes.isVisible(), false, 'No empty notes row on the selected day');
+  await journal.getByRole('button', { name: 'Следующий день' }).click();
+  await yNotes.locator('[data-note-reel="tomorrow-journal-note"]').waitFor({ state: 'visible' });
+  assert.ok((await journal.boundingBox()).y > emptyTop + 40, 'Y notes move the existing Z down');
+  await journal.getByRole('button', { name: 'Предыдущий день' }).click();
+  assert.equal(await yNotes.isVisible(), false);
+  assert.ok(Math.abs((await journal.boundingBox()).y - emptyTop) < 2, 'Z returns up without notes');
+  await journal.getByRole('button', { name: 'Месяц', exact: true }).click();
+  assert.equal(await journalBody.locator('[data-calendar]').isVisible(), true);
+  assert.equal(await journal.getByRole('searchbox').count(), 0);
+  await journal.getByRole('button', { name: 'Список', exact: true }).click();
+  await journalBody.locator('.journal-list-event').waitFor();
+  const journalSearch = journal.getByRole('searchbox', { name: 'Поиск в журнале' });
+  await journalSearch.fill('консультация');
+  assert.equal(await journalBody.locator('.journal-list-event').count(), 1);
+  assert.equal(await journalBody.locator('.journal-list-record').count(), 0);
+  await journalSearch.fill('');
+  await journal.getByRole('button', { name: 'Фильтр', exact: true }).click();
+  await journal.getByRole('checkbox', { name: 'Записи', exact: true }).click();
+  assert.equal(await journalBody.locator('.journal-list-event').count(), 0);
+  await journal.getByRole('button', { name: 'Сортировка', exact: true }).click();
+  await journal.getByRole('checkbox', { name: 'Сначала новые' }).click();
+  const newest = await journalBody.locator('.journal-list-record').first().getAttribute('aria-label');
+  await journal.getByRole('button', { name: 'Сортировка', exact: true }).click();
+  await journal.getByRole('checkbox', { name: 'Сначала старые' }).click();
+  assert.notEqual(await journalBody.locator('.journal-list-record').first().getAttribute('aria-label'), newest);
+
   assert.equal(await overview.count(), 0, 'Overview is replaced when Journal is enabled');
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 1);
   await h.getByRole('button', { name: 'Контакты' }).click();

@@ -808,26 +808,31 @@ function searchHistoryText(value) {
   return String(value || '').toLocaleLowerCase('ru').replaceAll('ё', 'е');
 }
 
-function historyItems(items, query) {
+function filterCalendarItems(items, query, { includeDeleted = false } = {}) {
   const words = searchHistoryText(query.text).trim().split(/\s+/).filter(Boolean);
   return items.filter((item) => {
     const value = item.value;
     const event = item.type === 'event';
     const deleted = item.type === 'deleted-notice' || value.deleted === true;
-    if (query.filter === 'deleted' ? !deleted : deleted) return false;
+    if (query.filter === 'deleted' ? !deleted : deleted && (!includeDeleted || query.filter !== 'all')) return false;
     if (query.filter === 'events' && !event) return false;
     if (query.filter === 'records' && event) return false;
     if (!words.length) return true;
     const name = event ? value.title : (Array.isArray(value.procedures) ? value.procedures.map((item) => item?.name || '').join(' ') : '');
     const label = event ? 'Событие' : `Запись ${userHistoryRecordStatus(deleted ? { deleted: true } : value).label}`;
-    const text = searchHistoryText([label, name, event ? value.description : '', value.date, shortDate(value.date, ''), value.from].join(' '));
+    const text = searchHistoryText([label, name, event ? value.description : '', value.workplaceName,
+      value.professionalName, value.date, shortDate(value.date, ''), value.from].join(' '));
     return words.every((word) => text.includes(word));
-  }).sort((a, b) => {
+  });
+}
+
+function sortCalendarItems(items, order) {
+  return [...items].sort((a, b) => {
     const left = listItemAppointmentTime(a, 'from');
     const right = listItemAppointmentTime(b, 'from');
     if (!Number.isFinite(left)) return Number.isFinite(right) ? 1 : 0;
     if (!Number.isFinite(right)) return -1;
-    return query.sort === 'oldest' ? left - right : right - left;
+    return order === 'oldest' ? left - right : right - left;
   });
 }
 
@@ -921,7 +926,7 @@ function bindHistorySelection(root, selection, ordered, hiddenKeys, draw) {
   };
 }
 
-function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery, onOpenHistoryReceipt, historySelection, historyRecordAppearance }) {
+function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery, journalListQuery, onOpenHistoryReceipt, historySelection, historyRecordAppearance }) {
   let disposed = false;
   // Keep the same deleted rows while switching List modes; never flash them away.
   let deletedNotices = deletedHistory.items;
@@ -936,12 +941,17 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
     const deletedRows = deletedNotices.filter((notice) =>
       !currentKeys.has(JSON.stringify([String(notice.tenantId || ''), String(notice.recordId || '')]))
       && !hiddenKeys.has(recordKey({ tenantId: notice.tenantId, id: notice.recordId })));
-    const items = [
+    const allItems = [
       ...recordRows.map((value) => ({ type: 'record', value })),
       ...eventRows.map((value) => ({ type: 'event', value })),
       ...deletedRows.map((value) => ({ type: 'deleted-notice', value })),
     ];
 
+    const items = journalListQuery ? filterCalendarItems(allItems, journalListQuery, { includeDeleted: true }) : allItems;
+    if (journalListQuery && !items.length && allItems.length) {
+      root.innerHTML = emptyState('Ничего не найдено', 'Измените запрос или фильтр.');
+      return;
+    }
     if (!items.length) {
       root.innerHTML = emptyState(historyQuery ? 'История пуста' : 'Список', 'Записей и событий пока нет.');
       if (historyQuery) bindHistorySelection(root, historySelection, items, hiddenKeys, draw);
@@ -949,7 +959,7 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
     }
 
     if (historyQuery) {
-      const ordered = historyItems(items, historyQuery).map((item) => {
+      const ordered = sortCalendarItems(filterCalendarItems(items, historyQuery), historyQuery.sort).map((item) => {
         if (item.type === 'event' || !historyRecordAppearance) return item;
         const historyPresentation = historyRecordAppearance(historyItemRecord(item));
         return { ...item, value: { ...item.value, historyPresentation } };
@@ -962,14 +972,8 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
       return;
     }
 
-    if (mode === 'time') {
-      const ordered = [...items].sort((a, b) => {
-        const left = listItemAppointmentTime(a, 'from');
-        const right = listItemAppointmentTime(b, 'from');
-        if (!Number.isFinite(left)) return Number.isFinite(right) ? 1 : 0;
-        if (!Number.isFinite(right)) return -1;
-        return left - right;
-      });
+    if (mode === 'time' || (journalListQuery?.sort && journalListQuery.sort !== 'default')) {
+      const ordered = sortCalendarItems(items, journalListQuery?.sort === 'newest' ? 'newest' : 'oldest');
       root.innerHTML = v2ListEntries(ordered.map((item) => listItemEntry(item)));
       bindListItems(root, recordRows, eventRows, deletedRows, draw);
       return;
@@ -1017,7 +1021,10 @@ function renderList(root, { records, mode, hiddenKeys, deletedHistory, loadDelet
       draw();
     }
     // A deleted record is acknowledged once only after it is present in List.
-    const ids = [...new Set(items.filter((notice) => !notice.read)
+    const visibleNotices = journalListQuery
+      ? filterCalendarItems(items.map((value) => ({ type: 'deleted-notice', value })), journalListQuery,
+        { includeDeleted: true }).map(({ value }) => value) : items;
+    const ids = [...new Set(visibleNotices.filter((notice) => !notice.read)
       .map((notice) => String(notice.recordId || '')).filter(Boolean))]
       .filter((id) => !deletedHistory.seen.has(id) && !deletedHistory.marking.has(id));
     for (let i = 0; i < ids.length; i += 100) {
@@ -1072,6 +1079,7 @@ export function renderJournal(root, options = {}) {
   const render = () => {
     disposeView();
     disposeView = () => {};
+    options.onViewChange?.(activeView);
     const secondary = activeView === 'list'
       ? viewNavigation({ views: LIST_MODES, activeView: listMode, ariaLabel: 'Режим списка' })
       : '<div data-user-journal-period-navigation></div>';
@@ -1082,9 +1090,6 @@ export function renderJournal(root, options = {}) {
     let rows;
     if (options.historyOnly) {
       rows = [];
-    } else if (options.navigationRoot) {
-      options.navigationRoot.innerHTML = `<div>${primary}</div><div>${secondary}</div>`;
-      rows = Array.from(options.navigationRoot.children);
     } else {
       rows = setV2ZHeaderRows(root, [primary, secondary]);
     }
@@ -1102,6 +1107,7 @@ export function renderJournal(root, options = {}) {
         navigationRoot,
         onChange: (nextDate) => {
           selectedDate = nextDate;
+          options.onDateChange?.(selectedDate);
           render();
         },
       });
@@ -1112,16 +1118,17 @@ export function renderJournal(root, options = {}) {
         onMonthChange: (nextMonth) => {
           const day = Math.min(selectedDate.getDate(), new Date(nextMonth.getFullYear(), nextMonth.getMonth() + 1, 0).getDate());
           selectedDate = new Date(nextMonth.getFullYear(), nextMonth.getMonth(), day);
+          options.onDateChange?.(selectedDate);
         },
         onDateSelect: (nextDate) => {
           selectedDate = nextDate;
           activeView = 'day';
-          options.onViewChange?.(activeView);
+          options.onDateChange?.(selectedDate);
           render();
         },
       });
     } else {
-      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery, onOpenHistoryReceipt: options.onOpenHistoryReceipt, historySelection, historyRecordAppearance: options.historyRecordAppearance });
+      disposeView = renderList(viewRoot, { records: visibleRecords, mode: listMode, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery, journalListQuery: options.journalListQuery, onOpenHistoryReceipt: options.onOpenHistoryReceipt, historySelection, historyRecordAppearance: options.historyRecordAppearance });
       if (secondaryRoot) initViewNavigation(secondaryRoot, {
         views: LIST_MODES,
         activeView: listMode,
@@ -1137,7 +1144,6 @@ export function renderJournal(root, options = {}) {
       activeView,
       onChange: (nextView) => {
         activeView = nextView;
-        options.onViewChange?.(activeView);
         render();
       },
     });

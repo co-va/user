@@ -47,7 +47,7 @@ import {
 import { selectPhotoFile } from '../ui/inputs/index.js';
 import { compactControl, NOTIFICATION_BELL_PATH } from '../ui/buttons/index.js';
 import { selectionCheckbox } from '../ui/selection/index.js';
-import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
+import { setSurfaceHeaderActions, v2ZBody, v2ZHeader } from '../ui/v2/z-layout.js';
 import { syncV2HorizontalAffordances } from '../ui/v2/horizontal-affordance.js';
 import { v2BackIcon } from '../ui/v2/z-affordance.js';
 import { documentTile, documentTiles, openDocumentViewer } from '../ui/documents/index.js';
@@ -94,6 +94,7 @@ const ACCOUNT_ICONS = {
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/>',
   bell: NOTIFICATION_BELL_PATH,
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
   account: '<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 10-4m1 4h7m-3-3 3 3-3 3"/>',
   key: '<circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-3-3 3-3"/>',
   exit: '<path d="M11 4H4v16h7m-1-8h11m-4-4 4 4-4 4"/>',
@@ -367,36 +368,50 @@ function bookingMiniCardAppearance(record, state, projection, past) {
   };
 }
 
+function openPersonalJournalEditor(kind, { records, onEvent, onNote, selectedDate = new Date(), datedNote = false }) {
+  const title = kind === 'event' ? 'Событие' : 'Заметка';
+  const owner = openRecordCreationOwner({ variant: 'x', bottomTitle: title });
+  if (!owner) return;
+  owner.setShellHeader?.(`<div class="record-creation-step-title">${title}</div>`);
+  const date = overviewDayKey(selectedDate.getTime());
+  if (kind === 'note') {
+    createUserNoteFlow({ owner, bottom: true, noteActions: accountNoteActions,
+      targetSource: targetSourceFor(records), onCreated: onNote, ...(datedNote ? { date } : {}) });
+    return;
+  }
+  const today = new Date();
+  const proposed = new Date(today);
+  if (overviewDayKey(today.getTime()) !== date) {
+    proposed.setTime(selectedDate.getTime());
+    proposed.setHours(9, 0, 0, 0);
+  } else {
+    proposed.setMinutes(Math.floor(today.getMinutes() / 30) * 30 + 30, 0, 0);
+    if (proposed.getDate() !== today.getDate() || proposed.getHours() === 23) {
+      proposed.setFullYear(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+      proposed.setHours(9, 0, 0, 0);
+    }
+  }
+  const timeHint = [proposed.getHours(), proposed.getMinutes()].map((value) => String(value).padStart(2, '0')).join(':');
+  createUserEventFlow({ owner, date: overviewDayKey(proposed.getTime()), timeHint, chooseDate: true,
+    eventActions: accountEventActions, onCreated: onEvent });
+}
+
+function accountCalendarMenu(section, label) {
+  return `<div class="user-overview-actions">${accountMenu('more', label, [
+    accountOption(`${section}-book`, 'Записаться'),
+    accountOption(`${section}-event`, 'Создать событие'),
+    accountOption(`${section}-note`, 'Создать заметку'),
+  ].join(''))}</div>`;
+}
+
 function renderAccountMenu(root, state, handlers) {
   const records = () => state.accountRecords;
-  const create = (kind) => {
-    const owner = openRecordCreationOwner({ variant: 'x', bottomTitle: kind === 'event' ? 'Событие' : 'Заметка' });
-    if (!owner) return;
-    const today = new Date();
-    const date = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
-    if (kind === 'event') {
-      owner.setShellHeader?.('<div class="record-creation-step-title">Событие</div>');
-      const proposed = new Date(today);
-      proposed.setMinutes(Math.floor(today.getMinutes() / 30) * 30 + 30, 0, 0);
-      if (proposed.getDate() !== today.getDate() || (proposed.getHours() === 23 && proposed.getMinutes() >= 30)) {
-        proposed.setFullYear(today.getFullYear(), today.getMonth(), today.getDate() + 1);
-        proposed.setHours(9, 0, 0, 0);
-      }
-      const timeHint = [proposed.getHours(), proposed.getMinutes()].map((value) => String(value).padStart(2, '0')).join(':');
-      createUserEventFlow({ owner, date: overviewDayKey(proposed.getTime()), timeHint, chooseDate: true,
-        eventActions: accountEventActions, onCreated: (created) => renderEvents(created.id) });
-    } else {
-      owner.setShellHeader?.('<div class="record-creation-step-title">Заметка</div>');
-      createUserNoteFlow({ owner, bottom: true, noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: () => renderNotes() });
-    }
-  };
+  const create = (kind) => openPersonalJournalEditor(kind, {
+    records, onEvent: (created) => renderEvents(created.id), onNote: renderNotes,
+  });
   renderHShell(root, state, handlers, {
     home: true,
-    tools: `${accountProfileControl()}<div class="user-overview-actions">${accountMenu('more', 'Действия обзора', [
-      accountOption('overview-book', 'Записаться'),
-      accountOption('overview-event', 'Создать событие'),
-      accountOption('overview-note', 'Создать заметку'),
-    ].join(''))}</div>`,
+    tools: accountProfileControl() + accountCalendarMenu('overview', 'Действия обзора'),
     body: `<p data-user-h-record-status role="status" hidden></p>
     <div class="user-overview-content"><div data-user-overview-notes></div><div data-user-overview-bookings></div><div data-user-overview-events></div><div data-user-overview-programs></div></div>`,
     menuActions: {
@@ -1103,9 +1118,10 @@ const HISTORY_SORT = [
   ['newest', 'Сначала новые'], ['oldest', 'Сначала старые'],
 ];
 
-function accountListQuery({ section, placeholder, status = '' }) {
-  const label = section === 'contact' ? 'Поиск по имени, телефону или email' : 'Поиск в истории';
-  return `<form class="user-account-query user-${section}-search" data-user-${section}-search role="search">
+function accountListQuery({ section, placeholder, status = '', hidden = false }) {
+  const label = section === 'contact' ? 'Поиск по имени, телефону или email'
+    : section === 'journal' ? 'Поиск в журнале' : 'Поиск в истории';
+  return `<form class="user-account-query user-${section}-search" data-user-${section}-search role="search"${hidden ? ' hidden' : ''}>
     <div class="ui-header-query">
       <div class="ui-search-field">${field({ name: section === 'contact' ? 'accountContactSearch' : 'accountHistorySearch', type: 'search', placeholder, autocomplete: 'off', data: `data-account-${section}-search aria-label="${escapeHtml(label)}"` })}</div>
       <div data-user-${section}-filter>${accountMenu('filter', 'Фильтр', '', { compact: true })}</div>
@@ -1114,12 +1130,12 @@ function accountListQuery({ section, placeholder, status = '' }) {
   </form>`;
 }
 
-function bindHistoryQuery(root, menuActions, query, refresh) {
-  const toolbar = root.querySelector('[data-user-history-search]');
+function bindCalendarQuery(root, menuActions, query, refresh, { section = 'history', sorts = HISTORY_SORT } = {}) {
+  const toolbar = root.querySelector(`[data-user-${section}-search]`);
   const drawOptions = (key, values) => {
-    const owner = toolbar.querySelector(`[data-user-history-${key}]`);
+    const owner = toolbar.querySelector(`[data-user-${section}-${key}]`);
     owner.querySelector('[data-user-h-dropdown]').innerHTML = values.map(([value, label]) => {
-      const action = `history-${key}-${value}`;
+      const action = `${section}-${key}-${value}`;
       menuActions[action] = () => {
         if (query[key] === value) return;
         query[key] = value;
@@ -1132,8 +1148,8 @@ function bindHistoryQuery(root, menuActions, query, refresh) {
     owner.querySelector('[data-user-h-menu-toggle]').classList.toggle('is-active', query[key] !== values[0][0]);
   };
   drawOptions('filter', HISTORY_FILTERS);
-  drawOptions('sort', HISTORY_SORT);
-  const input = toolbar.querySelector('[data-account-history-search]');
+  drawOptions('sort', sorts);
+  const input = toolbar.querySelector(`[data-account-${section}-search]`);
   input.addEventListener('input', () => {
     query.text = input.value;
     refresh();
@@ -1146,13 +1162,24 @@ function bindHistoryQuery(root, menuActions, query, refresh) {
 
 function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
   const historyQuery = history ? { text: '', filter: 'all', sort: 'newest' } : null;
-  const menuActions = {};
+  const journalListQuery = history ? null : { text: '', filter: 'all', sort: 'default' };
+  const create = (kind) => openPersonalJournalEditor(kind, {
+    records: () => state.accountRecords, selectedDate: state.accountJournalDate, datedNote: true,
+    onEvent: () => journalRoot.userJournalRefresh?.(), onNote: () => journalRoot.userJournalRefresh?.(),
+  });
+  const menuActions = history ? {} : {
+    'journal-book': () => window.dispatchEvent(new CustomEvent('cova:user-record-open-contacts')),
+    'journal-event': () => create('event'),
+    'journal-note': () => create('note'),
+  };
   renderHShell(root, state, handlers, {
     title: history ? 'История' : 'Личный журнал',
     menuActions,
     home: !history,
     showBack: !history,
-    tools: history ? '' : accountProfileControl(),
+    tools: history ? '' : accountProfileControl()
+      + accountControl('info', 'О личном журнале', 'data-user-journal-info')
+      + accountCalendarMenu('journal', 'Действия журнала'),
     body: history
       ? `<div class="user-history-screen">
         ${accountListQuery({ section: 'history', placeholder: 'Поиск по истории' })}
@@ -1167,10 +1194,18 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
         </div>
         <section class="user-h-history"><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>
       </div>`
-      : `<p class="user-h-journal-note">Это твой календарь, не расписание специалиста.</p>
-        <section class="user-h-journal"><div data-user-h-journal-nav></div><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>`,
+      : `<section class="v2-z user-h-journal" data-v2-z data-v2-dismissible="false">
+        ${v2ZHeader()}
+        ${accountListQuery({ section: 'journal', placeholder: 'Поиск по журналу', hidden: true })}
+        ${v2ZBody('<p data-user-h-record-status hidden></p><div data-account-journal-root></div>')}
+      </section>`,
   });
   const journalRoot = root.querySelector('[data-account-journal-root]');
+  const journalToolbar = root.querySelector('[data-user-journal-search]');
+  root.querySelector('[data-user-journal-info]')?.addEventListener('click', () => openNotice({
+    title: 'Личный журнал',
+    message: 'Это ваш календарь, а не расписание специалиста. В нём видны ваши записи на услуги: когда, куда и к кому идти. Добавляйте свои события и заметки, чтобы держать планы в одном месте. Можно смотреть день, месяц или список, искать записи и отбирать нужное фильтром.',
+  }));
   const historyNotes = root.querySelector('[data-user-history-notes]');
   const historyVenues = history ? (state.overviewVenues ||= new Map()) : null;
   const requestedHistoryVenues = new Set();
@@ -1211,7 +1246,9 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     } : null,
     historySelectionToolbar: history ? root.querySelector('[data-history-selection-toolbar]') : null,
     historyRecordAppearance: history ? historyRecordAppearance : null,
-    navigationRoot: root.querySelector('[data-user-h-journal-nav]'),
+    journalListQuery,
+    onViewChange: journalToolbar ? (view) => { journalToolbar.hidden = view !== 'list'; } : null,
+    onDateChange: history ? null : (date) => { state.accountJournalDate = date; },
     initialView: history ? 'list' : undefined,
     initialDate: state.accountJournalDate instanceof Date ? state.accountJournalDate : undefined,
     records: () => (Array.isArray(state.accountRecords) ? state.accountRecords : []).map((record) => ({
@@ -1243,7 +1280,12 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
     drawNotes();
     void loadAccountNotes().then(drawNotes).catch(() => {});
   }
-  if (historyQuery) bindHistoryQuery(root, menuActions, historyQuery, () => {
+  if (journalListQuery) bindCalendarQuery(root, menuActions, journalListQuery, () => {
+    const body = journalRoot.closest('[data-v2-z-body]');
+    if (body) body.scrollTop = 0;
+    journalRoot.userJournalRefresh?.();
+  }, { section: 'journal', sorts: [['default', 'По умолчанию'], ...HISTORY_SORT] });
+  if (historyQuery) bindCalendarQuery(root, menuActions, historyQuery, () => {
     journalRoot.closest('.user-h-history').scrollTop = 0;
     journalRoot.userJournalRefresh?.();
   });

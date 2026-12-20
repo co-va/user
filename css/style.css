@@ -245,13 +245,16 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   border: 1px solid currentColor;
   border-radius: 5px;
 }
-.user-h-journal {
-  color: #25272a;
-  background: #f5f5f3;
-  border-radius: 14px;
-  padding: 10px;
+.user-h-body:has(> .user-h-journal) { padding: 0; overflow: hidden; }
+.user-h-journal { --v2-z-viewport-overscan: 0px; }
+.user-h-journal:not(:has([data-record-creation-flow])) > [data-v2-z-header] > [data-v2-z-dismiss] { visibility: hidden; }
+.user-journal-search { position: relative; z-index: 19; }
+.user-journal-search .ui-header-query .ui-compact-control { color: var(--v2-ink); }
+.user-journal-search .ui-header-query .ui-compact-control.is-active { color: #fff; background: var(--surface-dark); }
+.user-h-shell:has(.user-h-journal) > [data-v2-y-host]:not([hidden]) { padding-bottom: 6px; }
+.user-h-shell:has(.user-h-journal) > [data-v2-y-host] .note-reels__rail {
+  overflow-y: hidden; overscroll-behavior: none; touch-action: pan-x pinch-zoom;
 }
-.user-h-journal-note { margin: 0 0 10px; }
 /* Installed iPhone apps can keep the system overlay from their original
    install. Leave a plain H strip above content even on that installation. */
 @supports (-webkit-touch-callout: none) {
