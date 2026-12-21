@@ -29,7 +29,7 @@ const SURFACE_HEADER_CONTENT_STYLE = [
   'flex:1 1 auto',
   'padding-left:18px',
   'display:flex',
-  'flex-direction:var(--v2-surface-header-direction,column)',
+  'flex-direction:column',
   'gap:var(--v2-surface-header-spacing)',
 ].join(';');
 

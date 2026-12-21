@@ -237,42 +237,23 @@ export async function searchGlobalAccountContacts(phone) {
   );
 }
 
-let contactReadToken = '';
-const contactReadsInFlight = new Map();
-
-function sharedContactRead(path, fallback) {
-  const token = getAccountToken();
-  if (contactReadToken !== token) {
-    contactReadsInFlight.clear();
-    contactReadToken = token;
-  }
-  if (contactReadsInFlight.has(path)) return contactReadsInFlight.get(path);
-  const pending = accountRequest(path, { auth: true }, fallback)
-    .finally(() => { if (contactReadsInFlight.get(path) === pending) contactReadsInFlight.delete(path); });
-  contactReadsInFlight.set(path, pending);
-  return pending;
+export async function getGlobalAccountContact(tenantId) {
+  return jsonResponse(
+    await request(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}`, { auth: true }),
+    'Не удалось открыть контакт',
+  );
 }
 
-export function getGlobalAccountContact(tenantId) {
-  return sharedContactRead(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}`, 'Не удалось открыть контакт');
-}
-
-export async function getGlobalContactWorkplaceHistory(tenantId, workplaceKey, knownAccountRecords = null, { onScopedHistory } = {}) {
+export async function getGlobalContactWorkplaceHistory(tenantId, workplaceKey, knownAccountRecords = null) {
   const tenant = String(tenantId || '').trim();
   const workplace = String(workplaceKey || '').trim();
-  const records = Array.isArray(knownAccountRecords) ? knownAccountRecords : getGlobalAccountRecords().catch(() => []);
-  const scoped = sharedContactRead(
-    `/account/contacts/${encodeURIComponent(tenant)}/workplaces/${encodeURIComponent(workplace)}/history`,
-    'Не удалось загрузить историю пространства',
-  ).then((history) => {
-    if (!Array.isArray(knownAccountRecords)) onScopedHistory?.(mergeWorkplaceHistory(history, [], tenant, workplace));
-    return history;
-  });
-  const [history, accountRecords] = await Promise.all([scoped, records]);
-  return mergeWorkplaceHistory(history, accountRecords, tenant, workplace);
-}
-
-function mergeWorkplaceHistory(history, accountRecords, tenant, workplace) {
+  const [history, accountRecords] = await Promise.all([
+    jsonResponse(
+      await request(`/account/contacts/${encodeURIComponent(tenant)}/workplaces/${encodeURIComponent(workplace)}/history`, { auth: true }),
+      'Не удалось загрузить историю пространства',
+    ),
+    Array.isArray(knownAccountRecords) ? knownAccountRecords : getGlobalAccountRecords().catch(() => []),
+  ]);
 
   const merged = new Map();
   for (const record of Array.isArray(history) ? history : []) {
@@ -340,24 +321,6 @@ export async function getGlobalAccountRecords() {
       accountRecordsInFlightToken = '';
     }
   }
-}
-
-export async function getContactNotificationChannels(tenantId) {
-  const response = await request(`/account/contacts/${encodeURIComponent(tenantId)}/notification-channels`, { auth: true });
-  // An older Core does not yet expose the contact-control route.
-  if (response.status === 404) return null;
-  return jsonResponse(response, 'Не удалось загрузить каналы уведомлений');
-}
-
-export async function setContactNotificationChannel(tenantId, channel, enabled) {
-  return jsonResponse(
-    await request(`/account/contacts/${encodeURIComponent(tenantId)}/notification-channels/${encodeURIComponent(channel)}`, {
-      auth: true,
-      method: 'PUT',
-      body: JSON.stringify({ enabled }),
-    }),
-    'Не удалось сохранить настройку уведомлений',
-  );
 }
 
 export async function getAccountConsentState(tenantId) {

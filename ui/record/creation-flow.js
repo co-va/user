@@ -3,11 +3,8 @@ import { modal, mountModal } from '../modals/index.js';
 import { actionBlock } from '../page/page.js';
 import { timeSlots } from '../time/index.js';
 import { setSurfaceHeaderActions, setV2ZHeaderRows } from '../v2/z-layout.js';
-import { v2BackIcon } from '../v2/z-affordance.js';
 
 const STEP_TITLES = {
-  mode: 'Как оформить запись?',
-  participants: 'Данные участников',
   workplace: 'Выбор пространства',
   procedures: 'Выбор процедур',
   date: 'Выбор даты',
@@ -54,13 +51,12 @@ export function recordCreationTimeRows(items = [], {
   });
 }
 
-function flowMarkup({ bottomBack = false, headingInForm = false } = {}) {
-  return `<div class="record-creation-flow" data-record-creation-flow${headingInForm ? ' data-record-heading-in-form' : ''}>
-    ${headingInForm ? '' : `<div class="modal-title record-creation-flow__title">
-      ${bottomBack ? `<button type="button" class="record-creation-flow__back" data-record-creation-x-back aria-label="Назад">${v2BackIcon()}</button>` : ''}
+function flowMarkup() {
+  return `<div class="record-creation-flow" data-record-creation-flow>
+    <div class="modal-title record-creation-flow__title">
       <div data-record-creation-step-header></div>
       <h2 data-record-creation-title></h2>
-    </div>`}
+    </div>
     <div class="record-creation-flow__body" data-record-creation-body></div>
     <div class="record-creation-flow__action" data-record-creation-action></div>
   </div>`;
@@ -72,14 +68,9 @@ export function openRecordCreationOwner({
   bodyRoot = null,
   variant = 'q',
   bottomTitle = '',
-  journalLayout = false,
-  bottomBack = false,
-  headingInForm = false,
 } = {}) {
   const inline = Boolean(surfaceRoot && bodyRoot);
   const bottom = !inline && variant === 'x';
-  const technical = !inline && variant === 'technical';
-  const internalActions = bottom || technical;
   let layer = null;
   let savedHeader = null;
   let savedBody = null;
@@ -95,30 +86,17 @@ export function openRecordCreationOwner({
     while (inlineHeaderHost.firstChild) savedHeader.append(inlineHeaderHost.firstChild);
     savedBody = document.createDocumentFragment();
     while (bodyRoot.firstChild) savedBody.append(bodyRoot.firstChild);
-    bodyRoot.innerHTML = flowMarkup({ headingInForm });
+    bodyRoot.innerHTML = flowMarkup();
     layer = bodyRoot;
   } else {
-    layer = mountModal(document.body, modal(flowMarkup({ bottomBack: internalActions && bottomBack, headingInForm }), {
-      variant: technical ? 'technical' : bottom ? 'x' : 'q',
-      surface: technical ? '' : 'app',
-      title: internalActions ? bottomTitle : '',
-      className: technical ? 'record-creation-technical' : bottom ? (journalLayout ? 'record-creation-x' : 'user-overview-event-x') : 'record-creation-q',
+    layer = mountModal(document.body, modal(flowMarkup(), {
+      variant: bottom ? 'x' : 'q',
+      surface: 'app',
+      title: bottom ? bottomTitle : '',
+      className: bottom ? 'user-overview-event-x' : 'record-creation-q',
     }));
   }
   if (!layer) return null;
-  if (technical) {
-    const paper = layer.querySelector('.v2-layer--technical');
-    const back = paper?.querySelector('[data-record-creation-x-back]');
-    const heading = paper?.querySelector('[data-record-creation-title]');
-    const close = paper?.querySelector('[data-modal-close]');
-    if (heading && close) {
-      const header = document.createElement('header');
-      header.className = 'v2-layer__technical-header';
-      if (back) header.append(back);
-      header.append(heading, close);
-      paper.prepend(header);
-    }
-  }
 
   let committed = false;
   let closed = false;
@@ -166,10 +144,7 @@ export function openRecordCreationOwner({
     inlineDismissControl?.addEventListener('click', inlineDismissHandler, true);
   } else {
     layer.v2Back = invokeBack;
-    if (!technical) layer.querySelector('[data-modal-close]')?.addEventListener('click', handleBackControl, true);
-    layer.querySelector('[data-record-creation-x-back]')?.addEventListener('click', (event) => {
-      if (!handleBackControl(event)) layer.v2Close?.();
-    });
+    layer.querySelector('[data-modal-close]')?.addEventListener('click', handleBackControl, true);
     layer.v2Close = () => {
       if (!layer.isConnected) return;
       const cancelled = !committed;
@@ -180,11 +155,11 @@ export function openRecordCreationOwner({
 
   const headerHost = inline ? null : layer.querySelector('[data-v2-q-header-content]');
   const titleHost = layer.querySelector('[data-record-creation-title]');
-  const titleWrap = layer.querySelector('.record-creation-flow__title');
+  const titleWrap = titleHost?.closest('.record-creation-flow__title') || null;
   const bodyHost = layer.querySelector('[data-record-creation-body]');
   const actionHost = layer.querySelector('[data-record-creation-action]');
-  const inlineStepHeaderHost = inline || internalActions ? layer.querySelector('[data-record-creation-step-header]') : null;
-  if (headerHost && !headingInForm) {
+  const inlineStepHeaderHost = inline || bottom ? layer.querySelector('[data-record-creation-step-header]') : null;
+  if (headerHost) {
     headerHost.innerHTML = '<div data-record-creation-shell-header></div><h2 class="v2-q-title" data-record-creation-header-title hidden></h2><div data-record-creation-step-header></div>';
   }
   const shellHeaderHost = headerHost?.querySelector('[data-record-creation-shell-header]') || null;
@@ -199,22 +174,18 @@ export function openRecordCreationOwner({
     secondaryActions = [],
     action = null,
   } = {}) => {
-    if (!bodyHost || !actionHost) return null;
+    if (!bodyHost || !actionHost || !titleHost) return null;
     layer.dataset.recordCreationStep = String(step || '');
-    const firstContactStep = step === 'mode' || (!technical && step === 'contact');
-    const back = internalActions ? layer.querySelector('[data-record-creation-x-back]') : layer.querySelector('[data-modal-close]');
-    if (back) back.hidden = firstContactStep;
     if (stepHeaderHost) stepHeaderHost.innerHTML = String(header || '');
     const resolvedTitle = title === false ? '' : resolveRecordCreationTitle(step, title);
     if (headerTitleHost) {
       headerTitleHost.textContent = resolvedTitle;
       headerTitleHost.hidden = !resolvedTitle;
-      if (titleHost) titleHost.textContent = '';
+      titleHost.textContent = '';
       if (titleWrap) titleWrap.hidden = true;
-    } else if (titleHost) {
+    } else {
       titleHost.textContent = resolvedTitle;
-      if (titleWrap) titleWrap.hidden = technical ? !String(header || '').trim()
-        : !(bottom && bottomBack && !firstContactStep) && !resolvedTitle && !String(header || '').trim();
+      if (titleWrap) titleWrap.hidden = !resolvedTitle && !String(header || '').trim();
     }
     bodyHost.innerHTML = body;
 
@@ -228,10 +199,10 @@ export function openRecordCreationOwner({
       className: 'ui-button--header-action',
     });
     const headerRow = setSurfaceHeaderActions(inline ? surfaceRoot : layer,
-      internalActions ? '' : items.filter((item) => !destructive(item)).map(renderButton).join(''));
-    const footer = (internalActions ? items : items.filter(destructive)).map(renderButton).join('');
-    actionHost.innerHTML = footer ? actionBlock(footer, { className: internalActions ? 'user-event-x-actions' : 'ui-surface-destructive-actions' }) : '';
-    const actionRoot = internalActions || destructive(action || {}) ? actionHost : headerRow;
+      bottom ? '' : items.filter((item) => !destructive(item)).map(renderButton).join(''));
+    const footer = (bottom ? items : items.filter(destructive)).map(renderButton).join('');
+    actionHost.innerHTML = footer ? actionBlock(footer, { className: bottom ? 'user-event-x-actions' : 'ui-surface-destructive-actions' }) : '';
+    const actionRoot = bottom || destructive(action || {}) ? actionHost : headerRow;
     return {
       layer,
       header: stepHeaderHost,
@@ -244,7 +215,6 @@ export function openRecordCreationOwner({
     layer,
     render,
     setShellHeader(content = '') {
-      if (headingInForm) return null;
       if (inline) {
         const existing = inlineHeaderHost.querySelector(':scope > [data-v2-header-actions]');
         const rows = setV2ZHeaderRows(surfaceRoot, [String(content || '')]);

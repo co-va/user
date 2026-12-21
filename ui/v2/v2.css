@@ -256,15 +256,15 @@
 }
 .v2-layer--standard{container-name:ui-action-surface;container-type:inline-size;inset:0;padding:20px 18px 24px;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--v2-z-radius) 0 0 0;box-shadow:0 12px 32px rgba(0,0,0,.20);animation:v2-standard-in .24s ease-out both;transform:translateX(var(--v2-layer-drag-x,0));touch-action:pan-y}
 .v2-layer--bottom{container-name:ui-action-surface;container-type:inline-size;left:0;right:0;bottom:0;max-height:52%;padding:max(24px,var(--v2-layer-gesture-size)) 18px calc(20px + env(safe-area-inset-bottom));border-radius:0;box-shadow:0 -12px 30px rgba(0,0,0,.16);animation:v2-bottom-in .22s ease-out both;transform:translateY(var(--v2-layer-drag-y,0))}
-/* Technical paper fits its content until the shared cap; long bodies scroll inside. */
+/* All technical modals are the same floating paper over H.
+   They never grow with text; only their inner body is scrollable. */
 .v2-layer--technical{
   background:var(--v2-white,#fff);
   top:50%;left:50%;
   width:min(calc(100% - 52px),760px);
-  --v2-technical-cap: min(78dvh, 720px, calc(100dvh - 72px));
-  height:auto;
-  min-height:min(160px, var(--v2-technical-cap));
-  max-height:var(--v2-technical-cap);
+  height:min(78dvh,720px,calc(100dvh - 72px));
+  max-height:calc(100dvh - 72px);
+  min-height:0;
   padding:0;
   display:flex;flex-direction:column;overflow:hidden;
   border-radius:0;
@@ -284,18 +284,6 @@
   position:absolute;top:12px;right:12px;z-index:5;
   flex:none;background:#fff
 }
-.v2-layer__technical-header{
-  flex:0 0 auto;display:flex;align-items:center;gap:8px;
-  padding:12px 20px 0;
-}
-.v2-layer__technical-header>h2{
-  flex:1 1 auto;min-width:0;margin:0;
-  font-size:20px;line-height:1.2;font-weight:650
-}
-.v2-layer__technical-header>.v2-layer__close{
-  position:static;flex:0 0 38px;display:grid;place-items:center;padding:0
-}
-.v2-layer__technical-header+.v2-layer__technical-body{padding-top:12px}
 .v2-layer.is-dragging{animation:none;transition:none}.v2-layer.is-dismissing{animation:none;transition:transform .15s ease-in}
 .v2-layer__gesture-zone{position:absolute;z-index:4;left:0;right:0;height:var(--v2-layer-gesture-size);touch-action:none}.v2-layer__gesture-zone--top{bottom:0}.v2-layer__gesture-zone--bottom{top:0}
 .v2-layer__close{position:absolute;top:12px;right:12px;width:38px;height:38px;border:0;border-radius:0;background:transparent;color:var(--v2-ink);font-size:24px}.v2-layer__header{padding-right:48px;margin-bottom:18px}.v2-layer__header h2{margin:0;font-size:23px;line-height:1.1}

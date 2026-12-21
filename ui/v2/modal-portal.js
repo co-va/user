@@ -58,10 +58,7 @@ function mountV2ModalPortal(host, app = null) {
     let geometry = v2ModalPortalGeometry(hostRect, layoutViewport);
     if (qLayer && app) {
       geometry = v2ModalPortalGeometry(appRect, layoutViewport);
-      const header = app.querySelector?.('[data-v2-header]');
-      // On H, Q covers secondary actions without covering the title row.
-      const coveredRow = header?.querySelector(':scope > [data-v2-q-cover-row]');
-      const headerBottom = coveredRow?.getBoundingClientRect().top ?? header?.getBoundingClientRect().bottom;
+      const headerBottom = app.querySelector?.('[data-v2-header]')?.getBoundingClientRect?.().bottom;
       const qGeometry = v2QModalPortalGeometry(appRect, layoutViewport, { headerBottom });
       portal.style.setProperty('--v2-q-top', `${Math.max(0, qGeometry.top - geometry.top)}px`);
       portal.style.setProperty('--v2-q-left', `${Math.max(0, qGeometry.left - geometry.left)}px`);
