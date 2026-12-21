@@ -749,6 +749,11 @@ try {
   }
   const journalNote = yNotes.locator('[data-note-reel="today-journal-note"]');
   await journalNote.waitFor({ state: 'visible' });
+  await journalNote.click();
+  const noteTitle = page.locator('[data-user-note-view] .note-sticker--full .note-sticker__title');
+  await noteTitle.waitFor({ timeout: 5000 });
+  assert.equal(await noteTitle.evaluate((node) => getComputedStyle(node).fontSize), '16px');
+  await noteTitle.evaluate((node) => node.closest('[data-v2-layer-kind]').v2Close());
   assert.equal(await yNotes.locator('[data-note-reel]').count(), 1, 'Undated note uses its creation day, not the scheduled note created today');
   const marker = journalBody.locator('[data-time-now]');
   await marker.waitFor();
