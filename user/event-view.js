@@ -45,11 +45,21 @@ export function userEventSticker(event, { action = '', inlineMoment = false, int
   </${tag}>`;
 }
 
-export function openUserEventPreviewS(event) {
+export function openUserEventPreviewS(event, { eventActions, onChanged = () => {} } = {}) {
   if (!event) return null;
-  return mountModal(document.body, modal(userEventSticker(event, { inlineMoment: true }), {
+  const action = eventActions && event.id ? button('<span aria-hidden="true">⋯</span>', {
+    className: 'ui-button--header-action user-event-preview__menu',
+    data: 'data-user-event-preview-menu aria-expanded="false"', aria: 'Действия события',
+  }) : '';
+  const layer = mountModal(document.body, modal(userEventSticker(event, { action, inlineMoment: true }), {
     variant: 's', surface: 'app', title: 'Событие', className: 'user-overview-event-preview-s',
   }));
+  const control = layer?.querySelector('[data-user-event-preview-menu]');
+  control?.addEventListener('click', () => openUserEventActions(control, event, {
+    eventActions,
+    onChanged: () => { layer.v2Close?.(); onChanged(); },
+  }));
+  return layer;
 }
 
 export function confirmUserEventRemoval(eventId, eventActions, onRemoved) {

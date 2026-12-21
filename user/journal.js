@@ -337,6 +337,11 @@ function openDayAction({ day, from, targetSource, rerender, onNoteCreated }) {
   });
 }
 
+function openJournalEventPreview(event, rerender) {
+  const preview = openUserEventPreviewS(event, { eventActions: accountEventActions, onChanged: rerender });
+  if (preview) void markPersonalEntitySeen('event', eventId(event));
+}
+
 function renderDay(root, { date, records, navigationRoot, onChange, openRecord, onNoteCreated }) {
   if (navigationRoot) initDateNavigator(navigationRoot, { date, onChange });
   const day = dateKey(date);
@@ -365,7 +370,7 @@ function renderDay(root, { date, records, navigationRoot, onChange, openRecord, 
         const id = String(usageId || '');
         const event = eventById.get(id);
         if (event) {
-          if (openUserEventPreviewS(event)) void markPersonalEntitySeen('event', id);
+          openJournalEventPreview(event, rerender);
           return;
         }
         const record = recordById.get(id);
@@ -590,7 +595,7 @@ function lightEventFill(event = {}) {
 function eventListEntry(event) {
   const id = eventId(event);
   const title = String(event?.title || '').trim() || 'Событие';
-  const card = journalListCard({
+  return journalListCard({
     label: 'Событие',
     title,
     date: event?.date,
@@ -601,12 +606,6 @@ function eventListEntry(event) {
     data: id ? `data-user-journal-event="${escapeHtml(id)}"` : '',
     aria: id ? `Открыть событие ${title}` : '',
   });
-  if (!id) return card;
-  const actions = button('<span aria-hidden="true">⋯</span>', {
-    className: 'user-journal-event-menu ui-button--header-action', variant: 'secondary',
-    data: `data-user-journal-event-menu="${escapeHtml(id)}" aria-expanded="false"`, aria: 'Действия события',
-  });
-  return `<div class="user-journal-event-row">${card}${actions}</div>`;
 }
 function deletedNoticeEntry(notice = {}) {
   return listEntry({ ...notice, id: notice.recordId, deleted: true });
@@ -683,16 +682,8 @@ function bindListItems(root, records, events, deletedNotices, rerender, onOpenHi
   const eventById = new Map(events.map((event) => [eventId(event), event]).filter(([id]) => Boolean(id)));
   root.querySelectorAll('[data-user-journal-event]').forEach((node) => node.addEventListener('click', () => {
     const event = eventById.get(String(node.dataset.userJournalEvent || ''));
-    if (openUserEventPreviewS(event)) void markPersonalEntitySeen('event', eventId(event));
+    openJournalEventPreview(event, rerender);
   }));
-  root.querySelectorAll('[data-user-journal-event-menu]').forEach((control) => {
-    control.addEventListener('click', () => {
-      const item = eventById.get(control.dataset.userJournalEventMenu);
-      if (item) openUserEventActions(control, item, {
-        eventActions: accountEventActions, onChanged: rerender, clipRoot: control.closest('[data-v2-z-body]'),
-      });
-    });
-  });
   root.querySelectorAll('[data-user-history-event] [data-user-event-sticker]').forEach((card) => {
     card.addEventListener('click', () => {
       const key = card.dataset.userEventSticker;

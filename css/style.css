@@ -251,11 +251,6 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-journal-search { position: relative; z-index: 19; }
 .user-journal-slot-actions { display: grid; gap: 8px; width: min(100%, 300px); margin-inline-start: auto; }
 .v2-layer--bottom .user-journal-slot-actions > button.ui-button { inline-size: 100%; }
-.user-journal-event-row { position: relative; min-width: 0; }
-.user-journal-event-row > .user-journal-event-menu {
-  position: absolute; inset-inline-end: 8px; inset-block-end: 8px; padding: 0;
-  inline-size: var(--ui-header-action-size); min-inline-size: var(--ui-header-action-size);
-}
 .user-journal-record-x .record-confirmation-view__card { margin-inline: auto; }
 .user-h-journal .user-journal-search .ui-header-query .ui-compact-control { color: var(--surface-dark); }
 .user-h-journal .user-journal-search .ui-header-query .ui-compact-control.is-active { color: #fff; background: var(--surface-dark); }
@@ -335,7 +330,8 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   overflow: hidden; font-size: 13px; line-height: 1.25;
 }
 .user-history-event:has(.ui-selection-checkbox) .note-sticker__title { padding-inline-start: 32px; }
-.user-history-event .ui-button.user-history-event__menu { position: absolute; z-index: 1; inset-block-start: 8px; inset-inline-end: 8px; inline-size: var(--ui-header-action-size); min-inline-size: var(--ui-header-action-size); padding: 0; background: var(--surface-dark); color: var(--active); font-size: 24px; }
+.user-history-event .ui-button.user-history-event__menu,
+.user-overview-event-preview-s .ui-button.user-event-preview__menu { position: absolute; z-index: 1; inset-block-start: 8px; inset-inline-end: 8px; inline-size: var(--ui-header-action-size); min-inline-size: var(--ui-header-action-size); padding: 0; background: var(--surface-dark); color: var(--active); font-size: 24px; }
 .ui-anchored-picker .user-h-option .user-history-menu-icon { font-size: 20px; line-height: 1; }
 
 .ui-anchored-picker .user-h-option[data-history-action] { justify-content: center; text-align: center; }
@@ -419,6 +415,9 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-overview-records-rail > .mini-card { scroll-snap-align: start; }
 .user-overview-event-preview-s .note-sticker--event {
   display: flex; border-radius: var(--radius-card); max-height: none; overflow: visible;
+}
+.user-overview-event-preview-s .note-sticker:has(.user-event-preview__menu) .note-sticker__title {
+  padding-inline-end: var(--ui-header-action-size);
 }
 .user-overview-event-preview-s .note-sticker__text {
   max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere;

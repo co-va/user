@@ -295,6 +295,35 @@ try {
   assert.equal(deletedAppearance.bg, 'rgb(255, 255, 255)');
   assert.equal(deletedAppearance.rows, actual.normal.rows);
 
+  const eventRow = page.locator('.journal-list-event[data-user-journal-event="event-gray"]');
+  assert.equal(await eventRow.getByRole('button', { name: 'Действия события' }).count(), 0);
+  assert.equal(await page.locator('[data-user-journal-event-menu]').count(), 0);
+  await eventRow.click();
+  const eventPreview = page.locator('.user-overview-event-preview-s');
+  const eventMenu = eventPreview.locator('.note-sticker--event [data-user-event-preview-menu]');
+  await eventMenu.waitFor({ timeout: 5000 });
+  assert.equal(await eventMenu.evaluate((button) => {
+    const card = button.closest('.note-sticker').getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    const style = getComputedStyle(button);
+    const colorProbe = document.createElement('span');
+    colorProbe.style.color = 'var(--surface-dark)';
+    button.append(colorProbe);
+    const dark = getComputedStyle(colorProbe).color;
+    colorProbe.remove();
+    return Math.abs(card.right - rect.right - 8) < 1 && Math.abs(rect.top - card.top - 8) < 1
+      && style.backgroundColor === dark && button.textContent.trim() === '⋯';
+  }), true, 'Event menu sits on the top-right of the preview with H background');
+  await eventMenu.click();
+  const eventActions = page.locator('[data-anchored-picker]');
+  await eventActions.getByRole('button', { name: 'Редактировать' }).waitFor({ timeout: 5000 });
+  await eventActions.getByRole('button', { name: 'Удалить' }).waitFor({ timeout: 5000 });
+  await eventActions.getByRole('button', { name: 'Редактировать' }).click();
+  const eventEditor = page.locator('[data-user-event-edit-form]');
+  await eventEditor.waitFor({ timeout: 5000 });
+  assert.equal(await eventEditor.locator('[name="title"]').inputValue(), 'Рабочее событие');
+  await eventEditor.evaluate((form) => form.closest('[data-v2-layer-kind]').v2Close());
+
   // Journal opens the SAME record mini-card as booking confirmation, in X.
   // The Repeat icon is INSIDE that card. No delete/hide action exists here.
   await page.locator('.journal-list-record--active').filter({ hasText: 'Стрижка-женская' }).click();
