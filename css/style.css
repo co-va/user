@@ -419,8 +419,17 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-event-preview .note-sticker--event {
   display: flex; border-radius: var(--radius-card); max-height: none; overflow: visible;
 }
+.user-event-preview .note-sticker--event .note-sticker__title { font-size: 16px; }
+.user-event-preview .note-sticker:has(.user-event-preview__menu) {
+  padding: 10px 14px 14px;
+  gap: 8px;
+}
 .user-event-preview .note-sticker:has(.user-event-preview__menu) .note-sticker__title {
-  padding-inline-end: var(--ui-header-action-size);
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  min-block-size: 44px;
+  padding-inline-end: calc(var(--ui-header-action-size) + 8px);
 }
 .user-event-preview .note-sticker__text {
   max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere;
