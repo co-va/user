@@ -1206,16 +1206,18 @@ try {
   const back = booking.getByRole('button', { name: 'Назад', exact: true });
   assert.deepEqual(await back.evaluate((node) => {
     const cancel = node.parentElement.querySelector('[data-modal-close]');
-    const a = node.getBoundingClientRect(), b = cancel.getBoundingClientRect();
-    const sheet = node.parentElement.getBoundingClientRect();
+    const title = node.parentElement.querySelector('h2');
+    const a = node.getBoundingClientRect(), b = cancel.getBoundingClientRect(), c = title.getBoundingClientRect();
+    const sheet = node.parentElement.getBoundingClientRect(), mid = (r) => r.y + r.height / 2;
     return [getComputedStyle(node).backgroundColor, getComputedStyle(node).borderTopWidth,
-      Math.abs((a.y + a.height / 2) - (b.y + b.height / 2)) <= 1,
+      Math.abs(mid(a) - mid(b)) <= 1, Math.abs(mid(a) - mid(c)) <= 1,
       Math.abs((a.left - sheet.left) - (sheet.right - b.right)) <= 1];
-  }), ['rgba(0, 0, 0, 0)', '0px', true, true], 'Back and Close are plain aligned controls on the same technical-modal row');
+  }), ['rgba(0, 0, 0, 0)', '0px', true, true, true], 'Back, title and Close share one technical-modal row');
   await booking.locator('[data-records-procedure]').click();
   await booking.getByRole('button', { name: 'Далее', exact: true }).click();
   await booking.locator('[data-calendar-date="' + tomorrowJournalDate + '"]').click();
   await booking.locator('[data-records-time="09:00"]').click();
+  assert.equal(await booking.locator('.v2-layer__technical-header').getByRole('heading', { name: 'Подтверждение записи' }).count(), 1);
   const confirmation = booking.locator('.record-confirmation-view__card');
   const confirm = booking.getByRole('button', { name: 'Подтвердить', exact: true });
   await page.waitForFunction(() => document.querySelector('[data-records-confirm]')?.disabled === false);

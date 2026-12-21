@@ -183,7 +183,6 @@ export function openRecords({
     const snapshot = stateSnapshot();
     const draw = (quote, pending = false) => owner.render({
       step: 'confirmation',
-      title: false,
       body: (source.confirmation?.(snapshot, quote) || '') + (pending
         ? '<p class="record-contact-query__status" role="status">Уточняем итог…</p>' : ''),
       action: { label: 'Подтвердить', data: 'data-records-confirm', disabled: pending },

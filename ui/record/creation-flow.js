@@ -107,9 +107,14 @@ export function openRecordCreationOwner({
   if (technical) {
     const paper = layer.querySelector('.v2-layer--technical');
     const back = paper?.querySelector('[data-record-creation-x-back]');
-    if (back) {
-      back.classList.add('v2-layer__back');
-      paper.prepend(back);
+    const heading = paper?.querySelector('[data-record-creation-title]');
+    const close = paper?.querySelector('[data-modal-close]');
+    if (heading && close) {
+      const header = document.createElement('header');
+      header.className = 'v2-layer__technical-header';
+      if (back) header.append(back);
+      header.append(heading, close);
+      paper.prepend(header);
     }
   }
 
@@ -173,7 +178,7 @@ export function openRecordCreationOwner({
 
   const headerHost = inline ? null : layer.querySelector('[data-v2-q-header-content]');
   const titleHost = layer.querySelector('[data-record-creation-title]');
-  const titleWrap = titleHost?.closest('.record-creation-flow__title') || null;
+  const titleWrap = layer.querySelector('.record-creation-flow__title');
   const bodyHost = layer.querySelector('[data-record-creation-body]');
   const actionHost = layer.querySelector('[data-record-creation-action]');
   const inlineStepHeaderHost = inline || internalActions ? layer.querySelector('[data-record-creation-step-header]') : null;
@@ -206,7 +211,8 @@ export function openRecordCreationOwner({
       if (titleWrap) titleWrap.hidden = true;
     } else if (titleHost) {
       titleHost.textContent = resolvedTitle;
-      if (titleWrap) titleWrap.hidden = !(bottom && bottomBack && !firstContactStep) && !resolvedTitle && !String(header || '').trim();
+      if (titleWrap) titleWrap.hidden = technical ? !String(header || '').trim()
+        : !(bottom && bottomBack && !firstContactStep) && !resolvedTitle && !String(header || '').trim();
     }
     bodyHost.innerHTML = body;
 
