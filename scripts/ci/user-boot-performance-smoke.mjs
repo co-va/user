@@ -1152,7 +1152,10 @@ try {
   assert.equal(directoryQueries.at(-1), '+79101112233', 'Find a registered professional outside booking targets');
   await booking.getByRole('searchbox').fill('');
   assert.deepEqual(await booking.getByRole('heading', { level: 2 }).allTextContents(), ['Выбор специалиста']);
-  assert.equal(await booking.evaluate((node) => node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind), 'bottom');
+  assert.deepEqual(await booking.evaluate((node) => [
+    node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind, getComputedStyle(node).backgroundColor, getComputedStyle(node).borderRadius,
+  ]), ['technical', 'rgb(255, 255, 255)', '0px']);
+  await booking.evaluate((node) => { window.__bookingTechnicalSheet = node; });
   assert.equal(await booking.locator('[data-records-time]').count(), 0, 'Creating a booking does not commit the tapped Journal time');
   assert.equal(await booking.getByRole('searchbox').count(), 1);
   await booking.locator('[data-user-record-contact="own-pro"]').click();
@@ -1177,6 +1180,7 @@ try {
   const confirmation = booking.locator('.record-confirmation-view__card');
   const confirm = booking.getByRole('button', { name: 'Подтвердить', exact: true });
   await page.waitForFunction(() => document.querySelector('[data-records-confirm]')?.disabled === false);
+  assert.equal(await booking.evaluate((node) => node === window.__bookingTechnicalSheet), true, 'All booking steps reuse the technical sheet');
   const cardText = (await confirmation.innerText()).replace(/\s+/g, ' ');
   for (const value of ['Бьюти тория', 'Свой специалист', '09:00', '1 ч', 'Скидка', '1 400 ₽', '5 600 ₽'])
     assert.ok(cardText.includes(value), cardText);

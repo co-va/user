@@ -54,21 +54,27 @@
 }
 .record-creation-x > .record-creation-flow[data-record-heading-in-form] { grid-template-rows: minmax(0, 1fr) auto; }
 .record-creation-x .record-creation-flow__body { min-height: 0; overflow-y: auto; }
-.record-creation-x .record-creation-flow__title {
+:is(.record-creation-x, .record-creation-technical) .record-creation-flow__title {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
 }
-.record-creation-x .record-creation-flow__title h2 { order: 1; min-width: 0; }
-.record-creation-x .record-creation-flow__title > [data-record-creation-step-header] { order: 2; flex: 0 0 100%; }
-.record-creation-x .record-creation-flow__title > [data-record-creation-step-header]:empty,
-.v2-layer--bottom .record-creation-flow__back[hidden] { display: none; }
-.v2-layer--bottom .record-creation-flow__back {
+:is(.record-creation-x, .record-creation-technical) .record-creation-flow__title h2 { order: 1; min-width: 0; }
+:is(.record-creation-x, .record-creation-technical) .record-creation-flow__title > [data-record-creation-step-header] { order: 2; flex: 0 0 100%; }
+:is(.record-creation-x, .record-creation-technical) .record-creation-flow__title > [data-record-creation-step-header]:empty,
+:is(.v2-layer--bottom, .v2-layer--technical) .record-creation-flow__back[hidden] { display: none; }
+:is(.v2-layer--bottom, .v2-layer--technical) .record-creation-flow__back {
   flex: 0 0 36px; inline-size: 36px; block-size: 36px; padding: 0;
   display: grid; place-items: center; background: transparent; color: var(--text); border: 0; cursor: pointer;
 }
 .record-contact-query .ui-compact-control { color: var(--surface-dark); }
 .record-contact-query .ui-compact-control.is-active { background: var(--surface-dark); color: var(--white); border-radius: 8px; }
 .record-contact-query__status { margin-block: 8px 0; font-size: 14px; color: var(--text-secondary); }
-.record-creation-x .user-event-x-actions {
+:is(.record-creation-x, .record-creation-technical) .user-event-x-actions {
   display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px;
 }
-.record-creation-x .user-event-x-actions > .ui-button { min-inline-size: 112px; max-inline-size: 100%; }
+:is(.record-creation-x, .record-creation-technical) .user-event-x-actions > .ui-button { min-inline-size: 112px; max-inline-size: 100%; }
+
+/* The standard technical paper owns the scroll and stays fixed between steps. */
+.record-creation-technical .record-creation-flow__title { padding-right: 0; }
+.record-creation-technical .record-creation-flow__title h2 { font-size: 20px; }
+.record-creation-technical .record-confirmation-view__card { min-width: 0; }
+.record-creation-technical .record-summary-mini-card { max-width: 100%; }

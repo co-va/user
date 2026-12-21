@@ -321,7 +321,7 @@ function openDayAction({ day, from, targetSource, rerender, onNoteCreated }) {
   }));
   layer?.querySelector('[data-user-day-record]')?.addEventListener('click', () => {
     layer.v2Close?.();
-    window.dispatchEvent(new CustomEvent('cova:user-record-open-contacts', { detail: { variant: 'x' } }));
+    window.dispatchEvent(new CustomEvent('cova:user-record-open-contacts'));
   });
   layer?.querySelector('[data-user-day-event]')?.addEventListener('click', () => {
     layer.v2Close?.();

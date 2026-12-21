@@ -76,6 +76,8 @@ export function openRecordCreationOwner({
 } = {}) {
   const inline = Boolean(surfaceRoot && bodyRoot);
   const bottom = !inline && variant === 'x';
+  const technical = !inline && variant === 'technical';
+  const internalActions = bottom || technical;
   let layer = null;
   let savedHeader = null;
   let savedBody = null;
@@ -94,11 +96,11 @@ export function openRecordCreationOwner({
     bodyRoot.innerHTML = flowMarkup({ headingInForm });
     layer = bodyRoot;
   } else {
-    layer = mountModal(document.body, modal(flowMarkup({ bottomBack: bottom && bottomBack, headingInForm }), {
-      variant: bottom ? 'x' : 'q',
-      surface: 'app',
-      title: bottom ? bottomTitle : '',
-      className: bottom ? (journalLayout ? 'record-creation-x' : 'user-overview-event-x') : 'record-creation-q',
+    layer = mountModal(document.body, modal(flowMarkup({ bottomBack: internalActions && bottomBack, headingInForm }), {
+      variant: technical ? 'technical' : bottom ? 'x' : 'q',
+      surface: technical ? '' : 'app',
+      title: internalActions ? bottomTitle : '',
+      className: technical ? 'record-creation-technical' : bottom ? (journalLayout ? 'record-creation-x' : 'user-overview-event-x') : 'record-creation-q',
     }));
   }
   if (!layer) return null;
@@ -149,7 +151,7 @@ export function openRecordCreationOwner({
     inlineDismissControl?.addEventListener('click', inlineDismissHandler, true);
   } else {
     layer.v2Back = invokeBack;
-    layer.querySelector('[data-modal-close]')?.addEventListener('click', handleBackControl, true);
+    if (!technical) layer.querySelector('[data-modal-close]')?.addEventListener('click', handleBackControl, true);
     layer.querySelector('[data-record-creation-x-back]')?.addEventListener('click', (event) => {
       if (!handleBackControl(event)) layer.v2Close?.();
     });
@@ -166,7 +168,7 @@ export function openRecordCreationOwner({
   const titleWrap = titleHost?.closest('.record-creation-flow__title') || null;
   const bodyHost = layer.querySelector('[data-record-creation-body]');
   const actionHost = layer.querySelector('[data-record-creation-action]');
-  const inlineStepHeaderHost = inline || bottom ? layer.querySelector('[data-record-creation-step-header]') : null;
+  const inlineStepHeaderHost = inline || internalActions ? layer.querySelector('[data-record-creation-step-header]') : null;
   if (headerHost && !headingInForm) {
     headerHost.innerHTML = '<div data-record-creation-shell-header></div><h2 class="v2-q-title" data-record-creation-header-title hidden></h2><div data-record-creation-step-header></div>';
   }
@@ -185,7 +187,7 @@ export function openRecordCreationOwner({
     if (!bodyHost || !actionHost) return null;
     layer.dataset.recordCreationStep = String(step || '');
     const firstContactStep = step === 'contact';
-    const back = bottom ? layer.querySelector('[data-record-creation-x-back]') : layer.querySelector('[data-modal-close]');
+    const back = internalActions ? layer.querySelector('[data-record-creation-x-back]') : layer.querySelector('[data-modal-close]');
     if (back) back.hidden = firstContactStep;
     if (stepHeaderHost) stepHeaderHost.innerHTML = String(header || '');
     const resolvedTitle = title === false ? '' : resolveRecordCreationTitle(step, title);
@@ -196,7 +198,7 @@ export function openRecordCreationOwner({
       if (titleWrap) titleWrap.hidden = true;
     } else if (titleHost) {
       titleHost.textContent = resolvedTitle;
-      if (titleWrap) titleWrap.hidden = !(bottom && bottomBack && !firstContactStep) && !resolvedTitle && !String(header || '').trim();
+      if (titleWrap) titleWrap.hidden = !(internalActions && bottomBack && !firstContactStep) && !resolvedTitle && !String(header || '').trim();
     }
     bodyHost.innerHTML = body;
 
@@ -210,10 +212,10 @@ export function openRecordCreationOwner({
       className: 'ui-button--header-action',
     });
     const headerRow = setSurfaceHeaderActions(inline ? surfaceRoot : layer,
-      bottom ? '' : items.filter((item) => !destructive(item)).map(renderButton).join(''));
-    const footer = (bottom ? items : items.filter(destructive)).map(renderButton).join('');
-    actionHost.innerHTML = footer ? actionBlock(footer, { className: bottom ? 'user-event-x-actions' : 'ui-surface-destructive-actions' }) : '';
-    const actionRoot = bottom || destructive(action || {}) ? actionHost : headerRow;
+      internalActions ? '' : items.filter((item) => !destructive(item)).map(renderButton).join(''));
+    const footer = (internalActions ? items : items.filter(destructive)).map(renderButton).join('');
+    actionHost.innerHTML = footer ? actionBlock(footer, { className: internalActions ? 'user-event-x-actions' : 'ui-surface-destructive-actions' }) : '';
+    const actionRoot = internalActions || destructive(action || {}) ? actionHost : headerRow;
     return {
       layer,
       header: stepHeaderHost,

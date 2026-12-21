@@ -288,10 +288,12 @@ async function startUserRecord(contactId, owner, options = {}) {
   renderWorkplaces();
 }
 
-export async function openUserRecordContactSelector(existingOwner = null, { variant = 'q' } = {}) {
-  const owner = existingOwner || openRecordCreationOwner(variant === 'x'
-    ? { variant: 'x', journalLayout: true, bottomBack: true, bottomTitle: 'Создать запись' }
-    : {});
+function openBookingOwner() {
+  return openRecordCreationOwner({ variant: 'technical', bottomBack: true, bottomTitle: 'Создать запись' });
+}
+
+export async function openUserRecordContactSelector(existingOwner = null) {
+  const owner = existingOwner || openBookingOwner();
   if (!owner) return null;
   owner.setBackHandler?.(null);
 
@@ -418,7 +420,7 @@ function startFromEvent(event) {
   const detail = event?.detail && typeof event.detail === 'object' ? event.detail : {};
   const contactId = text(detail.contactId);
   if (!contactId || opening || activeOwner?.isOpen?.()) return;
-  const owner = openRecordCreationOwner();
+  const owner = openBookingOwner();
   if (!owner) return;
   activeOwner = owner;
   opening = true;
@@ -431,7 +433,7 @@ function startFromEvent(event) {
   });
 }
 
-window.addEventListener('cova:user-record-open-contacts', (event) => {
-  void openUserRecordContactSelector(null, { variant: event.detail?.variant === 'x' ? 'x' : 'q' });
+window.addEventListener('cova:user-record-open-contacts', () => {
+  void openUserRecordContactSelector();
 });
 window.addEventListener('cova:user-record-start', startFromEvent);
