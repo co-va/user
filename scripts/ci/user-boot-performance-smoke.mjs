@@ -1122,6 +1122,7 @@ try {
   assert.equal(await page.evaluate(() => window.__historyRepeat?.repeatRequest?.id), 'perf-record', 'Repeat works without opening a preview');
   assert.equal(await page.locator('[data-user-journal-record-preview]').count(), 0);
   await filterHistory('Удалённые записи');
+  await historyList.getByRole('button', { name: 'Открыть удалённую запись' }).waitFor({ timeout: 5000 });
   assert.equal(await h.locator('[data-history-count]').textContent(), '1 / 0');
   assert.equal(await sticker.count(), 0, 'Deleted filter excludes other items');
   await historyList.getByRole('button', { name: 'Открыть удалённую запись' }).click();

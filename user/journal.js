@@ -917,9 +917,15 @@ function renderList(root, { records, hiddenKeys, deletedHistory, loadDeletedHist
   let disposed = false;
   // Keep the same deleted rows while switching List modes; never flash them away.
   let deletedNotices = deletedHistory.items;
+  const showDeleted = (historyQuery || journalListQuery)?.filter === 'deleted';
 
   const draw = () => {
     if (disposed || !root.isConnected) return;
+    if (showDeleted && !deletedHistory.loaded) {
+      root.innerHTML = '<div class="muted" role="status">Загрузка…</div>';
+      if (historyQuery) bindHistorySelection(root, historySelection, [], hiddenKeys, draw);
+      return;
+    }
     const recordRows = readRecords(records);
     const eventRows = getAccountEvents();
     const currentKeys = new Set(recordRows.map((row) => JSON.stringify([
@@ -968,7 +974,7 @@ function renderList(root, { records, hiddenKeys, deletedHistory, loadDeletedHist
   };
 
   draw();
-  if ((historyQuery || journalListQuery)?.filter === 'deleted') void loadDeletedHistory().then((items) => {
+  if (showDeleted) void loadDeletedHistory().then((items) => {
     if (disposed) return;
     if (deletedNotices !== items) {
       deletedNotices = items;
@@ -993,7 +999,7 @@ function renderList(root, { records, hiddenKeys, deletedHistory, loadDeletedHist
       const error = document.createElement('div');
       error.className = 'muted';
       error.textContent = 'Историю удалённых записей не удалось загрузить.';
-      root.prepend(error);
+      root.replaceChildren(error);
     }
   });
   if (!accountEventsLoaded()) void loadAccountEvents().then(draw).catch(() => {});
