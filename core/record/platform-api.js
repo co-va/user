@@ -72,27 +72,18 @@ export async function getRecordContacts() {
   }
 }
 
-let contextToken = '';
-const contextsInFlight = new Map();
-
 export async function getContactRecordContext(contactId, workplaceKey = '') {
   const id = String(contactId || '').trim();
   if (!id) throw new Error('Контакт не выбран');
   const params = new URLSearchParams();
   if (workplaceKey) params.set('workplace', workplaceKey);
   const suffix = params.toString() ? `?${params}` : '';
-  const token = getAccountToken();
-  if (contextToken !== token) {
-    contextsInFlight.clear();
-    contextToken = token;
-  }
-  const path = `/account/contacts/${encodeURIComponent(id)}/record-context${suffix}`;
-  if (contextsInFlight.has(path)) return contextsInFlight.get(path);
-  const pending = accountRequest(path, { auth: true }, 'Не удалось загрузить запись')
-    .then(normalizeContext)
-    .finally(() => { if (contextsInFlight.get(path) === pending) contextsInFlight.delete(path); });
-  contextsInFlight.set(path, pending);
-  return pending;
+  const payload = await accountRequest(
+    `/account/contacts/${encodeURIComponent(id)}/record-context${suffix}`,
+    { auth: true },
+    'Не удалось загрузить запись',
+  );
+  return normalizeContext(payload);
 }
 
 export async function createContactRecord(contactId, data = {}) {
@@ -107,19 +98,4 @@ export async function createContactRecord(contactId, data = {}) {
     },
     'Не удалось создать запись',
   );
-}
-
-export async function getContactRecordQuote(contactId, data) {
-  const quote = await accountRequest(`/account/contacts/${encodeURIComponent(String(contactId))}/record-quote`, {
-    auth: true, method: 'POST', body: JSON.stringify(data),
-  }, 'Не удалось уточнить итог записи.');
-  if (typeof quote?.planTotal !== 'number' || !Number.isFinite(quote.planTotal) || quote.planTotal < 0
-    || typeof quote.discountTotal !== 'number' || !Number.isFinite(quote.discountTotal) || quote.discountTotal < 0) return null;
-  return quote;
-}
-
-export function createParticipantRecord(contactId, data) {
-  return accountRequest(`/account/professionals/${encodeURIComponent(String(contactId))}/records`, {
-    auth: true, method: 'POST', body: JSON.stringify(data),
-  }, 'Не удалось создать запись.');
 }

@@ -1,5 +1,9 @@
-import { initUserEventEditor, userEventEditorMarkup } from './event-editor.js';
-import { openRecordCreationOwner } from '../ui/record/creation-flow.js';
+import { initPersonalReminder, personalReminderMarkup, readPersonalReminder } from './personal-reminder.js';
+import { overviewEventScheduleFields } from './event-schedule-fields.js';
+import { field, textareaField } from '../ui/inputs/index.js';
+import { initDatePickers } from '../ui/calendar/index.js';
+import { timePicker, initTimePickers } from '../ui/time/index.js';
+import { colorPicker, initColorPickers } from '../ui/colors/index.js';
 import { openNotice } from '../ui/modals/index.js';
 
 function minutes(value = '') {
@@ -14,10 +18,8 @@ function initialTo(from = '09:00') {
   return `${String(Math.floor(next / 60)).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}`;
 }
 
-export function createUserEventFlow({ date, timeHint = '', eventActions, onCreated = () => {}, onCancel = () => {}, journalLayout = false } = {}) {
-  if (typeof eventActions?.create !== 'function') return null;
-  const owner = openRecordCreationOwner({ variant: 'x', bottomTitle: 'Событие', headingInForm: true, journalLayout, onCancel });
-  if (!owner) return null;
+export function createUserEventFlow({ owner, date, chooseDate = false, timeHint = '', eventActions, onCreated = () => {} } = {}) {
+  if (!owner || typeof eventActions?.create !== 'function') return null;
   const state = {
     date: String(date || '').slice(0, 10),
     from: String(timeHint || '09:00').slice(0, 5),
@@ -30,16 +32,32 @@ export function createUserEventFlow({ date, timeHint = '', eventActions, onCreat
   const render = () => {
     const view = owner.render({
       step: 'event',
-      body: userEventEditorMarkup(state, 'data-user-event-create'),
+      title: 'Событие',
+      body: `<form class="form-grid" data-user-event-create>
+        ${chooseDate ? overviewEventScheduleFields(state) : `<div class="user-event-fixed-date">
+          <div class="user-event-color-picker">${colorPicker({ name: 'color', value: state.color })}</div>
+        </div>
+        <div class="time-range-fields">
+          ${timePicker({ label: 'С', name: 'from', value: state.from, minuteStep: 1 })}
+          ${timePicker({ label: 'До', name: 'to', value: state.to, minuteStep: 1 })}
+        </div>
+`}
+        ${field({ label: 'Наименование', name: 'title', value: state.title, required: true })}
+        ${textareaField({ label: 'Описание', name: 'description', value: state.description, rows: 6 })}
+        ${personalReminderMarkup(state.reminder, { kind: 'event', date: state.date, from: state.from })}
+      </form>`,
       action: { label: 'Создать', data: 'data-user-event-create-submit' },
     });
     if (!view) return;
-    const form = view.body.querySelector('[data-user-event-create]');
-    const readReminder = initUserEventEditor(form, state.reminder);
+    initDatePickers(view.body);
+    initTimePickers(view.body);
+    initColorPickers(view.body);
+    initPersonalReminder(view.body);
     view.action?.addEventListener('click', async (event) => {
-      const data = new FormData(form);
+      const form = view.body.querySelector('[data-user-event-create]');
+      const data = form ? new FormData(form) : new FormData();
       const input = {
-        date: String(data.get('date') || '').slice(0, 10),
+        date: chooseDate ? String(data.get('date') || '').slice(0, 10) : state.date,
         from: String(data.get('from') || state.from).slice(0, 5),
         to: String(data.get('to') || state.to).slice(0, 5),
         title: String(data.get('title') || '').trim(),
@@ -51,10 +69,12 @@ export function createUserEventFlow({ date, timeHint = '', eventActions, onCreat
       if (minutes(input.from) == null || minutes(input.to) == null || minutes(input.to) <= minutes(input.from)) {
         return openNotice({ title: 'Событие', message: 'Время окончания должно быть позже времени начала.' });
       }
+      const schedule = readPersonalReminder(form, input);
+      if (schedule.error) return openNotice({ title: 'Напоминание', message: schedule.error });
       const submit = event.currentTarget;
       submit.disabled = true;
       try {
-        const created = await eventActions.create({ ...input, reminder: readReminder() });
+        const created = await eventActions.create({ ...input, reminder: schedule.reminder });
         if (!created) throw new Error('Не удалось создать событие.');
         owner.commit?.();
         onCreated(created);
@@ -66,5 +86,5 @@ export function createUserEventFlow({ date, timeHint = '', eventActions, onCreat
   };
 
   render();
-  return owner;
+  return { resume: render, getState: () => ({ ...state }) };
 }

@@ -1,5 +1,4 @@
 import { openNotice } from '../ui/modals/index.js';
-import { openRecordCreationOwner } from '../ui/record/creation-flow.js';
 import { NOTE_DEFAULT_COLOR } from '../ui/note/index.js';
 import {
   initUserNoteEditor,
@@ -7,15 +6,8 @@ import {
   userNoteEditorMarkup,
 } from './note-editor.js';
 
-export function createUserNoteFlow({
-  date, noteActions, targetSource = null, onCreated = () => {}, onCancel = () => {},
-  journalLayout = false, surfaceRoot = null, bodyRoot = null,
-} = {}) {
-  if (typeof noteActions?.create !== 'function') return null;
-  const owner = openRecordCreationOwner({
-    variant: 'x', bottomTitle: 'Заметка', headingInForm: true, journalLayout, surfaceRoot, bodyRoot, onCancel,
-  });
-  if (!owner) return null;
+export function createUserNoteFlow({ owner, date, noteActions, bottom = false, targetSource = null, onCreated = () => {} } = {}) {
+  if (!owner || typeof noteActions?.create !== 'function') return null;
   const state = {
     date: String(date || '').slice(0, 10),
     targetType: '',
@@ -28,6 +20,7 @@ export function createUserNoteFlow({
   const render = () => {
     const view = owner.render({
       step: 'note',
+      title: false,
       body: userNoteEditorMarkup(state, {
         targetSource,
         formData: 'data-user-note-create',
@@ -60,5 +53,5 @@ export function createUserNoteFlow({
   };
 
   render();
-  return owner;
+  return { resume: render, getState: () => ({ ...state }) };
 }

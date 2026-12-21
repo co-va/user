@@ -12,20 +12,16 @@ assert(!api.includes('booking-targets'), 'Retired booking-targets route returned
 assert(!api.includes('bookingPrice'), 'Retired bookingPrice field returned');
 assert(!api.includes('fetch('), 'Record API must not own a second network bridge');
 
-for (const step of ['date', 'time', 'confirmation']) {
+for (const step of ['procedures', 'date', 'time', 'confirmation']) {
   assert(count(flow, `enterStep('${step}'`) === 1, `Record step ${step} must have one owner`);
 }
-assert(count(flow, "enterStep('procedures-'") === 1, 'Per-participant procedures share one step owner');
 assert(count(flow, 'export function openRecords(') === 1, 'Record flow must have one owner');
 assert(flow.includes('const stepHistory = []'), 'Record back navigation history missing');
 assert(flow.includes('backFromCurrentStep'), 'Record back navigation missing');
 assert(flow.includes('owner.setBackHandler?.(backEnabled ? backFromCurrentStep : null)'), 'Record Q back handler missing');
 
 assert(count(create, 'export async function openUserRecordContactSelector') === 1, 'Contact selection must have one owner');
-assert(count(create, "step: 'mode'") === 1, 'All booking entrypoints share the approved first step');
-assert(create.includes("step: 'contact'"), 'Journal booking still provides Contact selection');
-assert(api.includes('/account/professionals/') && create.includes('createParticipantRecord(id,'),
-  'Participant booking uses the existing authenticated Account API');
+assert(create.includes("step: 'contact'"), 'Record must begin from Contact selection when opened from Journal');
 assert(create.includes("step: 'workplace'"), 'Workplace selection step missing');
 assert(create.includes('if (workplaces.length === 1)'), 'Single workplace must remain skippable');
 assert(create.includes('stepBack: true'), 'Record flow must preserve step-back navigation');

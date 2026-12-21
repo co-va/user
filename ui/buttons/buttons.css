@@ -43,10 +43,3 @@
   background:var(--surface-dark);
   border-color:var(--surface-dark);
 }
-
-/* Icon-only H1 actions use the same square in headers, cards and modals. */
-.ui-button.ui-button--header-icon {
-  inline-size:var(--ui-header-action-size);min-inline-size:var(--ui-header-action-size);max-inline-size:var(--ui-header-action-size);
-  block-size:var(--ui-header-action-size);min-block-size:var(--ui-header-action-size);max-block-size:var(--ui-header-action-size);
-  padding:0;margin:0;font-size:24px;
-}
