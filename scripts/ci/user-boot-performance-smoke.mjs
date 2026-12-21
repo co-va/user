@@ -783,15 +783,15 @@ try {
   await journalBody.locator('.journal-list-event').waitFor();
   assert.equal(await yNotes.locator('[data-note-reel]').count(), 8, 'List shows all notes across dates');
   await journalBody.locator('.journal-list-event').click();
-  const eventS = page.locator('[data-v2-layer-kind="top"] .user-overview-event-preview-s');
-  await eventS.waitFor();
-  assert.equal(await eventS.getByRole('button').count(), 0, 'Event opening is read-only');
-  const eventBox = await eventS.boundingBox();
-  await page.mouse.click(eventBox.x + eventBox.width / 2, eventBox.y + eventBox.height + 24);
-  await eventS.waitFor({ state: 'hidden' });
-  await journalBody.getByRole('button', { name: 'Действия события', exact: true }).click();
+  const eventX = page.locator('[data-v2-layer-kind="bottom"] .user-event-preview');
+  await eventX.waitFor();
+  assert.equal(await journalBody.getByRole('button', { name: 'Действия события', exact: true }).count(), 0);
+  await eventX.getByRole('button', { name: 'Действия события', exact: true }).click();
   assert.equal(await page.getByRole('button', { name: 'Редактировать', exact: true }).isVisible(), true);
   await page.keyboard.press('Escape');
+  const eventBox = await eventX.boundingBox();
+  await page.mouse.click(eventBox.x + eventBox.width / 2, Math.max(12, eventBox.y - 24));
+  await eventX.waitFor({ state: 'hidden' });
   await journalBody.locator('[data-user-journal-record=' + JSON.stringify(JSON.stringify(['perf-tenant', 'perf-record'])) + ']').click();
   const journalRecordX = page.getByRole('dialog', { name: 'Запись', exact: true })
     .filter({ has: page.locator('[data-user-journal-record-preview]') });
