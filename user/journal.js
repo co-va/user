@@ -206,7 +206,7 @@ function repeatUserRecord(record) {
   }));
 }
 
-function openUserRecord(record, { openReceipt, appearance } = {}) {
+function openUserRecord(record, { openReceipt, appearance, hydrate } = {}) {
   const removableNotice = record.deleted === true && record.tenantId && recordId(record);
   const remove = removableNotice ? `<div class="modal-actions">${button('Скрыть уведомление', {
     variant: 'danger', data: 'data-user-journal-remove-notice',
@@ -219,19 +219,28 @@ function openUserRecord(record, { openReceipt, appearance } = {}) {
       title: record.deleted === true ? 'Удалённая запись' : 'Запись',
     },
   ));
-  const card = layer?.querySelector('[data-user-journal-open-receipt]');
-  card?.addEventListener('click', (event) => {
-    if (!event.target.closest('button, a')) void openReceipt(record);
+  const preview = layer?.querySelector('[data-user-journal-record-preview]');
+  preview?.addEventListener('click', (event) => {
+    const menu = event.target.closest('[data-user-journal-record-menu]');
+    if (menu) {
+      openUserRecordActions(menu, record, { beforeRepeat: () => layer.v2Close?.() });
+    } else if (event.target.closest('[data-user-journal-open-receipt]') && !event.target.closest('button, a')) {
+      void openReceipt(record);
+    }
   });
-  card?.addEventListener('keydown', (event) => {
-    if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
+  preview?.addEventListener('keydown', (event) => {
+    if (!event.target.matches('[data-user-journal-open-receipt]') || !['Enter', ' '].includes(event.key)) return;
     event.preventDefault();
     void openReceipt(record);
   });
-  const menu = layer?.querySelector('[data-user-journal-record-menu]');
-  menu?.addEventListener('click', () => openUserRecordActions(menu, record, {
-    beforeRepeat: () => layer.v2Close?.(),
-  }));
+  if (preview && hydrate) void hydrate().then((resolved) => {
+    if (!preview.isConnected || !resolved) return;
+    const identity = preview.querySelector('.mini-card__record-identity');
+    const provider = preview.querySelector('.mini-card__record-phone');
+    if (identity && resolved.place) identity.textContent = resolved.place;
+    // The existing provider line, when present, stays interactive with the card.
+    if (provider && resolved.provider && !record.deleted) provider.textContent = resolved.provider;
+  }).catch(() => {});
   layer?.querySelector('[data-user-journal-remove-notice]')?.addEventListener('click', () => {
     const tenantId = String(record.tenantId);
     const id = recordId(record);
@@ -959,7 +968,7 @@ function renderList(root, { records, hiddenKeys, deletedHistory, loadDeletedHist
   };
 
   draw();
-  if (!journalListQuery || journalListQuery.filter === 'deleted') void loadDeletedHistory().then((items) => {
+  if ((historyQuery || journalListQuery)?.filter === 'deleted') void loadDeletedHistory().then((items) => {
     if (disposed) return;
     if (deletedNotices !== items) {
       deletedNotices = items;
@@ -1001,14 +1010,10 @@ export function renderJournal(root, options = {}) {
     : new Date();
   let disposeView = () => {};
   const records = options.records;
-  let openingRecord = false;
-  const openRecord = async (record) => {
-    if (openingRecord) return;
-    openingRecord = true;
-    try {
-      const appearance = await options.recordPreviewAppearance?.(record);
-      if (root.isConnected) openUserRecord(record, { openReceipt: options.onOpenHistoryReceipt, appearance });
-    } finally { openingRecord = false; }
+  const openRecord = (record) => {
+    if (!root.isConnected) return;
+    const resolved = options.recordPreviewAppearance?.(record) || {};
+    openUserRecord(record, { openReceipt: options.onOpenHistoryReceipt, ...resolved });
   };
   const historySelection = options.historySelectionToolbar
     ? { toolbar: options.historySelectionToolbar, keys: new Set(), busy: false }
