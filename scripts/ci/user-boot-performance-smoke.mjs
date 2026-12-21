@@ -1317,6 +1317,9 @@ try {
   await submitParticipants();
   assert.deepEqual(participantWrites.map(({ mode, participants }) => [mode, participants.map(({ name, procedureIds }) => [name, procedureIds])]),
     [['other', [['Маша', ['cut']]]]]);
+  await journal.waitFor();
+  await bottomMenu.getByRole('button', { name: 'Контакты', exact: true }).click();
+  await h.getByRole('button', { name: 'Открыть Свой специалист' }).click();
   await contactHeader.getByRole('button', { name: 'Записаться', exact: true }).click();
   await booking.locator('[data-booking-mode="joint"]').click();
   await booking.locator('[name="guestName0"]').fill('Маша');
