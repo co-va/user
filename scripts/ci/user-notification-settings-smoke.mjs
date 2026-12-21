@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 
-// Real User Q and CSS from this checkout; the API responses are controlled.
+// Real User notification XModal and shared Q/CSS from this checkout; the API responses are controlled.
 const root=process.cwd();
 const html=await readFile('index.html','utf8');
 const styles=[...html.matchAll(/<link\s+rel="stylesheet"\s+href="([^"]+)"/g)].map(x=>x[1]);
@@ -62,14 +62,21 @@ try{
       await renderGlobalAccount(root,state,{});
     });
     await page.locator('[data-user-h-notifications]').click();
-    const q=page.locator('.modal--account-controls');
-    await q.waitFor({state:'visible'});
-    const email=q.locator('[data-account-notification-email-status]');
+    const sheet=page.locator('[data-v2-x-role] > .modal--account-controls');
+    await sheet.waitFor({state:'visible'});
+    assert.equal(await sheet.locator('[data-v2-q-header]').count(),0,'Profile bell opens X, not Q');
+    await sheet.getByRole('button',{name:'Открыть Условия использования',exact:true}).waitFor();
+    const email=sheet.locator('[data-account-notification-email-status]');
     await email.waitFor({state:'visible'});
     assert.equal(await email.isChecked(),verified,'Email check must mirror verification state');
     assert.equal(await email.isDisabled(),true,'Email check must never be editable');
-    assert.equal(await q.locator('[data-account-notification-push]').count(),1,'Push still present');
-    assert.equal(await q.locator('[data-account-notification-email]').count(),0,'No actionable Email toggle');
+    assert.equal(await sheet.locator('[data-account-notification-push]').count(),1,'Push still present');
+    assert.equal(await sheet.locator('[data-account-notification-email]').count(),0,'No actionable Email toggle');
+    await page.evaluate(async()=>{
+      const {modal,mountModal}=await import('/ui/modals/index.js');
+      mountModal(document.body,modal('',{variant:'q',title:'Уведомления',className:'test-q-probe'}));
+    });
+    const q=page.locator('.test-q-probe');
     const title=await q.locator('.v2-q-title').evaluate(el=>{
       const textRange=document.createRange();
       textRange.selectNodeContents(el);
@@ -162,7 +169,8 @@ try{
       return result;
     });
     assert.equal(baseline.warmSurface,'rgb(245, 245, 243)','Q must be warm #F5F5F3: '+JSON.stringify(baseline));
-    const internalLayers=await q.evaluate(sheet=>{
+    await q.evaluate(node=>node.closest('[data-modal]').v2Close());
+    const internalLayers=await sheet.evaluate(sheet=>{
       const probe=document.createElement('div');
       probe.style.cssText='position:absolute;visibility:hidden;pointer-events:none';
       probe.innerHTML='<div class="v2-layer v2-layer--top modal-sheet modal--top"></div>'+
@@ -199,7 +207,237 @@ try{
     assert.deepEqual(errors,[],'No JS errors');
     await page.close();
   }
-  console.log('User notifications: verified checked + unverified empty, both read-only, Push preserved, no preference API, 320px Q title: PASS');
+  console.log('User notifications: verified checked + unverified empty, both read-only, Push and documents preserved in X, no preference API, 320px shared Q title: PASS');
+  for (const viewport of [{width:320,height:640},{width:430,height:932}]) {
+    const workplaceTitle=viewport.width===320?'Длинное название рабочего пространства':'Бьюти тория';
+    const page=await browser.newPage({viewport,serviceWorkers:'block'});
+    await page.goto(base);
+    await page.evaluate(()=>localStorage.setItem('user.account.token','test-session'));
+    const photo='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    const contact={tenantId:'fixture',profile:{name:'Александр',surname:'Волоковых'},workplaces:[{key:'space',name:workplaceTitle,address:'Тверская 12'}],
+      programs:[{type:'personal-account',title:'Личный счёт',card:{photo}},
+        {type:'deposit',depositId:'dep',title:'Депозит',status:viewport.width===320?'expired':'active',card:{photo}}]};
+    const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
+    await page.route('**/account/contacts/fixture',route=>json(route,contact));
+    await page.route('**/account/record-targets',route=>json(route,[{tenantId:'fixture'}]));
+    await page.route('**/account/contacts/fixture/workplaces/space/history',route=>json(route,[
+      {id:'visit',date:viewport.width===320?'2099-12-19':'2026-12-19',from:'19:15',to:'20:15',
+        procedures:[{name:'Стрижка',price:7000,variable:true}],
+        finance:{serviceTotal:7000,planTotal:5600},
+        payment:viewport.width===320?{state:'unpaid',paid:0,due:5600}:{state:'paid',paid:5600,due:0}},
+    ]));
+    let receiptReads=0;
+    await page.route('**/account/contacts/fixture/records/visit',async route=>{
+      receiptReads++;
+      if (viewport.width===320) {
+        return route.fulfill({status:404,contentType:'application/json',body:'{"message":"Запись не найдена"}'});
+      }
+      return json(route,{createdBy:{role:'professional',displayName:'Александр Волоковых'},createdAt:'2026-12-18T18:49:00Z'});
+    });
+    const payment={direction:'IN',amount:2000,occurredAt:'2026-12-09T15:40:00Z',balanceAfter:2000,
+      walletId:'internal-wallet-id',walletName:'Закрытый кошелёк Professional'};
+    await page.route('**/account/contacts/fixture/personal-account',route=>json(route,{
+      balance:2000,movements:[{...payment,kind:'funding',...(viewport.width===320?{}:{paymentMethod:'transfer',paymentDestination:'Мой Сбер'})},
+        {...payment,kind:'withdrawal',amount:500,direction:'OUT',occurredAt:'2026-12-08T15:40:00Z',paymentMethod:'cash'}],
+      debts:[{status:'open',outstandingAmount:1500,occurredAt:'2026-12-10T12:00:00Z'}],
+    }));
+    await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{
+      programName:'Зима 2026',balance:viewport.width===320?69400:29400,
+      fundedAmount:viewport.width===320?75000:35000,fundedAt:'2026-12-09T15:40:00Z',
+      status:viewport.width===320?'expired':'active',benefitMode:'discount',discountPercent:viewport.width===320?0:20,
+      conditionalBenefit:1400,
+      terms:{amount:75000,amountMode:'fixed',benefit:'На обслуживание 20%'},
+      history:[{...payment,kind:'deposit-funding',status:'completed',dueToFund:73000},
+        {...payment,kind:'payment',amount:5600,direction:'OUT',status:'completed',occurredAt:'2026-12-08T15:40:00Z'},
+        {...payment,kind:'deposit-benefit',amount:100,status:'completed',occurredAt:'2026-12-07T15:40:00Z'}],
+    }));
+    await page.evaluate(async contact=>{
+      const {renderGlobalAccount}=await import('/user/account-shell.js');
+      await renderGlobalAccount(document.querySelector('#app'),{
+        account:{id:'fixture',name:'Тест',profileData:{}},
+        accountTab:'contact-detail',accountSelectedContactTenantId:'fixture',
+        accountRecordsLoaded:true,accountRecords:[],relationships:[contact],
+      });
+    },contact);
+
+    const actions=page.locator('[data-v2-q-cover-row]');
+    const book=actions.getByRole('button',{name:'Записаться',exact:true});
+    const more=actions.getByRole('button',{name:'Настройки контакта',exact:true});
+    await book.waitFor({state:'visible'});
+    assert.equal(await page.locator('.user-h-header').getByRole('button',{name:'Назад в контакты'}).count(),0);
+    for (const [card, name] of [
+      ['[data-global-contact-workplace="space"]',workplaceTitle],
+      ['[data-global-contact-personal-account]','Личный счёт'],
+      ['[data-global-contact-deposit="dep"]','Депозит'],
+    ]) {
+      await page.locator(card).click();
+      const sheet=page.getByRole('dialog',{name,exact:true});
+      await sheet.waitFor({state:'visible'});
+      const geometry=await sheet.evaluate(async q=>{
+        await Promise.all(q.getAnimations().map(animation=>animation.finished));
+        const header=document.querySelector('[data-v2-header]');
+        const row=header.querySelector('[data-v2-q-cover-row]');
+        const controls=[...row.querySelectorAll('button')].filter(el=>el.getClientRects().length);
+        const box=q.getBoundingClientRect();
+        return {
+          top:box.top,
+          titleBottom:Math.max(...Array.from(header.children).filter(el=>el!==row).map(el=>el.getBoundingClientRect().bottom)),
+          rowTop:row.getBoundingClientRect().top,
+          covered:controls.map(el=>{
+            const b=el.getBoundingClientRect();
+            const topmost=document.elementFromPoint((b.left+b.right)/2,(b.top+b.bottom)/2);
+            return b.top>=box.top-1 && b.bottom<=box.bottom && q.contains(topmost);
+          }),
+        };
+      });
+      const trace=name+' @ '+viewport.width+': '+JSON.stringify(geometry);
+      assert.ok(geometry.top>=geometry.titleBottom-1,'Q must leave the H title visible: '+trace);
+      assert.ok(geometry.top<=geometry.rowTop+1,'Q must start before the H actions: '+trace);
+      assert.deepEqual(geometry.covered,[true,true],'Q must physically cover both H actions: '+trace);
+      const headerGap=await sheet.locator('[data-v2-q-header]').evaluate(header=>{
+        const back=header.querySelector('[data-v2-z-dismiss]').getBoundingClientRect();
+        const title=header.querySelector('.v2-q-title').getBoundingClientRect();
+        return { actual:title.left-back.right, expected:parseFloat(getComputedStyle(header).getPropertyValue('--v2-surface-header-spacing')) };
+      });
+      assert.ok(headerGap.expected>0 && Math.abs(headerGap.actual-headerGap.expected)<1, 'Shared Back-to-title gap: '+JSON.stringify(headerGap)+' '+trace);
+      if (name===workplaceTitle) {
+        const mini=sheet.locator('[data-global-contact-history="0"]');
+        await mini.waitFor();
+        assert.equal(await mini.locator('.mini-card__record-identity').textContent(),'Александр Волоковых');
+        assert.ok(!(await mini.textContent()).includes(workplaceTitle),'The workplace name is not repeated on the card');
+        assert.equal(await mini.getByRole('button',{name:'Повторить запись'}).count(),1);
+        const footer=await mini.locator('.mini-card__record-stat').evaluateAll(stats=>Object.fromEntries(stats.map(stat=>[
+          stat.querySelector('.mini-card__record-stat-label').textContent.trim(),
+          stat.querySelector('.mini-card__record-stat-value').textContent.trim(),
+        ])));
+        assert.deepEqual(footer,{'Время':'1 ч','Скидка':'1 400 ₽','Итого':'5 600 ₽'});
+        const booking=sheet.getByRole('button',{name:'Записаться',exact:true});
+        await booking.waitFor({state:'visible'});
+        const line=await sheet.evaluate(q=>{
+          const header=q.querySelector('[data-v2-q-header]');
+          const back=header.querySelector('[data-v2-z-dismiss]').getBoundingClientRect();
+          const title=header.querySelector('.v2-q-title');
+          const label=title.getBoundingClientRect();
+          const book=header.querySelector('[data-contact-workplace-record]').getBoundingClientRect();
+          const center=rect=>(rect.top+rect.bottom)/2;
+          const style=getComputedStyle(title);
+          return {
+            aligned:Math.abs(center(back)-center(label))<=1 && Math.abs(center(label)-center(book))<=1,
+            ordered:back.right<=label.left && label.right<=book.left,
+            font:style.fontSize,noWrap:style.whiteSpace==='nowrap',ellipsis:style.textOverflow==='ellipsis',
+            clipped:title.scrollWidth>title.clientWidth,
+          };
+        });
+        assert.ok(line.aligned && line.ordered,'Back, title and Book must be in one row: '+JSON.stringify(line));
+        assert.equal(line.font,'18px');
+        assert.ok(line.noWrap && line.ellipsis);
+        assert.equal(line.clipped,viewport.width===320,'The longer title trims without moving Book');
+        const [detail]=await Promise.all([
+          page.waitForResponse(response=>response.url().endsWith('/account/contacts/fixture/records/visit')),
+          mini.locator('.mini-card__record-identity').click(),
+        ]);
+        assert.equal(detail.status(),viewport.width===320?404:200);
+        const receipt=page.locator('.modal--top [data-history-receipt]');
+        await receipt.getByRole('heading',{name:'Запись',exact:true}).waitFor();
+        await receipt.getByText('Тверская 12',{exact:true}).waitFor();
+        await receipt.getByText('5 600 ₽',{exact:true}).first().waitFor();
+        await receipt.getByText(viewport.width===320?'Не оплачено':'Оплачено',{exact:true}).waitFor();
+        if (viewport.width===430) await receipt.getByText('Александр Волоковых',{exact:false}).waitFor();
+        assert.equal(receiptReads,1);
+        assert.equal(await page.locator('[data-contact-record-q]').count(),0,'No duplicate receipt Q');
+        assert.equal(await sheet.count(),1,'The workplace stays open beneath the receipt');
+        await receipt.evaluate(node=>node.closest('[data-modal]').v2Close());
+      } else {
+        const card=sheet.locator('[data-contact-finance-summary]');
+        const movement=sheet.locator('[data-contact-finance-movement="0"]');
+        await card.waitFor();
+        await movement.waitFor();
+        await sheet.getByText('История',{exact:true}).waitFor();
+        assert.equal(await sheet.getByRole('button',{name:/^(Удалить|Показать|Пополнить|Записаться|Настройки)/i}).count(),0);
+        await card.click();
+        const financeReceipt=page.locator('.modal--top [data-contact-finance-receipt]');
+        const color = locator => locator.evaluate(node=>getComputedStyle(node).color);
+        if (name==='Депозит') {
+          await financeReceipt.getByText('75 000 ₽',{exact:true}).waitFor();
+          const fullyFunded=viewport.width===320;
+          if (fullyFunded) {
+            assert.equal(await color(financeReceipt.getByText('69 400 ₽',{exact:true})),'rgb(24, 113, 61)');
+            assert.equal(await financeReceipt.getByText('Внесено',{exact:true}).count(),0);
+            assert.equal(await financeReceipt.getByText('Задолженность',{exact:true}).count(),0);
+          } else {
+            assert.equal(await color(financeReceipt.getByText('35 000 ₽',{exact:true})),'rgb(24, 113, 61)');
+            assert.equal(await color(financeReceipt.getByText('40 000 ₽',{exact:true})),'rgb(179, 36, 43)');
+            assert.equal(await color(financeReceipt.getByText('29 400 ₽',{exact:true})),await color(financeReceipt.getByText('75 000 ₽',{exact:true})));
+          }
+          const labels=await financeReceipt.locator('.record-confirmation-notice__row > span').allTextContents();
+          assert.deepEqual(labels, ['Депозит','Номинал','Условия выгоды','Срок действия','Состояние','Дата оформления',
+            ...(fullyFunded?[]:['Внесено','Задолженность']),'Остаток','Списано','Реальная выгода']);
+          assert.equal(await color(financeReceipt.getByText('1 400 ₽',{exact:true})),'rgb(23, 105, 174)');
+          assert.equal(await color(financeReceipt.getByText('5 600 ₽',{exact:true})),'rgb(179, 36, 43)');
+          assert.equal(await financeReceipt.getByText('+35 000 ₽',{exact:true}).count(),0);
+          assert.equal(await financeReceipt.getByText('73 000 ₽',{exact:true}).count(),0);
+          await financeReceipt.getByText(viewport.width===320?'Неактивен':'Активен',{exact:true}).waitFor();
+          await financeReceipt.getByText('На обслуживание 20%',{exact:true}).waitFor();
+          assert.equal((await financeReceipt.textContent()).match(/20%/g)?.length,1);
+          assert.equal(await financeReceipt.getByText('Действующая скидка',{exact:true}).count(),0);
+        } else {
+          assert.equal(await color(financeReceipt.getByText('2 000 ₽',{exact:true})),await color(financeReceipt.getByText('Без ограничений',{exact:true})));
+        }
+        await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
+        await movement.click();
+        await financeReceipt.getByText('Оплачено',{exact:true}).waitFor();
+        const hasTransfer=name!=='Депозит'&&viewport.width===430;
+        assert.equal(await financeReceipt.getByText('Мой Сбер',{exact:true}).count(),hasTransfer?1:0);
+        assert.equal(await financeReceipt.getByText('Способ оплаты',{exact:true}).count(),hasTransfer?1:0);
+        assert.equal(await financeReceipt.getByText('Куда перевели',{exact:true}).count(),hasTransfer?1:0);
+        assert.equal(await financeReceipt.getByText('Не указан',{exact:true}).count(),0);
+        await financeReceipt.getByText('+2 000 ₽',{exact:true}).waitFor();
+        assert.match(await financeReceipt.textContent(),/09\.12\.26/);
+        assert.equal(await color(financeReceipt.getByText('+2 000 ₽',{exact:true})),'rgb(24, 113, 61)');
+        assert.equal(await color(financeReceipt.getByText('2 000 ₽',{exact:true})),await color(financeReceipt.getByText('Оплачено',{exact:true})));
+        if (name==='Депозит') {
+          await financeReceipt.getByText('Задолженность',{exact:true}).waitFor();
+          assert.equal(await color(financeReceipt.getByText('73 000 ₽',{exact:true})),'rgb(179, 36, 43)');
+          assert.equal(await financeReceipt.getByText('К оплате',{exact:true}).count(),0);
+        }
+        assert.doesNotMatch(await financeReceipt.textContent(),/Кошелёк|Закрытый|internal-wallet-id/);
+        assert.equal(await financeReceipt.getByRole('button').count(),0);
+        await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
+        await sheet.locator('[data-contact-finance-movement="1"]').click();
+        const debitAmount = name==='Депозит' ? '−5 600 ₽' : '−500 ₽';
+        await financeReceipt.getByText(debitAmount,{exact:true}).waitFor();
+        assert.equal(await color(financeReceipt.getByText(debitAmount,{exact:true})),'rgb(179, 36, 43)');
+        if (name==='Депозит') {
+          await financeReceipt.getByRole('heading',{name:'Списание',exact:true}).waitFor();
+          await financeReceipt.getByText('Оплачено',{exact:true}).waitFor();
+        } else {
+          await financeReceipt.getByRole('heading',{name:'Возврат денег',exact:true}).waitFor();
+          await financeReceipt.getByText('Наличными',{exact:true}).waitFor();
+          assert.equal(await financeReceipt.getByText('Оплачено',{exact:true}).count(),0);
+        }
+        await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
+        if (name==='Депозит') {
+          await sheet.locator('[data-contact-finance-movement="2"]').click();
+          await financeReceipt.getByText('+100 ₽',{exact:true}).waitFor();
+          assert.equal(await color(financeReceipt.getByText('+100 ₽',{exact:true})),'rgb(23, 105, 174)');
+          await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
+        } else {
+          await sheet.locator('[data-contact-finance-debt]').click();
+          await financeReceipt.getByText('Не оплачено',{exact:true}).waitFor();
+          await financeReceipt.getByText('1 500 ₽',{exact:true}).waitFor();
+          await financeReceipt.evaluate(node=>node.closest('[data-modal]').v2Close());
+        }
+      }
+      await sheet.locator('[data-v2-z-dismiss]').click();
+      await sheet.waitFor({state:'detached'});
+      await more.waitFor({state:'visible'});
+      assert.equal(await more.evaluate(el=>!el.closest('[inert]')),true,'Closing Q restores the H controls');
+    }
+    await page.getByRole('navigation',{name:'Меню'}).getByRole('button',{name:'Контакты',exact:true}).click();
+    await page.getByRole('heading',{name:'Контакты',exact:true}).waitFor();
+    assert.equal(await page.locator('[data-contact-detail-content]').count(),0,'Contacts returns from the professional profile to the list');
+    await page.close();
+  }
 }finally{
   await browser.close();
   await new Promise(done=>server.close(done));

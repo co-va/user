@@ -50,6 +50,13 @@ const server = createServer(async (req, res) => {
     seenRequests.push(JSON.parse(payload));
     return sendJson(res, { ok: true });
   }
+  if (path === '/account/journal-hidden-records' && req.method === 'POST') {
+    let payload = '';
+    for await (const chunk of req) payload += chunk;
+    const { tenantId, recordId } = JSON.parse(payload);
+    hidden.add(JSON.stringify([tenantId, recordId]));
+    return sendJson(res, { hidden: true });
+  }
   if (path === '/account/journal-hidden-records' && req.method === 'GET') {
     return sendJson(res, { items: [...hidden].map((key) => {
       const [tenantId, recordId] = JSON.parse(key);
@@ -113,16 +120,20 @@ try {
         body: '<div data-journal-root></div>',
       });
       window.__records = records;
+      window.__journalQuery = { text: '', filter: 'all', sort: 'newest' };
       window.__journalDispose = renderJournal(host.querySelector('[data-journal-root]'), {
-        initialView: 'list', records: () => window.__records,
+        initialView: 'list', records: () => window.__records, journalListQuery: window.__journalQuery,
       });
     }, sourceRecords);
     await page.locator('.journal-list-record--active').first().waitFor({ timeout: 12_000 });
   }
+  const filterList = (filter) => page.evaluate((value) => {
+    window.__journalQuery.filter = value;
+    document.querySelector('[data-journal-root]').userJournalRefresh();
+  }, filter);
   await mount();
   console.log('JOURNAL FIXTURE: rendered active records');
-  await page.locator('.journal-list-record--deleted').waitFor({ timeout: 6_000 });
-  console.log('JOURNAL FIXTURE: rendered deleted record');
+  assert.equal(await page.locator('.journal-list-record--deleted').count(), 0, 'Default List excludes old notices');
   await page.locator('.journal-list-event').first().waitFor({ timeout: 6_000 });
   console.log('JOURNAL FIXTURE: rendered colored events');
 
@@ -184,18 +195,29 @@ try {
   assert.equal(await page.locator('[data-user-journal-notices-host]').count(), 0);
   assert.equal(await page.locator('[data-v2-z-header-row="0"] [data-view="list"].has-notification').count(), 1);
   await page.locator('[data-v2-z-header-row="0"] [data-view="list"]').click();
-  await page.locator('.journal-list-record--deleted').waitFor();
-  // Deletion history remains visible when the List layout changes; no re-fetch flicker.
-  await page.locator('[data-v2-z-header-row="1"] [data-view="time"]').click();
-  assert.equal(await page.locator('.journal-list-record--deleted').count(), 1);
-  await page.locator('[data-v2-z-header-row="1"] [data-view="flow"]').click();
-  assert.equal(await page.locator('.journal-list-record--deleted').count(), 1);
-  console.log('PASS: unread dot belongs to List only; deleted entries persist across List modes');
+  assert.equal(await page.locator('.journal-list-record--deleted').count(), 0);
+  assert.equal(await page.locator('[data-v2-z-header-row="1"] [data-view-navigation]').count(), 0);
+  await filterList('deleted');
+  const deletedRow = page.locator('.journal-list-record--deleted');
+  await deletedRow.waitFor();
+  assert.equal(await page.locator('.journal-list-record--active').count(), 0);
+  const deletedAppearance = await deletedRow.evaluate((deleted) => {
+    const get = (css) => deleted.querySelector(css)?.textContent?.trim() || '';
+    return {
+      title: get('.journal-record-label'), date: get('.journal-record-date'),
+      services: get('.journal-record-procedures'), length: get('.journal-record-duration'),
+      status: get('.journal-record-status--deleted'), amount: get('.journal-record-total'),
+      rows: deleted.querySelectorAll('.list-entry__column-line').length,
+      text: deleted.textContent || '', bg: getComputedStyle(deleted.querySelector('.list-entry__content')).backgroundColor,
+    };
+  });
+  await filterList('all');
+  console.log('PASS: unread dot belongs to List only; old notices need an explicit filter');
 
 
   // The shared Z Header must keep the first list row clear of its controls.
   const navGap = await page.evaluate(() => {
-    const tabs = document.querySelector('[data-v2-z-header-row="1"] [data-view-navigation]');
+    const tabs = document.querySelector('[data-v2-z-header-row="0"] [data-view-navigation]');
     const firstEntry = document.querySelector('[data-user-journal-view] .list-entries .list-entry');
     if (!tabs || !firstEntry) return null;
     return firstEntry.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom;
@@ -205,7 +227,6 @@ try {
   const actual = await page.evaluate(() => {
     const normal = [...document.querySelectorAll('.journal-list-record--active')]
       .find((row) => row.textContent.includes('Стрижка-женская'));
-    const deleted = document.querySelector('.journal-list-record--deleted');
     const get = (node, css) => node?.querySelector(css)?.textContent?.trim() || '';
     return {
       normal: {
@@ -216,17 +237,6 @@ try {
         amount: get(normal, '.journal-record-total'),
         status: get(normal, '.journal-record-status--due'),
         rows: normal?.querySelectorAll('.list-entry__column-line').length,
-      },
-      deleted: {
-        title: get(deleted, '.journal-record-label'),
-        date: get(deleted, '.journal-record-date'),
-        services: get(deleted, '.journal-record-procedures'),
-        length: get(deleted, '.journal-record-duration'),
-        status: get(deleted, '.journal-record-status--deleted'),
-        amount: get(deleted, '.journal-record-total'),
-        rows: deleted?.querySelectorAll('.list-entry__column-line').length,
-        text: deleted?.textContent || '',
-        bg: getComputedStyle(deleted.querySelector('.list-entry__content')).backgroundColor,
       },
       events: ['event-gray', 'event-yellow'].map((id) => {
         const node = document.querySelector('.journal-list-event[data-user-journal-event="' + id + '"]');
@@ -275,26 +285,76 @@ try {
     && event.durationOffset === event.referenceAmountOffset), 'Record and Event positions must match');
   assert.equal(actual.paid, 'Оплачено');
   assert.equal(actual.debt, 'Задолженность');
-  assert.equal(actual.deleted.title, 'Запись');
-  assert.equal(actual.deleted.date, '06.11.26 · 16:00');
-  assert.equal(actual.deleted.services, 'Стрижка-женская · Окраска · Шатуш');
-  assert.equal(actual.deleted.length, '3 ч');
-  assert.equal(actual.deleted.status, 'Удалена');
-  assert.equal(actual.deleted.amount, '');
-  assert.equal(actual.deleted.text.includes('₽'), false);
-  assert.equal(actual.deleted.bg, 'rgb(255, 255, 255)');
-  assert.equal(actual.deleted.rows, actual.normal.rows);
+  assert.equal(deletedAppearance.title, 'Запись');
+  assert.equal(deletedAppearance.date, '06.11.26 · 16:00');
+  assert.equal(deletedAppearance.services, 'Стрижка-женская · Окраска · Шатуш');
+  assert.equal(deletedAppearance.length, '3 ч');
+  assert.equal(deletedAppearance.status, 'Удалена');
+  assert.equal(deletedAppearance.amount, '');
+  assert.equal(deletedAppearance.text.includes('₽'), false);
+  assert.equal(deletedAppearance.bg, 'rgb(255, 255, 255)');
+  assert.equal(deletedAppearance.rows, actual.normal.rows);
 
-  // Journal opens the SAME record mini-card as booking confirmation, in Q.
-  // The Repeat icon is INSIDE that card. No delete/hide action exists here.
+  const eventRow = page.locator('.journal-list-event[data-user-journal-event="event-gray"]');
+  assert.equal(await eventRow.getByRole('button', { name: 'Действия события' }).count(), 0);
+  assert.equal(await page.locator('[data-user-journal-event-menu]').count(), 0);
+  await eventRow.click();
+  const eventPreview = page.locator('[data-v2-layer-kind="bottom"] .user-event-preview');
+  const eventMenu = eventPreview.locator('.note-sticker--event [data-user-event-preview-menu]');
+  await eventMenu.waitFor({ timeout: 5000 });
+  const eventMenuGeometry = await eventMenu.evaluate((button) => {
+    const card = button.closest('.note-sticker').getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    const style = getComputedStyle(button);
+    const colorProbe = document.createElement('span');
+    colorProbe.style.color = 'var(--surface-dark)';
+    button.append(colorProbe);
+    const dark = getComputedStyle(colorProbe).color;
+    colorProbe.remove();
+    return {
+      width: rect.width, height: rect.height, right: card.right - rect.right, top: rect.top - card.top,
+      dark: style.backgroundColor === dark, label: button.textContent.trim(),
+      titleFont: getComputedStyle(button.closest('.note-sticker').querySelector('.note-sticker__title')).fontSize,
+      subtitleFont: getComputedStyle(button.closest('.note-sticker').querySelector('.note-sticker__date')).fontSize,
+    };
+  });
+  assert.equal(eventMenuGeometry.dark, true);
+  assert.equal(eventMenuGeometry.label, '⋯');
+  assert.equal(eventMenuGeometry.width, 36);
+  assert.equal(eventMenuGeometry.height, 36);
+  await eventMenu.click();
+  const eventActions = page.locator('[data-anchored-picker]');
+  await eventActions.getByRole('button', { name: 'Редактировать' }).waitFor({ timeout: 5000 });
+  await eventActions.getByRole('button', { name: 'Удалить' }).waitFor({ timeout: 5000 });
+  await eventActions.getByRole('button', { name: 'Редактировать' }).click();
+  const eventEditor = page.locator('[data-user-event-edit-form]');
+  await eventEditor.waitFor({ timeout: 5000 });
+  assert.equal(await eventEditor.locator('[name="title"]').inputValue(), 'Рабочее событие');
+  await eventEditor.evaluate((form) => form.closest('[data-v2-layer-kind]').v2Close());
+
+  // Journal opens the SAME record mini-card as booking confirmation, in X.
+  // The shared ellipsis is INSIDE the card. No delete/hide action exists here.
   await page.locator('.journal-list-record--active').filter({ hasText: 'Стрижка-женская' }).click();
-  const liveQ = page.locator('[data-v2-q="true"]').last();
-  await liveQ.locator('[data-user-journal-record-preview] .record-summary-mini-card--confirmation').waitFor();
-  assert.equal(await liveQ.locator('[data-read-only-sheet]').count(), 0, 'Old X receipt must be removed');
-  assert.equal(await liveQ.locator('.modal-actions').count(), 0, 'No detached action buttons');
-  assert.equal(await liveQ.locator('[data-user-record-hide]').count(), 0, 'Journal has no delete/hide action');
-  assert.equal(await liveQ.locator('.mini-card__record-action--right[data-user-record-repeat]').count(), 1);
-  const dimensions = await liveQ.locator('.record-summary-mini-card--confirmation').evaluate((el) => ({
+  const liveX = page.locator('[data-v2-layer-kind="bottom"]').filter({ has: page.locator('[data-user-journal-record-preview]') }).last();
+  await liveX.locator('[data-user-journal-record-preview] .record-summary-mini-card--confirmation').waitFor();
+  assert.equal(await page.locator('[data-v2-q="true"]').count(), 0, 'Tapping a Journal record does not open Q');
+  assert.equal(await liveX.locator('[data-read-only-sheet]').count(), 0, 'No old receipt renderer');
+  assert.equal(await liveX.locator('.modal-actions').count(), 0, 'No detached action buttons');
+  assert.equal(await liveX.locator('[data-user-record-hide]').count(), 0, 'Journal has no delete/hide action');
+  const previewMenu = liveX.locator('.mini-card__record-action--right[data-user-journal-record-menu]');
+  assert.equal(await previewMenu.count(), 1);
+  assert.equal((await previewMenu.innerText()).trim(), '⋯');
+  const recordMenuGeometry = await previewMenu.evaluate((button) => {
+    const card = button.closest('.mini-card').getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    return { width: rect.width, height: rect.height, right: card.right - rect.right, top: rect.top - card.top };
+  });
+  assert.equal(recordMenuGeometry.width, 36);
+  assert.equal(recordMenuGeometry.height, 36);
+  assert.ok(Math.abs(recordMenuGeometry.right - eventMenuGeometry.right) < 0.1);
+  assert.ok(Math.abs(recordMenuGeometry.top - eventMenuGeometry.top) < 0.1);
+  assert.equal(await liveX.locator('[data-user-record-repeat]').count(), 0);
+  const dimensions = await liveX.locator('.record-summary-mini-card--confirmation').evaluate((el) => ({
     width: el.getBoundingClientRect().width,
     height: el.getBoundingClientRect().height,
     top: el.querySelector('.mini-card__record-head')?.parentElement === el,
@@ -325,6 +385,8 @@ try {
   assert.equal(dimensions.provider, 'Бьюти тория', 'The receiver sees the workplace, not their own repeated identity');
   assert.equal(dimensions.period, '07.11.26 · 12:00', 'Client mini-card gives arrival time only; duration remains in the footer');
   assert.equal(dimensions.titleFont, '16px');
+  assert.equal(eventMenuGeometry.titleFont, dimensions.titleFont);
+  assert.equal(eventMenuGeometry.subtitleFont, '14px');
   assert.equal(dimensions.serviceFont, '15px');
   assert.equal(dimensions.priceFont, '15px');
   assert.equal(dimensions.noLeft, true, 'User cannot receive Professional service settings');
@@ -342,31 +404,42 @@ try {
     window.__repeat = null;
     window.addEventListener('cova:user-record-start', (event) => { window.__repeat = event.detail; }, { once: true });
   });
-  await liveQ.locator('[data-user-record-repeat]').click();
+  await previewMenu.click();
+  await page.locator('[data-anchored-picker] [data-history-action="repeat"]').click();
   const repeatedCurrent = await page.evaluate(() => window.__repeat);
   assert.equal(repeatedCurrent?.contactId, 'tenant-one');
   assert.equal(repeatedCurrent?.repeatRequest?.id, 'future-1');
 
-  // Source-deleted records retain their history indicator and can start a
-  // fresh booking; they cannot be deleted or hidden from Journal.
+  // A deleted notice can start a fresh booking or be dismissed permanently for this account.
+  await filterList('deleted');
   await page.locator('.journal-list-record--deleted').click();
-  const deletedQ = page.locator('[data-v2-q="true"]').last();
-  await deletedQ.locator('[data-user-journal-record-preview] .record-summary-mini-card--confirmation').waitFor();
-  assert.equal(await deletedQ.locator('.mini-card__record-identity').innerText(), 'Запись');
-  assert.ok((await deletedQ.locator('.mini-card__record-phone').innerText()).includes('Удалена'));
-  assert.equal(await deletedQ.locator('[data-user-record-hide]').count(), 0);
-  assert.equal(await deletedQ.locator('.mini-card__record-stat--total .mini-card__record-stat-value').innerText(), '');
+  const deletedX = page.locator('[data-v2-layer-kind="bottom"]').filter({ has: page.locator('[data-user-journal-record-preview]') }).last();
+  await deletedX.locator('[data-user-journal-record-preview] .record-summary-mini-card--confirmation').waitFor();
+  assert.equal(await deletedX.locator('.mini-card__record-identity').innerText(), 'Запись');
+  assert.ok((await deletedX.locator('.mini-card__record-phone').innerText()).includes('Удалена'));
+  assert.equal(await deletedX.locator('[data-user-record-hide]').count(), 0);
+  assert.equal(await deletedX.locator('.mini-card__record-stat--total .mini-card__record-stat-value').innerText(), '');
   await page.evaluate(() => {
     window.__repeat = null;
     window.addEventListener('cova:user-record-start', (event) => { window.__repeat = event.detail; }, { once: true });
   });
-  await deletedQ.locator('[data-user-record-repeat]').click();
+  await deletedX.getByRole('button', { name: 'Действия записи' }).click();
+  await page.locator('[data-anchored-picker] [data-history-action="repeat"]').click();
   const repeated = await page.evaluate(() => window.__repeat);
   assert.equal(repeated?.contactId, 'tenant-one');
   assert.equal(Boolean(repeated?.repeatRequest), false);
   assert.equal(sourceRecords.length, 3);
+  await page.locator('.journal-list-record--deleted').click();
+  await deletedX.getByRole('button', { name: 'Скрыть уведомление' }).click();
+  const hideConfirm = page.getByRole('dialog', { name: 'Скрыть уведомление?' });
+  await hideConfirm.getByRole('button', { name: 'Скрыть', exact: true }).click();
+  await page.locator('.journal-list-record--deleted').waitFor({ state: 'detached' });
+  assert.equal(hidden.has(JSON.stringify(['tenant-one', 'removed-1'])), true);
   await mount();
-  await page.locator('.journal-list-record--deleted').waitFor();
+  await filterList('deleted');
+  await page.getByText('Ничего не найдено', { exact: true }).waitFor();
+  assert.equal(await page.locator('.journal-list-record--deleted').count(), 0, 'Dismissed notice stays gone after remount');
+  await filterList('all');
   // The Journal uses [tenantId,recordId] in its DOM; notifications use
   // recordIds. Opening a record must acknowledge exactly its real record ID.
   serverUnseen = [{
@@ -387,7 +460,7 @@ try {
     [{ recordIds:['future-1'] }], 'One record open must create one seen API request with raw recordId');
   console.log('PASS: opening a composite-key User Journal record clears its unread marker once');
 
-  console.log('PASS: Journal Q uses shared record mini-card, repeat icon only, no delete/hide action');
+  console.log('PASS: Journal X uses shared mini-card; only archived notices may be dismissed');
 
 } finally {
   console.log('JOURNAL FIXTURE: closing browser and local server');

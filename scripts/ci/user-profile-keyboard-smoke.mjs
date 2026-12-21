@@ -38,11 +38,10 @@ const server = createServer(async (req, res) => {
 });
 await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
 const base = `http://127.0.0.1:${server.address().port}/__profile_smoke__`;
-// The Core deposit contract already carries benefit terms and discountPercent.
-// User must show them for the current person and never invent a discount after expiry.
+// Show the saved benefit once and retain the original terms after expiry.
 const accountShell = await readFile(resolve(root, 'user/account-shell.js'), 'utf8');
-const depositDetailsStart = accountShell.indexOf('function contactDepositDetails(');
-const depositDetailsEnd = accountShell.indexOf('\nfunction contactDepositHistory(', depositDetailsStart);
+const depositDetailsStart = accountShell.indexOf('function depositStatus(');
+const depositDetailsEnd = accountShell.indexOf('\nasync function openGlobalContactDepositQ(', depositDetailsStart);
 assert.ok(depositDetailsStart > -1 && depositDetailsEnd > depositDetailsStart,
   'User must expose one deposit-details projection of the Core payload');
 const depositDetails = runInNewContext(
@@ -50,7 +49,6 @@ const depositDetails = runInNewContext(
   {
     shortDateTime: (value) => String(value).slice(0, 16),
     money: (value) => String(Number(value || 0)) + ' ₽',
-    depositStatus: (value) => value === 'expired' ? 'Срок завершён' : 'Активен',
   },
 );
 const demoDeposit = {
@@ -60,7 +58,9 @@ const demoDeposit = {
   status: 'active',
   benefitMode: 'discount',
   discountPercent: 20,
+  conditionalBenefit: 1400,
   terms: {
+    amount: 75000, amountMode: 'fixed',
     termRule: '2025-12-01 — 2026-11-30',
     benefitType: 'discount',
     benefitValue: 20,
@@ -70,24 +70,48 @@ const demoDeposit = {
 };
 const labelled = (value) => Object.fromEntries(depositDetails(value).map(({label, value: text}) => [label, text]));
 const activeDetails = labelled(demoDeposit);
-assert.equal(activeDetails['Действующая скидка'], '20%', 'Current Core discount must be visible');
-assert.equal(activeDetails['Условие выгоды'], 'На обслуживание 20%', 'Program benefit retained');
+assert.equal(activeDetails['Действующая скидка'], undefined, 'Do not repeat the discount');
+assert.equal(activeDetails['Состояние'], 'Активен');
+assert.equal(activeDetails['Задолженность'], '25000 ₽');
+const fullyUsed = labelled({...demoDeposit, fundedAmount:75000, balance:0, history:[], conditionalBenefit:2800});
+assert.equal(fullyUsed['Задолженность'], undefined);
+assert.equal(fullyUsed['Внесено'], undefined);
+assert.equal(activeDetails['Внесено'], '50000 ₽');
+assert.equal(fullyUsed['Остаток'], '0 ₽');
+assert.equal(fullyUsed['Списано'], '0 ₽');
+assert.equal(fullyUsed['Реальная выгода'], '2800 ₽', 'Savings are independent of current balance or card debits');
+assert.equal(activeDetails['Реальная выгода'], '1400 ₽');
+assert.equal(labelled({...demoDeposit, conditionalBenefit:undefined})['Реальная выгода'], undefined);
+assert.equal(labelled({...demoDeposit, terms:{...demoDeposit.terms,amountMode:'custom'}})['Задолженность'], undefined);
+const spending = [
+  {kind:'payment',direction:'OUT',amount:5000},
+  {kind:'payment',direction:'OUT',amount:5600},
+  {kind:'deposit-import-spend',direction:'OUT',amount:5600},
+  {kind:'deposit-benefit-reversal',direction:'OUT',amount:300},
+  {kind:'deposit-funding',direction:'IN',amount:35000},
+];
+assert.equal(labelled({...demoDeposit, history:spending})['Списано'], '16200 ₽');
+assert.equal(labelled({...demoDeposit, history:[...spending,{kind:'payment',direction:'IN',amount:200}]})['Списано'], '16000 ₽');
+assert.equal(labelled({...demoDeposit, history:[]})['Списано'], '0 ₽');
+assert.equal(activeDetails['Условия выгоды'], 'На обслуживание 20%', 'Program benefit retained');
 assert.equal(activeDetails['Условия программы'], 'Все услуги по программе', 'Program description retained');
-assert.equal(activeDetails['Срок'], '01.12.25 — 30.11.26', 'Program dates use DD.MM.YY');
+assert.equal(activeDetails['Срок действия'], '01.12.25 — 30.11.26', 'Program dates use DD.MM.YY');
 const endedDetails = labelled({ ...demoDeposit, status:'expired', discountPercent:0 });
 assert.equal(endedDetails['Действующая скидка'], undefined,
   'Expired program cannot show an invented current discount');
-assert.equal(endedDetails['Условие выгоды'], 'На обслуживание 20%',
+assert.equal(endedDetails['Условия выгоды'], 'На обслуживание 20%',
   'Historical program terms remain visible after expiry');
+assert.equal(endedDetails['Состояние'], 'Неактивен');
+assert.equal(endedDetails['Реальная выгода'], '1400 ₽', 'Historical savings stay visible after expiry');
 const accrualDetails = labelled({
   ...demoDeposit, benefitMode:'accrual', discountPercent:0,
   terms: { benefitType:'accrual', benefitValue:10 },
 });
-assert.equal(accrualDetails['Условие выгоды'], 'Начисление 10%',
+assert.equal(accrualDetails['Условия выгоды'], 'Начисление 10%',
   'Non-discount program benefit must still be displayed');
 assert.equal(accrualDetails['Действующая скидка'], undefined,
   'Accrual is not a discount');
-console.log('PASS: User deposit details show program terms and only Core-authorized active discount');
+console.log('PASS: User deposit details show saved benefit once and keep expired terms');
 
 // The User does not own program-card positions. It consumes a safe projection
 // of Professional's canonical nine-line card and sends it to Shared UI intact.
@@ -288,6 +312,47 @@ assert.equal(visibleDeposit(depositWithCard({lines:[]}, [], '/published.jpg')), 
 assert.equal(visibleDeposit({type:'personal-account'}), true);
 console.log('PASS: no empty deposit placeholder in Overview, contact, or workplace');
 
+
+const nameStart = accountShell.indexOf('function receiptProfessionalName(');
+const nameEnd = accountShell.indexOf('\nfunction visitPlace(', nameStart);
+const creatorStart = accountShell.indexOf('function journalReceiptProfileTenant(');
+const creatorEnd = accountShell.indexOf('\nfunction historyReceiptContent(', creatorStart);
+const receiptCreator = runInNewContext(accountShell.slice(nameStart, nameEnd) + '\n' +
+  accountShell.slice(creatorStart, creatorEnd) + '\nhistoryReceiptCreator', {relationshipProfile: (link) => link.profile});
+const receiptState = {account:{id:'client'}, relationships:[{tenantId:'tenant',profile:{id:'scheduled',name:'Scheduled',surname:'Provider'}}]};
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',professionalName:'Different appointment provider'}, receiptState), 'Scheduled Provider');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal'}, {relationships:[]}), '');
+assert.equal(receiptCreator({tenantId:'other',source:'journal'}, receiptState), '');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',createdBy:{type:'staff',platformAccountId:'other-staff'}},receiptState), '');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',createdBy:{type:'profile',profileId:'profile'}}, receiptState), 'Scheduled Provider');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal'}, {...receiptState, relationships:[...receiptState.relationships,...receiptState.relationships]}), '');
+assert.equal(receiptCreator({tenantId:'tenant',source:'manual',createdBy:{type:'profile',displayName:'Actual Creator'}}, receiptState), 'Actual Creator');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal'}, receiptState, {source:'journal',actor:{type:'profile',displayName:'Actual Creator'}}), 'Actual Creator');
+assert.equal(receiptCreator({tenantId:'tenant',source:'journal',createdBy:{role:'account',accountId:'client'}}, receiptState), '');
+assert.equal(receiptCreator({tenantId:'tenant',source:'online-booking'}, receiptState), '');
+console.log('PASS: receipt uses the actual actor or the unique linked Professional profile for Journal, never a placeholder');
+
+const detailStart = accountShell.indexOf('async function loadGlobalContactDetail(');
+const detailEnd = accountShell.indexOf('\nfunction money(', detailStart);
+const visibleAccount = { type: 'personal-account', card: { appearance: { lines: [{ field: 'title' }] }, fields: [{ value: 'title', text: 'Personal account' }] } };
+const assignedProgram = { type: 'deposit', depositId: 'original-assignment' };
+const staleAccount = { ...visibleAccount, card: { appearance: {}, fields: [] } };
+const contactReads = [];
+const loadContact = runInNewContext(accountShell.slice(detailStart, detailEnd) + '\nloadGlobalContactDetail', {
+  getGlobalAccountContact: async (tenantId) => {
+    contactReads.push(tenantId);
+    return { tenantId, programs: contactReads.length === 2 ? [assignedProgram, visibleAccount] : contactReads.length === 1 ? [assignedProgram, staleAccount] : [assignedProgram] };
+  },
+});
+const contactState = { relationships: [{ tenantId: 'profile' }, { tenantId: 'other' }] };
+const previousDetail = await loadContact(contactState, contactState.relationships[0]);
+assert.deepEqual([...previousDetail.programs], [assignedProgram, staleAccount]);
+const currentDetail = await loadContact(contactState, previousDetail);
+assert.deepEqual([...currentDetail.programs], [assignedProgram, visibleAccount]);
+assert.deepEqual(contactReads, ['profile', 'profile']);
+assert.equal(contactState.relationships[1].tenantId, 'other');
+assert.deepEqual([...(await loadContact(contactState, currentDetail)).programs], [assignedProgram]);
+console.log('PASS: reopening a professional reads the current personal-account card and respects later visibility changes');
 
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 
@@ -495,11 +560,10 @@ try {
   // independently scrolling form specific to one editor.
   const editorCases = await Promise.race([
     page.evaluate(async () => {
-      const [{ openUserEventView }, { openUserNoteView }, { openRecordCreationOwner },
+      const [{ openUserEventView }, { openUserNoteView },
         { createUserEventFlow }, { createUserNoteFlow }, { openSharedPasswordAction }] = await Promise.all([
         import('/user/event-view.js'),
         import('/user/note-view.js'),
-        import('/ui/record/creation-flow.js'),
         import('/user/event-create.js'),
         import('/user/note-create.js'),
         import('/ui/profile/index.js'),
@@ -601,29 +665,25 @@ try {
       record('Изменение заметки', 'q', noteLayer, '[data-user-note-save]');
       noteLayer.v2Close?.();
 
-      console.log('Checking inline event Z');
-      const inlineEvent = openRecordCreationOwner({ surfaceRoot: z, bodyRoot: zBody });
-      if (!inlineEvent) throw new Error('Inline event creation did not open');
-      createUserEventFlow({ owner: inlineEvent, date: '2026-11-06', eventActions });
-      record('Создание события в Журнале', 'z', inlineEvent.layer,
-        '[data-user-event-create-submit]', '.record-creation-flow__body');
-      inlineEvent.close();
+      console.log('Checking Journal event X');
+      const journalEvent = createUserEventFlow({ journalLayout: true, date: '2026-11-06', eventActions });
+      if (!journalEvent) throw new Error('Journal event creation did not open');
+      record('Создание события в Журнале', 'x', journalEvent.layer, '[data-user-event-create-submit]');
+      journalEvent.close();
 
       console.log('Checking inline note Z');
-      const inlineNote = openRecordCreationOwner({ surfaceRoot: z, bodyRoot: zBody });
+      const inlineNote = createUserNoteFlow({ surfaceRoot: z, bodyRoot: zBody, date: '2026-11-06', noteActions });
       if (!inlineNote) throw new Error('Inline note creation did not open');
-      createUserNoteFlow({ owner: inlineNote, date: '2026-11-06', noteActions });
+      if (inlineNote.layer.querySelector('[data-record-creation-title]')) throw new Error('Note form owns its heading');
       record('Создание заметки в Журнале', 'z', inlineNote.layer,
         '[data-user-note-create-submit]', '.record-creation-flow__body');
       inlineNote.close();
 
-      console.log('Checking creation Q');
-      const qOwner = openRecordCreationOwner();
-      if (!qOwner) throw new Error('Q creation owner did not open');
-      createUserEventFlow({ owner: qOwner, date: '2026-11-06', eventActions });
-      record('Создание события через Q', 'q', qOwner.layer,
-        '[data-user-event-create-submit]', '.record-creation-flow__body');
-      qOwner.close();
+      console.log('Checking Overview event X');
+      const overviewEvent = createUserEventFlow({ date: '2026-11-06', eventActions });
+      if (!overviewEvent) throw new Error('Overview event creation did not open');
+      record('Создание события в Обзоре', 'x', overviewEvent.layer, '[data-user-event-create-submit]');
+      overviewEvent.close();
 
       console.log('Checking password X');
       const passwordLayer = openSharedPasswordAction({ onSubmit: async () => {} });
@@ -652,7 +712,7 @@ try {
     assert.ok(item.end <= item.scrollCapacity + 1, item.name + ': scrolling must stop at content');
     assert.equal(item.saveVisibleAfterClose, true, item.name + ': action must be visible after keyboard closes');
   }
-  assert.deepEqual(editorCases.map((item) => item.scrollElement), ['Q', 'Q', 'Z', 'Z', 'Q', 'X']);
+  assert.deepEqual(editorCases.map((item) => item.scrollElement), ['Q', 'Q', 'X', 'Z', 'X', 'X']);
 
   // One shared 290 × 200 record mini-card, with fixed identity/time header and total footer:
   // workplace, date+time, each selected service and its prepared price,

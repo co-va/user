@@ -10,7 +10,7 @@ export function overviewEventScheduleFields({ color, date, from, to }, { allowEm
       required: !allowEmpty, allowClear: allowEmpty, modalSurface: 'app' })}
   </div>
   <div class="time-range-fields">
-    ${timePicker({ label: 'С', name: 'from', value: from, minuteStep: 1, selector: true, allowEmpty })}
-    ${timePicker({ label: 'До', name: 'to', value: to, minuteStep: 1, selector: true, allowEmpty })}
+    ${timePicker({ label: 'С', name: 'from', value: from, minuteStep: 1, allowEmpty })}
+    ${timePicker({ label: 'До', name: 'to', value: to, minuteStep: 1, allowEmpty })}
   </div>`;
 }

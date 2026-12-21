@@ -1,6 +1,6 @@
 .modal-sheet{overscroll-behavior:contain}
 .modal-sheet:focus{outline:none}
-.modal-title{padding-right:0;margin-bottom:18px}.modal--technical .modal-title{padding-right:44px}.modal-title h2{margin:0;font-size:23px}.modal-title p{margin:6px 0 0;color:var(--text-secondary);font-size:14px}
+.modal-title{padding-right:0;margin-bottom:18px}.modal-title h2{margin:0;font-size:23px}.modal-title p{margin:6px 0 0;color:var(--text-secondary);font-size:14px}
 .modal-title--action{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .modal-actions{display:grid;gap:8px}.compact-form{display:grid;gap:12px}.compact-form .modal-title{margin-bottom:2px}
 
@@ -56,7 +56,7 @@
 .modal-sheet.modal--top > .document-tiles:has(+ .entity-details){display:none}
 .modal-sheet.modal--top > .document-tiles:has(+ .entity-details) + .entity-details{margin-top:0}
 
-.modal-sheet.modal--bottom.modal--consent-sheet{height:auto;min-height:210px;max-height:46%;padding:max(18px,var(--v2-layer-gesture-size)) 18px 18px;background:var(--v2-inner-surface,#F5F5F3);overflow:hidden}
+.modal-sheet.modal--bottom.modal--consent-sheet{height:auto;min-height:210px;max-height:84%;padding:max(18px,var(--v2-layer-gesture-size)) 18px calc(18px + env(safe-area-inset-bottom));background:var(--v2-inner-surface,#F5F5F3);overflow-x:hidden;overflow-y:auto}
 .modal--consent-sheet .account-consent-sheet{min-width:0;overflow:hidden}
 .modal--consent-sheet .document-tiles--rail{margin:0;padding-bottom:6px}
 
@@ -79,7 +79,7 @@
 .modal--account-controls [data-account-notification-email-status]:checked:disabled{background:var(--text);border-color:var(--text);opacity:.65}
 
 /* Compact X actions stay in the natural footer, aligned to the right. */
-.v2-layer--bottom .ui-button.ui-button {
+.v2-layer--bottom .ui-button.ui-button:not(:where(.ui-button--header-icon)) {
   inline-size:max-content;max-inline-size:100%;height:var(--ui-header-action-size);min-height:var(--ui-header-action-size);
   border-radius:10px;padding:0 12px;margin-inline:auto 0;white-space:nowrap;line-height:1;
 }
@@ -95,4 +95,27 @@
 }
 :is([data-v2-q-body],[data-v2-z-body]) .modal-actions.ui-surface-destructive-actions .ui-button {
   margin-inline:0;max-inline-size:100%;
+}
+
+/* The absolute Back control fills the leading slot; keep the shared gap before the title. */
+.modal--contact-title-row [data-v2-q-header]:has(> [data-v2-z-dismiss]:not([hidden])) {
+  column-gap: var(--v2-surface-header-spacing);
+}
+.modal--contact-title-row [data-v2-q-header-content] {
+  --v2-surface-header-direction: row;
+  align-items: center;
+}
+.modal--contact-title-row [data-v2-q-header-content] > .v2-q-title {
+  display: block;
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  font-size: 18px;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.modal--contact-title-row [data-v2-q-header-content] > .ui-surface-header-actions {
+  flex: 0 0 auto;
 }

@@ -1,11 +1,7 @@
-import { initPersonalReminder, openPersonalReminderEditor, personalReminderMarkup, readPersonalReminder, reminderMenuAction } from './personal-reminder.js';
-import { overviewEventScheduleFields } from './event-schedule-fields.js';
+import { openPersonalReminderEditor, reminderMenuAction } from './personal-reminder.js';
+import { initUserEventEditor, userEventEditorMarkup } from './event-editor.js';
 import { actionBlock } from '../ui/page/page.js';
 import { button } from '../ui/buttons/index.js';
-import { field, textareaField } from '../ui/inputs/index.js';
-import { initDatePickers } from '../ui/calendar/index.js';
-import { timePicker, initTimePickers } from '../ui/time/index.js';
-import { colorPicker, initColorPickers } from '../ui/colors/index.js';
 import { modal, mountModal, openNotice, confirmRemoval } from '../ui/modals/index.js';
 import { noteAttachmentStickers } from '../ui/note/index.js';
 import { escapeHtml } from '../ui/utils/escape-html.js';
@@ -50,10 +46,29 @@ export function userEventSticker(event, { action = '', inlineMoment = false, int
 }
 
 export function openUserEventPreviewS(event) {
+  return mountUserEventPreview(event);
+}
+
+export function openUserEventPreviewX(event, options) {
+  return mountUserEventPreview(event, options);
+}
+
+function mountUserEventPreview(event, { eventActions, onChanged = () => {} } = {}) {
   if (!event) return null;
-  return mountModal(document.body, modal(userEventSticker(event, { inlineMoment: true }), {
-    variant: 's', surface: 'app', title: 'Событие', className: 'user-overview-event-preview-s',
+  const action = eventActions && event.id ? button('<span aria-hidden="true">⋯</span>', {
+    className: 'ui-button--header-action ui-button--header-icon user-event-preview__menu',
+    data: 'data-user-event-preview-menu aria-expanded="false"', aria: 'Действия события',
+  }) : '';
+  const layer = mountModal(document.body, modal(userEventSticker(event, { action, inlineMoment: true }), {
+    variant: action ? 'x' : 's', surface: 'app', title: 'Событие',
+    className: action ? 'user-event-preview' : 'user-event-preview user-overview-event-preview-s',
   }));
+  const control = layer?.querySelector('[data-user-event-preview-menu]');
+  control?.addEventListener('click', () => openUserEventActions(control, event, {
+    eventActions,
+    onChanged: () => { layer.v2Close?.(); onChanged(); },
+  }));
+  return layer;
 }
 
 export function confirmUserEventRemoval(eventId, eventActions, onRemoved) {
@@ -158,19 +173,8 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
     current = eventActions.read(eventId);
     const root = host();
     if (!root || !current) return;
-    root.innerHTML = `${xTitle}<form class="form-grid" id="${formId}" data-user-event-edit-form>
-      ${chooseDate ? overviewEventScheduleFields(current) : `<div class="user-event-fixed-date">
-        <div class="user-event-color-picker">${colorPicker({ name: 'color', value: current.color || '#777A7D' })}</div>
-      </div>
-      <div class="time-range-fields">
-        ${timePicker({ label: 'С', name: 'from', value: current.from, minuteStep: 1 })}
-        ${timePicker({ label: 'До', name: 'to', value: current.to, minuteStep: 1 })}
-      </div>
-`}
-      ${field({ label: 'Наименование', name: 'title', value: current.title, required: true })}
-      ${textareaField({ label: 'Описание', name: 'description', value: current.description, rows: 6 })}
-      ${personalReminderMarkup(current.reminder, { kind: 'event', date: current.date, from: current.from })}
-    </form>${editImmediately ? '<div data-user-event-edit-notes></div>' + removalAction() : ''}${xActions}`;
+    root.innerHTML = `${userEventEditorMarkup(current, `id="${formId}" data-user-event-edit-form`)}
+      ${editImmediately ? '<div data-user-event-edit-notes></div>' + removalAction() : ''}${xActions}`;
     if (editImmediately) {
       bindRemoval(root);
       const noteHost = root.querySelector('[data-user-event-edit-notes]');
@@ -182,10 +186,8 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
       };
       syncNotes();
     }
-    initDatePickers(root);
-    initTimePickers(root);
-    initColorPickers(root);
-    initPersonalReminder(root);
+    const form = root.querySelector('[data-user-event-edit-form]');
+    const readReminder = initUserEventEditor(form, current.reminder);
     const actions = actionsFor(root, [
       chooseDate ? '' : button('Отмена', { variant: 'outline', className: 'ui-button--header-action', data: 'data-user-event-cancel' }),
       button('Сохранить', { type: 'submit', className: 'ui-button--header-action', data: `form="${formId}" data-user-event-save` }),
@@ -194,11 +196,10 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
       if (editImmediately) layer.v2Close?.();
       else renderRead();
     });
-    root.querySelector('[data-user-event-edit-form]')?.addEventListener('submit', async (event) => {
+    form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const form = event.currentTarget;
       const data = new FormData(form);
-      const date = chooseDate ? String(data.get('date') || '').slice(0, 10) : current.date;
+      const date = String(data.get('date') || '').slice(0, 10);
       const title = String(data.get('title') || '').trim();
       const from = String(data.get('from') || '').slice(0, 5);
       const to = String(data.get('to') || '').slice(0, 5);
@@ -206,8 +207,6 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
       if (!title) return openNotice({ title: 'Событие', message: 'Укажите наименование события.' });
       const start = minutes(from), end = minutes(to);
       if (start == null || end == null || end <= start) return openNotice({ title: 'Событие', message: 'Проверьте время события.' });
-      const schedule = readPersonalReminder(form, { date, from });
-      if (schedule.error) return openNotice({ title: 'Напоминание', message: schedule.error });
       const submit = actions?.querySelector('[data-user-event-save]');
       if (submit?.disabled) return;
       if (submit) submit.disabled = true;
@@ -218,7 +217,7 @@ export function openUserEventView(eventOrId, { eventActions, onClose = () => {},
           description: String(data.get('description') || '').trim(),
           from,
           to,
-          reminder: schedule.reminder,
+          reminder: readReminder(),
           color: String(data.get('color') || '#777A7D'),
         });
         if (editImmediately || chooseDate) layer.v2Close?.();

@@ -1,3 +1,4 @@
+import { escapeHtml } from '../ui/utils/escape-html.js';
 import {
   durationText,
   emptyState,
@@ -30,6 +31,7 @@ export function openRecords({
   workplaceId = '',
   date = '',
   procedures = [],
+  participants = [],
   provider = {},
   creationOwner = null,
   onCreated = () => {},
@@ -44,6 +46,7 @@ export function openRecords({
     from: '',
     to: '',
     procedures: Array.isArray(procedures) ? procedures.map((entry) => ({ ...entry })) : [],
+    participants: participants.map((person) => ({ ...person, procedures: [] })),
     // Quote is created on selection changes, never by the preview renderer.
     quote: typeof source.quote === 'function' ? source.quote(procedures, workplaceId) : null,
   };
@@ -59,12 +62,14 @@ export function openRecords({
   const stateSnapshot = () => ({
     ...state,
     procedures: state.procedures.map((item) => ({ ...item })),
+    participants: state.participants.map((person) => ({ ...person, procedures: person.procedures.map((item) => ({ ...item })) })),
   });
 
   const restoreState = (snapshot = {}) => {
     Object.assign(state, {
       ...snapshot,
       procedures: (snapshot.procedures || []).map((item) => ({ ...item })),
+      participants: (snapshot.participants || []).map((person) => ({ ...person, procedures: person.procedures.map((item) => ({ ...item })) })),
     });
   };
 
@@ -80,10 +85,16 @@ export function openRecords({
     stepHistory.push({ step, renderer, snapshot: stateSnapshot() });
   };
 
-  const renderProcedures = () => {
-    enterStep('procedures', renderProcedures);
+  const renderProcedures = (index = 0) => {
+    enterStep('procedures-' + index, () => renderProcedures(index));
+    const participant = state.participants[index];
     const available = source.procedures(state.workplaceId);
-    const selected = new Map(state.procedures.map((entry) => [String(entry.id || ''), entry]));
+    const selected = new Map((participant?.procedures || state.procedures).map((entry) => [String(entry.id || ''), entry]));
+    const commitSelection = () => {
+      if (participant) participant.procedures = [...selected.values()];
+      state.procedures = participant ? state.participants.flatMap((person) => person.procedures) : [...selected.values()];
+      if (typeof source.quote === 'function') state.quote = source.quote(state.procedures, state.workplaceId);
+    };
     const body = recordProcedureList(available.map((item) => ({
       id: source.procedureId(item),
       name: source.procedureName(item),
@@ -99,7 +110,7 @@ export function openRecords({
     });
     const view = owner.render({
       step: 'procedures',
-      body,
+      body: (participant ? `<p class="record-booking-person-name">${escapeHtml(participant.name)}</p>` : '') + body,
       action: { label: 'Далее', data: 'data-records-procedures-next', disabled: selected.size === 0 },
     });
     procedureController?.destroy?.();
@@ -115,16 +126,17 @@ export function openRecords({
         });
         selected.clear();
         next.forEach((value, key) => selected.set(key, value));
-        state.procedures = [...selected.values()];
-        if (typeof source.quote === 'function') state.quote = source.quote(state.procedures, state.workplaceId);
+        commitSelection();
         const nextButton = view?.action;
         if (nextButton) nextButton.disabled = selected.size === 0;
       },
     });
     view?.action?.addEventListener('click', () => {
       if (!selected.size) return;
-      state.procedures = [...selected.values()];
-      renderDates();
+      commitSelection();
+      if (backEnabled && stepHistory.at(-1)) stepHistory.at(-1).snapshot = stateSnapshot();
+      if (participant && index + 1 < state.participants.length) renderProcedures(index + 1);
+      else renderDates();
     });
   };
 
@@ -144,6 +156,7 @@ export function openRecords({
       month: new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1),
       selectedValue: state.date || '',
       workingDates: dates,
+      compact: true,
       onDateSelect: (value) => {
         if (!dates.includes(value)) return;
         state.date = value;
@@ -180,11 +193,14 @@ export function openRecords({
 
   const renderConfirmation = () => {
     enterStep('confirmation', renderConfirmation);
-    const view = owner.render({
+    const snapshot = stateSnapshot();
+    const draw = (quote, pending = false) => owner.render({
       step: 'confirmation',
-      body: '<div></div>',
-      action: { label: 'Подтвердить', data: 'data-records-confirm' },
+      body: (source.confirmation?.(snapshot, quote) || '') + (pending
+        ? '<p class="record-contact-query__status" role="status">Уточняем итог…</p>' : ''),
+      action: { label: 'Подтвердить', data: 'data-records-confirm', disabled: pending },
     });
+    const bindSave = (view) => {
     view?.action?.addEventListener('click', async (event) => {
       const submit = event.currentTarget;
       if (!submit || submit.dataset.recordsBusy === 'true') return;
@@ -212,6 +228,13 @@ export function openRecords({
         release();
       }
     });
+    };
+    if (!source.loadQuote) { bindSave(draw(null)); return; }
+    const pending = draw(null, true);
+    const complete = (quote) => {
+      if (owner.isOpen() && pending?.action?.isConnected) bindSave(draw(quote));
+    };
+    void source.loadQuote(snapshot).then(complete, () => complete(null));
   };
 
   const backFromCurrentStep = () => {
@@ -236,7 +259,7 @@ export function openRecords({
       owner.close();
       return;
     }
-    if (!state.procedures.length) renderProcedures();
+    if (state.participants.length || !state.procedures.length) renderProcedures();
     else if (!state.date) renderDates();
     else if (!state.from) renderTimes();
     else renderConfirmation();

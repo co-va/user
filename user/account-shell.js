@@ -15,6 +15,7 @@ import {
   deleteGlobalAccount,
   deleteGlobalAccountRelationship,
 } from '../core/account/index.js';
+import { exactDirectoryPhone } from './contact-search.js';
 import { formatPhone } from '../core/phone/index.js';
 import { getContactRecordContext, getRecordContacts } from '../core/record/platform-api.js';
 import { projectRecordStatuses } from '../core/record/state.js';
@@ -29,6 +30,7 @@ import {
   entityVisualCard,
   normalizeEntityCardAppearance,
   recordMiniCard,
+  miniCard,
   miniCardRail,
   miniCardStack,
   escapeHtml,
@@ -37,17 +39,16 @@ import {
   v2ListEntry,
   modal,
   openNotice,
-  openRecordCreationOwner,
   page,
   shortDateTime,
   v2Section,
   mountModal,
-  openSharedProfileSettingsMenu,
 } from '../ui/user-ui.js';
-import { selectPhotoFile } from '../ui/inputs/index.js';
+import { searchField, selectPhotoFile } from '../ui/inputs/index.js';
 import { compactControl, NOTIFICATION_BELL_PATH } from '../ui/buttons/index.js';
 import { selectionCheckbox } from '../ui/selection/index.js';
-import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
+import { setSurfaceHeaderActions, v2ZBody, v2ZHeader } from '../ui/v2/z-layout.js';
+import { syncV2HorizontalAffordances } from '../ui/v2/horizontal-affordance.js';
 import { v2BackIcon } from '../ui/v2/z-affordance.js';
 import { documentTile, documentTiles, openDocumentViewer } from '../ui/documents/index.js';
 
@@ -55,14 +56,14 @@ import { notificationSettings } from '../ui/settings/index.js';
 import { openAccountConsentSettings } from './consent-settings.js';
 import { openAccountPasswordSettings } from './password-settings.js';
 import { openAccountPersonalDataZ } from './personal-data.js';
-import { canSetUserRecordReminder, openUserRecordActions, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
+import { canSetUserRecordReminder, openUserRecordActions, recordDiscountLabel, recordDurationLabel, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
 import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
 import { getServiceUnseenState, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import {
   PERSONAL_REMINDERS_EVENT, markPersonalEntitySeen, markPersonalRemindersSeen,
   personalReminders, refreshPersonalReminders, unreadPersonalReminders,
 } from '../core/notifications/personal-reminders.js';
-import { v2HorizontalRail } from '../ui/v2/index.js';
+import { setV2Y, v2HorizontalRail } from '../ui/v2/index.js';
 import { initNoteReels, noteReels } from '../ui/note/index.js';
 import { openUserNoteView } from './note-view.js';
 import { noteTargetLabel } from './note-target.js';
@@ -93,6 +94,7 @@ const ACCOUNT_ICONS = {
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/>',
   bell: NOTIFICATION_BELL_PATH,
+  info: '<circle cx="12" cy="4" r="2" fill="currentColor" stroke="none"/><path d="M9 10h3v11m-3 0h6" stroke-width="2.6"/>',
   account: '<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 10-4m1 4h7m-3-3 3 3-3 3"/>',
   key: '<circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-3-3 3-3"/>',
   exit: '<path d="M11 4H4v16h7m-1-8h11m-4-4 4 4-4 4"/>',
@@ -173,13 +175,13 @@ function bindAccountMenus(root, actions) {
   });
 }
 
-function renderHShell(root, state, handlers, { title = '', body = '', tools = '', headerActions = '', home = false, showBack = true, menuActions = {} } = {}) {
+function renderHShell(root, state, handlers, { title = '', body = '', tools = '', headerActions = '', home = false, showBack = true, backTab = 'home', menuActions = {} } = {}) {
   const photo = accountPhoto(state);
   const avatar = `<button type="button" class="user-h-avatar" data-user-h-tab="profile" aria-label="Профиль">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : accountIcon('profile')}</button>`;
   root.innerHTML = `<section class="v2-app user-h-shell" data-v2-app data-user-h-shell>
     <header class="user-h-header${headerActions ? ' user-h-header--two-rows' : ''}" data-v2-header>
       <div class="user-h-identity">
-        ${home ? avatar : showBack ? accountControl('back', journalEnabled(state) ? 'Назад в журнал' : 'Назад в обзор', 'data-user-h-tab="home"') : ''}
+        ${home ? avatar : showBack ? accountControl('back', backTab === 'contacts' ? 'Назад в контакты' : journalEnabled(state) ? 'Назад в журнал' : 'Назад в обзор', `data-user-h-tab="${backTab}"`) : ''}
         <h1>${escapeHtml(title || accountName(state))}</h1>
       </div>
       ${tools ? `<div class="user-h-tools">${tools}</div>` : ''}
@@ -194,6 +196,7 @@ function renderHShell(root, state, handlers, { title = '', body = '', tools = ''
   root.querySelectorAll('[data-user-h-tab]').forEach((control) => control.addEventListener('click', () => {
     const next = control.dataset.userHTab;
     if (state.accountTab === next) return;
+    if (state.accountTab === 'contact-detail') state.accountSelectedContactTenantId = '';
     state.accountTab = next;
     if (next === 'contacts') void handlers.onContacts?.();
     void handlers.render();
@@ -212,7 +215,7 @@ function renderHShell(root, state, handlers, { title = '', body = '', tools = ''
 
 function accountNavigation(state) {
   const tab = (id, icon, label) => accountControl(icon, label,
-    `data-user-h-tab="${id}"${state.accountTab === id ? ' aria-current="page"' : ''}`, { caption: true });
+    `data-user-h-tab="${id}"${(state.accountTab === id || (id === 'contacts' && state.accountTab === 'contact-detail')) ? ' aria-current="page"' : ''}`, { caption: true });
   return `<nav class="user-h-navigation" aria-label="Меню">
     ${tab('contacts', 'contacts', 'Контакты')}
     ${journalEnabled(state)
@@ -365,33 +368,30 @@ function bookingMiniCardAppearance(record, state, projection, past) {
   };
 }
 
+function openOverviewEditor(kind, { records, onEvent, onNote }) {
+  if (kind === 'note') {
+    return createUserNoteFlow({ noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: onNote });
+  }
+  const today = new Date();
+  const proposed = new Date(today);
+  proposed.setMinutes(Math.floor(today.getMinutes() / 30) * 30 + 30, 0, 0);
+  if (proposed.getDate() !== today.getDate() || proposed.getHours() === 23) {
+    proposed.setFullYear(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    proposed.setHours(9, 0, 0, 0);
+  }
+  const timeHint = [proposed.getHours(), proposed.getMinutes()].map((value) => String(value).padStart(2, '0')).join(':');
+  createUserEventFlow({ date: overviewDayKey(proposed.getTime()), timeHint,
+    eventActions: accountEventActions, onCreated: onEvent });
+}
+
 function renderAccountMenu(root, state, handlers) {
   const records = () => state.accountRecords;
-  const create = (kind) => {
-    const owner = openRecordCreationOwner({ variant: 'x', bottomTitle: kind === 'event' ? 'Событие' : 'Заметка' });
-    if (!owner) return;
-    const today = new Date();
-    const date = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
-    if (kind === 'event') {
-      owner.setShellHeader?.('<div class="record-creation-step-title">Событие</div>');
-      const proposed = new Date(today);
-      proposed.setMinutes(Math.floor(today.getMinutes() / 30) * 30 + 30, 0, 0);
-      if (proposed.getDate() !== today.getDate() || (proposed.getHours() === 23 && proposed.getMinutes() >= 30)) {
-        proposed.setFullYear(today.getFullYear(), today.getMonth(), today.getDate() + 1);
-        proposed.setHours(9, 0, 0, 0);
-      }
-      const timeHint = [proposed.getHours(), proposed.getMinutes()].map((value) => String(value).padStart(2, '0')).join(':');
-      createUserEventFlow({ owner, date: overviewDayKey(proposed.getTime()), timeHint, chooseDate: true,
-        eventActions: accountEventActions, onCreated: (created) => renderEvents(created.id) });
-    } else {
-      owner.setShellHeader?.('<div class="record-creation-step-title">Заметка</div>');
-      createUserNoteFlow({ owner, bottom: true, noteActions: accountNoteActions, targetSource: targetSourceFor(records), onCreated: () => renderNotes() });
-    }
-  };
+  const create = (kind) => openOverviewEditor(kind, {
+    records, onEvent: (created) => renderEvents(created.id), onNote: renderNotes,
+  });
   renderHShell(root, state, handlers, {
     home: true,
-    tools: accountProfileControl(),
-    headerActions: `<div class="user-overview-actions">${accountMenu('more', 'Действия обзора', [
+    tools: `${accountProfileControl()}<div class="user-overview-actions">${accountMenu('more', 'Действия обзора', [
       accountOption('overview-book', 'Записаться'),
       accountOption('overview-event', 'Создать событие'),
       accountOption('overview-note', 'Создать заметку'),
@@ -565,16 +565,18 @@ function renderAccountMenu(root, state, handlers) {
     const card = event.target.closest('[data-user-overview-program-index]');
     if (!card || !programsHost.contains(card)) return;
     const item = programItems[Number(card.dataset.userOverviewProgramIndex)];
-    if (item) void openGlobalContactDepositQ(item.relationship, item.program, { onStartRecord: handlers.onStartRecord });
+    if (item) void openGlobalContactDepositQ(item.relationship, item.program);
   });
 
   function loadPrograms() {
     if (!alive() || programLoad) return;
     const relationships = Array.isArray(state.relationships) ? state.relationships.slice() : [];
-    programLoad = (async () => {
-      for (const relationship of relationships) {
+    const queue = [...new Map(relationships.map((relationship) => [String(relationship?.tenantId || '').trim(), relationship])).values()];
+    const loadNext = async () => {
+      while (queue.length && alive()) {
+        const relationship = queue.shift();
         const tenantId = String(relationship?.tenantId || '').trim();
-        if (!tenantId || !alive()) continue;
+        if (!tenantId) continue;
         const cached = programCache.get(tenantId);
         if (cached?.loading) { await cached.loading; renderPrograms(); continue; }
         if (Date.now() - (cached?.checkedAt || 0) < 60_000) continue;
@@ -594,7 +596,10 @@ function renderAccountMenu(root, state, handlers) {
         await loading;
         renderPrograms();
       }
-    })().finally(() => { programLoad = null; });
+    };
+    // Small bounded fan-out so a slow contact doesn't delay every card.
+    programLoad = Promise.all(Array.from({ length: Math.min(3, queue.length) }, loadNext))
+      .finally(() => { programLoad = null; });
   }
 
   function renderBookings() {
@@ -964,7 +969,7 @@ async function openGlobalAccountControls(root, state) {
   </div>`;
 
   const layer = mountModal(document.body, modal(content, {
-    variant: 'q',
+    variant: 'x',
     title: 'Документы / Уведомления',
     className: 'modal--account-controls',
   }));
@@ -1102,23 +1107,24 @@ const HISTORY_SORT = [
   ['newest', 'Сначала новые'], ['oldest', 'Сначала старые'],
 ];
 
-function accountListQuery({ section, placeholder, status = '' }) {
-  const label = section === 'contact' ? 'Поиск по имени, телефону или email' : 'Поиск в истории';
-  return `<form class="user-account-query user-${section}-search" data-user-${section}-search role="search">
+function accountListQuery({ section, placeholder, status = '', hidden = false }) {
+  const label = section === 'contact' ? 'Поиск по имени, телефону или email'
+    : section === 'journal' ? 'Поиск в журнале' : 'Поиск в истории';
+  return `<form class="user-account-query user-${section}-search" data-user-${section}-search role="search"${hidden ? ' hidden' : ''}>
     <div class="ui-header-query">
-      <div class="ui-search-field">${field({ name: section === 'contact' ? 'accountContactSearch' : 'accountHistorySearch', type: 'search', placeholder, autocomplete: 'off', data: `data-account-${section}-search aria-label="${escapeHtml(label)}"` })}</div>
+      ${searchField({ name: section === 'contact' ? 'accountContactSearch' : 'accountHistorySearch', placeholder, aria: label, data: `data-account-${section}-search` })}
       <div data-user-${section}-filter>${accountMenu('filter', 'Фильтр', '', { compact: true })}</div>
       <div data-user-${section}-sort>${accountMenu('sort', 'Сортировка', '', { compact: true })}</div>
     </div>${status}
   </form>`;
 }
 
-function bindHistoryQuery(root, menuActions, query, refresh) {
-  const toolbar = root.querySelector('[data-user-history-search]');
+function bindCalendarQuery(root, menuActions, query, refresh, { section = 'history', sorts = HISTORY_SORT } = {}) {
+  const toolbar = root.querySelector(`[data-user-${section}-search]`);
   const drawOptions = (key, values) => {
-    const owner = toolbar.querySelector(`[data-user-history-${key}]`);
+    const owner = toolbar.querySelector(`[data-user-${section}-${key}]`);
     owner.querySelector('[data-user-h-dropdown]').innerHTML = values.map(([value, label]) => {
-      const action = `history-${key}-${value}`;
+      const action = `${section}-${key}-${value}`;
       menuActions[action] = () => {
         if (query[key] === value) return;
         query[key] = value;
@@ -1131,8 +1137,8 @@ function bindHistoryQuery(root, menuActions, query, refresh) {
     owner.querySelector('[data-user-h-menu-toggle]').classList.toggle('is-active', query[key] !== values[0][0]);
   };
   drawOptions('filter', HISTORY_FILTERS);
-  drawOptions('sort', HISTORY_SORT);
-  const input = toolbar.querySelector('[data-account-history-search]');
+  drawOptions('sort', sorts);
+  const input = toolbar.querySelector(`[data-account-${section}-search]`);
   input.addEventListener('input', () => {
     query.text = input.value;
     refresh();
@@ -1143,15 +1149,53 @@ function bindHistoryQuery(root, menuActions, query, refresh) {
   });
 }
 
+function bindJournalGuide(root, state) {
+  const button = root.querySelector('[data-user-journal-info]');
+  if (!button) return;
+  const guide = root.querySelector('[data-user-journal-guide]');
+  const owner = button.parentElement;
+  const accountKey = journalPreferenceKey(state);
+  const key = accountKey ? accountKey + ':guide-seen' : '';
+  let seen = state.seenJournalGuide === accountKey;
+  try { seen ||= Boolean(key && localStorage.getItem(key) === '1'); } catch { /* session marker still works */ }
+  if (!seen && guide) {
+    state.seenJournalGuide = accountKey;
+    try { if (key) localStorage.setItem(key, '1'); } catch { /* session marker still works */ }
+    owner.classList.add('is-guided');
+    guide.hidden = false;
+    button.setAttribute('aria-describedby', guide.id);
+  }
+  button.addEventListener('click', () => {
+    owner.classList.remove('is-guided');
+    if (guide) guide.hidden = true;
+    button.removeAttribute('aria-describedby');
+    mountModal(document.body, modal(`
+      <section class="user-journal-help">
+        <h2>О журнале</h2>
+        <p><strong>Это ваш календарь, не расписание специалиста.</strong></p>
+        <p><strong>День.</strong> Планируйте день по времени: создавайте события и сохраняйте важное в заметках.</p>
+        <p><strong>Месяц.</strong> Смотрите все записи и события за месяц, чтобы заранее видеть, какие дни заняты.</p>
+        <p><strong>Список.</strong> Вся история записей, событий и заметок в одном месте. Поиск помогает быстро найти нужную запись или событие.</p>
+      </section>
+    `, { variant: 'technical', title: 'О журнале' }));
+  });
+}
+
 function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
   const historyQuery = history ? { text: '', filter: 'all', sort: 'newest' } : null;
+  const journalListQuery = history ? null : { text: '', filter: 'all', sort: 'newest' };
+  let selectedJournalDate = state.accountJournalDate instanceof Date ? state.accountJournalDate : new Date();
   const menuActions = {};
   renderHShell(root, state, handlers, {
-    title: history ? 'История' : 'Личный журнал',
+    title: history ? 'История' : 'Журнал',
     menuActions,
     home: !history,
     showBack: !history,
-    tools: history ? '' : accountProfileControl(),
+    tools: history ? '' : accountProfileControl()
+      + `<div class="user-journal-info">
+        ${accountControl('info', 'О журнале', 'data-user-journal-info')}
+        <p id="user-journal-guide" data-user-journal-guide role="status" hidden>Обратите внимание: это ваш журнал. Нажмите i, чтобы узнать, как им пользоваться.</p>
+      </div>`,
     body: history
       ? `<div class="user-history-screen">
         ${accountListQuery({ section: 'history', placeholder: 'Поиск по истории' })}
@@ -1161,16 +1205,23 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
             <span data-history-count aria-hidden="true">0 / 0</span>
             <span class="sr-only" data-history-count-label role="status">Всего 0, выбрано 0</span>
           </div>
+          <div data-user-history-notes></div>
           ${button('Удалить', { variant: 'danger', className: 'ui-button--header-action', data: 'data-history-remove-selected hidden' })}
         </div>
-        <div data-user-history-notes></div>
         <section class="user-h-history"><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>
       </div>`
-      : `<p class="user-h-journal-note">Это твой календарь, не расписание специалиста.</p>
-        <section class="user-h-journal"><div data-user-h-journal-nav></div><p data-user-h-record-status hidden></p><div data-account-journal-root></div></section>`,
+      : `<section class="v2-z user-h-journal" data-v2-z data-v2-dismissible="false">
+        ${v2ZHeader()}
+        ${accountListQuery({ section: 'journal', placeholder: 'Поиск по журналу', hidden: true })}
+        ${v2ZBody('<p data-user-h-record-status hidden></p><div data-account-journal-root></div>')}
+      </section>`,
   });
   const journalRoot = root.querySelector('[data-account-journal-root]');
-  const historyNotes = root.querySelector('[data-user-history-notes]');
+  const journalToolbar = root.querySelector('[data-user-journal-search]');
+  bindJournalGuide(root, state);
+  const notesHost = root.querySelector(history ? '[data-user-history-notes]' : '[data-v2-y-host]');
+  if (notesHost && !history) notesHost.dataset.userJournalNotes = '';
+  let journalView = 'day';
   const historyVenues = history ? (state.overviewVenues ||= new Map()) : null;
   const requestedHistoryVenues = new Set();
   const historyToken = getAccountToken();
@@ -1200,19 +1251,42 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
         String(workplace.name || ''),
       ])));
   handlers.onRecords?.();
+  if (!history) handlers.onContacts?.();
   root.accountJournalDispose = renderJournal(journalRoot, {
     context: 'account',
     historyOnly: history,
     historyQuery,
-    onOpenHistoryReceipt: history ? (record) => {
+    onOpenHistoryReceipt: (record) => {
       void markPersonalEntitySeen('record', record.id || record.recordId || record.sourceId, record.tenantId);
       return openHistoryReceiptS(record, state);
-    } : null,
+    },
+    recordPreviewAppearance: history ? null : async (record) => {
+      const key = bookingVenueKey(record);
+      const cache = state.overviewVenues ||= new Map();
+      const past = !overviewBookingRows([record]).some((entry) => activeOverviewBooking(entry, Date.now()));
+      let display = bookingMiniCardAppearance(record, state, cache.get(key), past);
+      if (display.place !== 'Место не указано' || !record.tenantId || !(record.workplaceId || record.workplaceKey)) return display;
+      const place = await loadVisitPlace(record).catch(() => null);
+      if (place && getAccountToken() === historyToken) {
+        cache.set(key, place);
+        display = bookingMiniCardAppearance(record, state, place, past);
+      }
+      return display;
+    },
     historySelectionToolbar: history ? root.querySelector('[data-history-selection-toolbar]') : null,
     historyRecordAppearance: history ? historyRecordAppearance : null,
-    navigationRoot: root.querySelector('[data-user-h-journal-nav]'),
+    journalListQuery,
+    onNoteCreated: history ? null : drawNotes,
+    onViewChange: journalToolbar ? (view) => {
+      journalToolbar.hidden = view !== 'list';
+      if (journalView !== view) { journalView = view; drawNotes(); }
+    } : null,
+    onDateChange: history ? null : (date) => {
+      selectedJournalDate = state.accountJournalDate = date;
+      if (journalView === 'day') drawNotes();
+    },
     initialView: history ? 'list' : undefined,
-    initialDate: state.accountJournalDate instanceof Date ? state.accountJournalDate : undefined,
+    initialDate: selectedJournalDate,
     records: () => (Array.isArray(state.accountRecords) ? state.accountRecords : []).map((record) => ({
       ...record,
       workplaceName: String(record.workplaceName || '') || workplaceNames.get(JSON.stringify([
@@ -1220,29 +1294,44 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
       ])) || '',
     })),
   }) || null;
-  if (historyNotes) {
+  function drawNotes() {
+    if (!notesHost?.isConnected || !state.account || getAccountToken() !== historyToken) return;
+    const records = targetSourceFor(() => state.accountRecords);
+    const selectedDay = overviewDayKey(selectedJournalDate.getTime());
+    const notes = getAccountNotes().filter((note) => {
+      if (history || journalView === 'list') return true;
+      if (journalView === 'month') return false;
+      const created = Date.parse(note.createdAt || '');
+      // A scheduled date wins; creation day is used only for undated notes.
+      const day = note.date?.slice(0, 10) || (Number.isFinite(created) ? overviewDayKey(created) : '');
+      return day === selectedDay;
+    }).sort((a, b) => historyNotesTime(b) - historyNotesTime(a)
+      || String(b.createdAt).localeCompare(String(a.createdAt)));
+    const scroll = notesHost.querySelector('[data-v2-horizontal-rail]')?.scrollLeft || 0;
+    const markup = noteReels(notes, { showDate: true, targetLabel: (note) => noteTargetLabel(note, { source: records }) });
+    if (history) notesHost.innerHTML = markup;
+    else setV2Y(journalRoot, markup);
+    const rail = notesHost.querySelector('[data-v2-horizontal-rail]');
+    const lead = String(notes[0]?.id || '');
+    if (rail && notesHost.leadNote === lead) rail.scrollLeft = scroll;
+    notesHost.leadNote = lead;
+    initNoteReels(notesHost, { onOpen: ({ noteId }) => {
+      if (openUserNoteView(noteId, {
+        noteActions: accountNoteActions, targetSource: records, fromOverview: true, onSaved: drawNotes, onDeleted: drawNotes,
+      })) void markPersonalEntitySeen('note', noteId);
+    } });
+  }
+  if (notesHost) {
     void refreshPersonalReminders();
-    const drawNotes = () => {
-      if (!historyNotes.isConnected || !state.account) return;
-      const records = targetSourceFor(() => state.accountRecords);
-      const notes = getAccountNotes().sort((a, b) => historyNotesTime(b) - historyNotesTime(a)
-        || String(b.createdAt).localeCompare(String(a.createdAt)));
-      const scroll = historyNotes.querySelector('[data-v2-horizontal-rail]')?.scrollLeft || 0;
-      historyNotes.innerHTML = noteReels(notes, { showDate: true, targetLabel: (note) => noteTargetLabel(note, { source: records }) });
-      const rail = historyNotes.querySelector('[data-v2-horizontal-rail]');
-      const lead = String(notes[0]?.id || '');
-      if (rail && historyNotes.leadNote === lead) rail.scrollLeft = scroll;
-      historyNotes.leadNote = lead;
-      initNoteReels(historyNotes, { onOpen: ({ noteId }) => {
-        if (openUserNoteView(noteId, {
-          noteActions: accountNoteActions, targetSource: records, fromOverview: true, onSaved: drawNotes, onDeleted: drawNotes,
-        })) void markPersonalEntitySeen('note', noteId);
-      } });
-    };
     drawNotes();
     void loadAccountNotes().then(drawNotes).catch(() => {});
   }
-  if (historyQuery) bindHistoryQuery(root, menuActions, historyQuery, () => {
+  if (journalListQuery) bindCalendarQuery(root, menuActions, journalListQuery, () => {
+    const body = journalRoot.closest('[data-v2-z-body]');
+    if (body) body.scrollTop = 0;
+    journalRoot.userJournalRefresh?.();
+  }, { section: 'journal' });
+  if (historyQuery) bindCalendarQuery(root, menuActions, historyQuery, () => {
     journalRoot.closest('.user-h-history').scrollTop = 0;
     journalRoot.userJournalRefresh?.();
   });
@@ -1266,19 +1355,6 @@ function displayContactMatches(relationship, raw) {
     .some((value) => digits(value).includes(digits(query)));
 }
 
-function exactDirectoryPhone(value) {
-  const query = String(value || '').trim();
-  if (!/^\+?[\d\s().-]+$/.test(query)) return '';
-  const digits = query.replace(/\D/g, '');
-  if (query.startsWith('+')) {
-    if (!/^[1-9]\d{9,14}$/.test(digits) || (digits.startsWith('7') && digits.length !== 11)) return '';
-    return '+' + digits;
-  }
-  if (/^[78]\d{10}$/.test(digits)) return '+7' + digits.slice(1);
-  if (/^\d{10}$/.test(digits)) return '+7' + digits;
-  return '';
-}
-
 async function refreshRelationships(state) {
   const relationships = await getGlobalAccountRelationships();
   state.relationships = Array.isArray(relationships) ? relationships : [];
@@ -1298,37 +1374,24 @@ async function getContactRecordAllowed(tenantId) {
   }
 }
 
-function syncContactRecordAction(layer, tenantId, handlers, allowed, relationship, state) {
-  const book = allowed ? button('Записаться', {
-    className: 'ui-button--header-action',
-    data: 'data-global-contact-record',
-  }) : '';
-  const settings = relationship
-    ? accountControl('more', 'Настройки контакта', 'data-global-contact-settings')
-    : '';
-  const actions = setSurfaceHeaderActions(layer, book + settings);
-  actions?.querySelector('[data-global-contact-record]')?.addEventListener('click', () => {
-    handlers.onStartRecord?.(tenantId);
-  });
-  actions?.querySelector('[data-global-contact-settings]')?.addEventListener('click', () => {
-    openGlobalContactSettings(state, handlers, relationship, layer);
-  });
+function setContactBookingAvailability(screen, allowed) {
+  const action = screen?.querySelector('[data-global-contact-record-slot]');
+  if (action) action.hidden = !allowed;
 }
 
-async function openContactConsentQ(state, handlers, relationship, detailLayer) {
+async function openContactConsentX(state, handlers, relationship, screen) {
   const tenantId = String(relationship?.tenantId || '').trim();
   if (!tenantId) return null;
   return openAccountConsentSettings(state, {
     tenantId,
+    contactControls: true,
     getRecordAllowed: () => getContactRecordAllowed(tenantId),
-    onRecord: () => handlers.onStartRecord?.(tenantId),
     onChanged: async (_documentId, { recordAllowed } = {}) => {
-      syncContactRecordAction(detailLayer, tenantId, handlers, Boolean(recordAllowed), relationship, state);
+      if (screen.isConnected) setContactBookingAvailability(screen, recordAllowed === true);
       await refreshRelationships(state).catch(() => []);
     },
   });
 }
-
 
 function openFoundProfessional(root, state, handlers, relationship) {
   const tenantId = String(relationship?.tenantId || '').trim();
@@ -1385,7 +1448,7 @@ function openFoundProfessional(root, state, handlers, relationship) {
         return;
       }
       await openAccountConsentSettings(state, {
-        tenantId,
+        tenantId, booking: true,
         getRecordAllowed: () => getContactRecordAllowed(tenantId),
         onRecord: start,
         onChanged: async () => {
@@ -1406,6 +1469,7 @@ async function renderGlobalContacts(root, state, handlers) {
   const menuActions = Object.create(null);
   renderHShell(root, state, handlers, {
     title: 'Контакты',
+    showBack: false,
     menuActions,
     body: `${accountListQuery({
       section: 'contact',
@@ -1587,9 +1651,9 @@ function selectedGlobalRelationship(state) {
 }
 
 async function loadGlobalContactDetail(state, relationship) {
-  if (!relationship?.tenantId || relationship.__contactDetailLoaded) return relationship;
+  if (!relationship?.tenantId) return relationship;
   const detail = await getGlobalAccountContact(relationship.tenantId);
-  const merged = { ...relationship, ...detail, __contactDetailLoaded: true };
+  const merged = { ...relationship, ...detail };
   const index = (Array.isArray(state.relationships) ? state.relationships : [])
     .findIndex((item) => String(item?.tenantId || '') === String(relationship.tenantId || ''));
   if (index >= 0) state.relationships.splice(index, 1, merged);
@@ -1614,7 +1678,6 @@ function requestPricing(request = {}) {
   const finance = request.finance && typeof request.finance === 'object' ? request.finance : {};
   return {
     subtotal: Math.max(0, Number(finance.serviceTotal || 0)),
-    discountAmount: Math.max(0, Number(finance.discountTotal || 0)),
     total: Math.max(0, Number(finance.planTotal || 0)),
   };
 }
@@ -1632,12 +1695,6 @@ const ACTION_STATUS_LABELS = Object.freeze({
   booked: 'Записался',
   rescheduled: 'Перенёс',
   cancelled: 'Отменил',
-});
-
-const PAYMENT_STATUS_LABELS = Object.freeze({
-  due: 'К оплате',
-  paid: 'Оплачено',
-  debt: 'Задолженность',
 });
 
 function requestStatuses(request = {}) {
@@ -1738,10 +1795,9 @@ function preferredHistoryIndex(records = []) {
 // only in data/actions, never in geometry or rendering.
 function contactRecordMiniCard(workplace, request, {
   compactAction = null, interactive = false, data = '', aria = '',
-  showPaymentDetails = false,
+  viewerIdentity = null,
 } = {}) {
   const pricing = requestPricing(request);
-  const payment = requestPayment(request);
   const statuses = requestStatuses(request);
   const services = requestProcedures(request).map((item) => {
     const storedText = String(item?.priceText || item?.costText || item?.displayPrice || '').trim();
@@ -1759,24 +1815,17 @@ function contactRecordMiniCard(workplace, request, {
   });
   const finance = request?.finance && typeof request.finance === 'object' ? request.finance : {};
   const total = finance.planTotal != null ? pricing.total : pricing.subtotal;
-  const duration = String(request?.durationText || '').trim()
-    || (Number(request?.durationMinutes) > 0 ? `${Number(request.durationMinutes)} мин` : '');
-  const details = showPaymentDetails ? [
-    { value: 'Оплачено', rightValue: money(payment.paid) },
-    ...((statuses.payment === 'due' || statuses.payment === 'debt') && payment.due > 0.009
-      ? [{ value: PAYMENT_STATUS_LABELS[statuses.payment] || 'К оплате', rightValue: money(payment.due) }] : []),
-  ] : [];
   return recordMiniCard({
     confirmation: true,
     viewer: true,
+    viewerIdentity,
     workplace: String(workplace?.name || 'Рабочее пространство'),
     status: statuses.action === 'booked' ? '' : (ACTION_STATUS_LABELS[statuses.action] || ''),
     date: formatDate(request?.date),
     from: String(request?.from || ''),
     procedures: services,
-    details,
-    duration,
-    discount: pricing.discountAmount > 0.009 ? money(pricing.discountAmount) : '',
+    duration: recordDurationLabel(request),
+    discount: recordDiscountLabel(request),
     total: money(total),
     compactAction,
     interactive,
@@ -1785,8 +1834,9 @@ function contactRecordMiniCard(workplace, request, {
   });
 }
 
-function contactHistoryMiniCard(workplace, request, index, { canRepeat = false, current = false } = {}) {
+function contactHistoryMiniCard(workplace, request, index, { professionalName, canRepeat = false, current = false } = {}) {
   return contactRecordMiniCard(workplace, request, {
+    viewerIdentity: professionalName,
     compactAction: canRepeat ? {
       label: '↻',
       data: `data-global-contact-repeat="${index}"`,
@@ -1849,7 +1899,8 @@ function bookingProfessionalName(record, state) {
   const link = tenantId && (state.relationships || []).find((item) => String(item.tenantId || '') === tenantId);
   const profile = link ? relationshipProfile(link) : {};
   return String(record.professionalName || record.providerName || '').trim()
-    || [profile.name, profile.surname].filter(Boolean).join(' ');
+    || [profile.name, profile.surname].filter(Boolean).join(' ')
+    || state.bookingProfessionalNames?.get(tenantId) || '';
 }
 
 function bookingCreationEvent(record) {
@@ -1858,15 +1909,45 @@ function bookingCreationEvent(record) {
     .sort((left, right) => Date.parse(left.at) - Date.parse(right.at))[0];
 }
 
-function professionalJournalCreation(record, created) {
-  const actor = record.createdBy || {};
-  const recordedActor = created?.actor || {};
-  const source = String(record.source || created?.source || '').trim().toLowerCase();
-  const role = String(actor.type || actor.kind || actor.role || recordedActor.type || recordedActor.kind || recordedActor.role || '').trim().toLowerCase();
-  return source === 'journal' && ['profile', 'professional', 'owner'].includes(role);
+function journalReceiptProfileTenant(record, created) {
+  const source = String(created?.source || record.source || '').trim().toLowerCase();
+  if (source !== 'journal') return '';
+  const saved = record.createdBy || {};
+  const authored = created?.actor || {};
+  const role = String(saved.role || saved.kind || saved.type || authored.role || authored.kind || authored.type || '').trim().toLowerCase();
+  const profileId = String(saved.profileId || authored.profileId || '').trim();
+  const accountId = String(saved.platformAccountId || saved.accountId || authored.platformAccountId || authored.accountId || '').trim();
+  // Journal is owned by its linked Professional. Do not replace an explicitly
+  // identified creator or label a client booking with the profile name.
+  if (!['', 'profile', 'professional', 'owner'].includes(role) || accountId || (profileId && profileId !== 'profile')) return '';
+  return String(record.tenantId || '').trim();
 }
 
-function historyReceiptContent(record, state, { overview = false, venue = null } = {}) {
+function journalReceiptProfileName(record, state, created) {
+  const tenantId = journalReceiptProfileTenant(record, created);
+  if (!tenantId) return '';
+  const matches = (state.relationships || []).filter((link) => String(link?.tenantId || '').trim() === tenantId);
+  if (matches.length !== 1) return '';
+  const profile = relationshipProfile(matches[0]);
+  return [profile.name, profile.surname].filter(Boolean).join(' ');
+}
+
+function historyReceiptCreator(record, state, created) {
+  const actor = record.createdBy || {};
+  const recordedActor = created?.actor || {};
+  const actorRole = String(actor.role || actor.kind || actor.type || recordedActor.role || recordedActor.kind || recordedActor.type || '').trim().toLowerCase();
+  const actorProfileId = String(actor.profileId || recordedActor.profileId || '').trim();
+  const creatorId = String(actor.platformAccountId || actor.accountId || recordedActor.platformAccountId || recordedActor.accountId || '').trim();
+  const self = ['self', 'account', 'user', 'client', 'customer', 'online', 'booking'].includes(actorRole)
+    || (!actorRole && !actorProfileId && Boolean(creatorId && creatorId === String(state.account?.id || '')));
+  const historicalName = String(record.historicalCreatorName || '').trim();
+  return self ? '' : receiptProfessionalName(actor, state, record.tenantId)
+    || receiptProfessionalName(recordedActor, state, record.tenantId)
+    || receiptProfessionalName({ displayName: historicalName, type: actorRole }, state, record.tenantId)
+    || journalReceiptProfileName(record, state, created);
+}
+
+function historyReceiptContent(record, state, { showVenue = false, venue = null } = {}) {
   const events = Array.isArray(record.history) ? record.history : [];
   const created = bookingCreationEvent(record);
   const createdAt = created?.at || record.createdAt;
@@ -1874,37 +1955,29 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
     ? [formatDate(record.historicalCreatedDate), record.historicalCreatedTime].filter(Boolean).join(' ')
     : '';
   const createdLabel = historicalCreation || receiptMoment(createdAt);
-  const actor = record.createdBy || {};
-  const recordedActor = created?.actor || {};
-  const actorRole = String(actor.role || actor.kind || actor.type || recordedActor.role || recordedActor.kind || recordedActor.type || '').trim().toLowerCase();
-  const actorProfileId = String(actor.profileId || recordedActor.profileId || '').trim();
-  const creatorId = String(actor.accountId || recordedActor.accountId || '').trim();
-  const self = ['self', 'account', 'user', 'client', 'customer', 'online', 'booking'].includes(actorRole)
-    || (!actorRole && !actorProfileId && Boolean(creatorId && creatorId === String(state.account?.id || '')));
-  const historicalName = String(record.historicalCreatorName || '').trim();
-  const creator = self ? '' : receiptProfessionalName(actor, state, record.tenantId)
-    || receiptProfessionalName(recordedActor, state, record.tenantId)
-    || receiptProfessionalName({ displayName: historicalName, type: actorRole }, state, record.tenantId)
-    || (professionalJournalCreation(record, created) ? bookingProfessionalName(record, state) : '');
+  const creator = historyReceiptCreator(record, state, created);
   const removedBy = record.deleted ? receiptProfessionalName(record.deletedBy, state, record.tenantId) : '';
   const removedAt = record.deleted ? receiptMoment(record.deletedAt) : '';
   const statuses = requestStatuses(record);
   const cancelled = ['cancelled', 'canceled'].includes(String(record.status || '').toLowerCase());
-  const expectedVisit = overviewBookingRows([record]).some((entry) => activeOverviewBooking(entry, Date.now()));
+  const now = Date.now();
+  const booking = overviewBookingRows([record])[0];
+  const expectedVisit = Boolean(booking && activeOverviewBooking(booking, now));
   const recordStatus = bookingVisitStatus(record, !expectedVisit, statuses).label;
   const payment = record.payment || {};
   const paid = receiptAmount(payment.paid);
   const due = receiptAmount(payment.due);
   const total = receiptAmount(record.finance?.planTotal);
   const paymentState = String(payment.state || '').toLowerCase();
-  // Merely arriving or passing the scheduled end does not turn the balance into debt.
-  const debt = due > 0.009 && record.completed === true && !record.deleted
+  // A receipt labels an existing unpaid balance; it does not create debt or change attendance.
+  const visitEnded = record.completed === true || (booking && booking.ends <= now);
+  const debt = due > 0.009 && visitEnded && !record.deleted
     && !cancelled && statuses.action !== 'cancelled'
     && record.attendance !== 'no-show' && statuses.visit !== 'no-show';
   const arrival = String(record.from || '');
   const visit = [formatDate(record.date), arrival].filter(Boolean).join(' – ');
   const place = visitPlace(record, venue);
-  const row = (label, value, extra = []) => `<div class="record-confirmation-notice__row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}${extra.filter(Boolean).map((part) => `<br><span>${escapeHtml(part)}</span>`).join('')}</strong></div>`;
+  const row = (label, value, extra = [], tone = '') => `<div class="record-confirmation-notice__row ${tone}"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}${extra.filter(Boolean).map((part) => `<br><span>${escapeHtml(part)}</span>`).join('')}</strong></div>`;
   const changes = events.filter((event) => ['rescheduled', 'cancelled'].includes(event?.type) && Number.isFinite(Date.parse(event?.at)));
   if ((cancelled || statuses.action === 'cancelled') && !changes.some((event) => event.type === 'cancelled')
       && Number.isFinite(Date.parse(record.cancelledAt))) {
@@ -1933,7 +2006,7 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
     <h2 class="record-confirmation-notice__headline">Запись</h2>
     ${row('Запись создана', creator || createdLabel || '—', creator ? [createdLabel] : [])}
     ${row('Время визита', visit || '—')}
-    ${overview ? `<div class="overview-receipt__place">
+    ${showVenue ? `<div class="overview-receipt__place">
       <div class="record-confirmation-notice__row"><span>Место визита</span><strong class="overview-receipt__place-name history-receipt__service-name" title="${escapeHtml(place.name)}">${escapeHtml(place.name || (place.address ? '' : '—'))}</strong></div>
       ${place.address ? `<div class="overview-receipt__place-address history-receipt__service-name" title="${escapeHtml(place.address)}">${escapeHtml(place.address)}</div>` : ''}
     </div>` : ''}
@@ -1942,33 +2015,36 @@ function historyReceiptContent(record, state, { overview = false, venue = null }
     ${serviceRows ? `<div class="record-confirmation-notice__procedures">${serviceRows}</div>` : ''}
     ${total == null ? '' : row('Итого', money(total))}
     ${row('Статус оплаты', paymentStatus)}
-    ${paid > 0.009 ? row(record.completed === true ? 'Оплата' : 'Внесено', money(paid)) : ''}
-    ${due > 0.009 ? row(debt ? 'Задолженность' : 'К оплате', money(due)) : ''}
+    ${paid > 0.009 ? row(visitEnded ? 'Оплата' : 'Внесено', money(paid), [], 'finance-amount--credit') : ''}
+    ${due > 0.009 ? row(debt ? 'Задолженность' : 'К оплате', money(due), [], debt ? 'finance-amount--debit' : '') : ''}
   </section>`;
 }
 
 async function openHistoryReceiptS(record, state, { overview = false, venue = null } = {}) {
+  const showVenue = overview || Boolean(venue);
   const layer = mountModal(document.body, modal(
-    `<div data-history-receipt>${historyReceiptContent(record, state, { overview, venue })}</div>`,
+    `<div data-history-receipt>${historyReceiptContent(record, state, { showVenue, venue })}</div>`,
     { variant: 's', surface: 'app', title: 'Запись' },
   ));
   const host = layer?.querySelector('[data-history-receipt]');
   let activeRecord = record;
   let activeVenue = venue;
   const refresh = () => {
-    if (host?.isConnected) host.innerHTML = historyReceiptContent(activeRecord, state, { overview, venue: activeVenue });
+    if (host?.isConnected) host.innerHTML = historyReceiptContent(activeRecord, state, { showVenue, venue: activeVenue });
   };
-  if (host && !state.relationshipsLoaded && professionalJournalCreation(record, bookingCreationEvent(record))
-      && !bookingProfessionalName(record, state)) {
+  const initialCreation = bookingCreationEvent(record);
+  if (host && journalReceiptProfileTenant(record, initialCreation) && !historyReceiptCreator(record, state, initialCreation)) {
     void refreshRelationships(state).then(refresh).catch(() => {});
   }
   const id = record.id || record.sourceId || record.recordId;
   if (!host || record.deleted || !record.tenantId || !id) return layer;
-  if (overview) {
-    if (!visitPlace(record, venue).address) {
-      const place = await loadVisitPlace(record).catch(() => null);
+  const venueReady = showVenue && !visitPlace(record, venue).address
+    ? loadVisitPlace(record).then(place => {
       if (place) { activeVenue = place; refresh(); }
-    }
+    }).catch(() => {})
+    : null;
+  if (overview) {
+    await venueReady;
     return layer;
   }
   try {
@@ -1984,52 +2060,32 @@ async function openHistoryReceiptS(record, state, { overview = false, venue = nu
   return layer;
 }
 
-function contactReceiptBody(workplace, request) {
-  return `<div class="record-confirmation-view__card">${contactRecordMiniCard(workplace, request, {
-    showPaymentDetails: true,
-  })}</div>`;
-}
-
-async function openGlobalContactRecordQ(relationship, workplace, request) {
-  const tenantId = String(relationship?.tenantId || '');
-  const recordId = String(request?.id || '');
-  if (!tenantId || !recordId) return null;
-  const layer = mountModal(document.body, modal('<div data-contact-record-q><div class="muted">Загрузка…</div></div>', {
-    variant: 'q',
-    title: '',
-  }));
-  const host = layer?.querySelector('[data-contact-record-q]');
-  try {
-    const detail = await getGlobalContactRecord(tenantId, recordId);
-    if (host) host.innerHTML = contactReceiptBody(workplace, detail);
-  } catch (error) {
-    if (host) host.innerHTML = emptyState('Чек не открыт', accountErrorMessage(error, 'Не удалось открыть чек'));
-  }
-  return layer;
-}
-
-async function openGlobalContactWorkplaceQ(relationship, workplace, handlers, accountRecords = null) {
+async function openGlobalContactWorkplaceQ(relationship, workplace, state, handlers) {
   const tenantId = String(relationship?.tenantId || '');
   const workplaceKey = String(workplace?.key || '');
   if (!tenantId || !workplaceKey) return null;
   const layer = mountModal(document.body, modal('<div data-contact-workplace-q><div class="muted">Загрузка…</div></div>', {
     variant: 'q',
     title: String(workplace?.name || 'Пространство'),
+    className: 'modal--contact-title-row',
   }));
   const host = layer?.querySelector('[data-contact-workplace-q]');
   try {
     const [rows, recordAllowed] = await Promise.all([
-      getGlobalContactWorkplaceHistory(tenantId, workplaceKey, accountRecords),
+      getGlobalContactWorkplaceHistory(tenantId, workplaceKey, state.accountRecordsLoaded ? state.accountRecords : null),
       getContactRecordAllowed(tenantId),
     ]);
     const records = Array.isArray(rows) ? rows : [];
     const canRecord = recordAllowed === true;
     const currentIndex = preferredHistoryIndex(records);
     const scopedPrograms = contactWorkplacePrograms(relationship?.programs, workplaceKey);
+    const profile = relationshipProfile(relationship);
+    const professionalName = [profile.name, profile.surname].filter(Boolean).join(' ');
     if (host) {
       const history = records.length
         ? miniCardRail(
           records.map((request, index) => contactHistoryMiniCard(workplace, request, index, {
+            professionalName,
             canRepeat: canRecord,
             current: index === currentIndex,
           })),
@@ -2051,7 +2107,7 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, handlers, ac
       host.querySelectorAll('[data-global-contact-history]').forEach((node) => {
         const open = () => {
           const request = records[Number(node.dataset.globalContactHistory)];
-          if (request) void openGlobalContactRecordQ(relationship, workplace, request);
+          if (request) void openHistoryReceiptS({ ...request, tenantId, workplaceKey }, state, { venue: workplace });
         };
         node.addEventListener('click', (event) => {
           if (event.target.closest?.('[data-global-contact-repeat]')) return;
@@ -2071,7 +2127,7 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, handlers, ac
         handlers?.onStartRecord?.(tenantId, { workplaceKey, repeatRequest: request });
       }));
       host.querySelector('[data-global-contact-personal-account]')?.addEventListener('click', () => {
-        void openGlobalContactPersonalAccountQ(relationship);
+        void openGlobalContactPersonalAccountQ(relationship, scopedPrograms.find(program => program.type === 'personal-account'));
       });
       host.querySelectorAll('[data-global-contact-deposit]').forEach((node) => node.addEventListener('click', () => {
         const program = scopedPrograms.find((item) => String(item?.depositId || '') === String(node.dataset.globalContactDeposit || ''));
@@ -2084,70 +2140,153 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, handlers, ac
   return layer;
 }
 
-function contactPersonalAccountHistory(account = {}) {
-  const labels = {
-    funding: 'Пополнение',
-    withdrawal: 'Возврат',
-    payment: 'Оплата',
-    'payment-refund': 'Возврат оплаты',
-    refund: 'Возврат оплаты',
-  };
-  const rows = (Array.isArray(account.movements) ? account.movements : []).map((movement) => v2ListEntry({
-    title: labels[String(movement?.kind || '')] || 'Операция',
-    subtitle: shortDateTime(movement?.occurredAt, '—'),
-    rightTop: `${String(movement?.direction || '').toUpperCase() === 'IN' ? '+' : '−'}${money(movement?.amount)}`,
-    rightBottom: `Остаток ${money(movement?.balanceAfter)}`,
-  }));
-  return rows.length ? v2ListEntries(rows) : emptyState('Истории пока нет', 'Движения Личного счёта появятся здесь.');
+const FINANCE_HISTORY_LABELS = {
+  deposit: {
+    'deposit-funding': 'Внесение', 'deposit-benefit': 'Выгода',
+    'deposit-benefit-reversal': 'Отмена выгоды', 'deposit-withdrawal': 'Возврат',
+    payment: 'Списание', refund: 'Возврат', 'deposit-import-spend': 'Списание',
+  },
+  personal: { funding: 'Пополнение', withdrawal: 'Возврат денег', payment: 'Оплата', refund: 'Возврат оплаты', 'payment-refund': 'Возврат оплаты' },
+};
+
+function financeMovementLabel(kind, movement) {
+  return FINANCE_HISTORY_LABELS[kind][movement.kind] || 'Операция';
 }
 
-async function openGlobalContactPersonalAccountQ(relationship) {
+function financeMovementAmount(movement) {
+  return (String(movement.direction || '').toUpperCase() === 'IN' ? '+' : '−') + money(movement.amount);
+}
+
+function financeMovementTone(movement) {
+  if (['deposit-benefit', 'deposit-benefit-reversal'].includes(movement.kind)) return 'finance-amount--benefit';
+  return String(movement.direction || '').toUpperCase() === 'IN' ? 'finance-amount--credit' : 'finance-amount--debit';
+}
+
+function financePaymentMethod(movement) {
+  if (movement.paymentMethod === 'cash') return 'Наличными';
+  if (movement.paymentMethod === 'cashless') return 'Безналичный расчёт';
+  if (movement.paymentMethod === 'transfer') return 'Перевод';
+  return '';
+}
+
+function openFinanceReceipt(title, rows) {
+  const values = rows.map(({ label, value, tone = '' }) =>
+    `<div class="record-confirmation-notice__row ${tone}"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join('');
+  return mountModal(document.body, modal(
+    `<section class="record-confirmation-notice" data-contact-finance-receipt><h2 class="record-confirmation-notice__headline">${escapeHtml(title)}</h2>${values}</section>`,
+    { variant: 's', surface: 'app', title },
+  ));
+}
+
+function financeHistoryMarkup(kind, movements) {
+  if (!movements.length) return emptyState('Истории пока нет', kind === 'deposit'
+    ? 'Движения депозита появятся здесь.' : 'Движения появятся после использования Личного счёта.');
+  const cards = movements.map((movement, index) => {
+    const title = financeMovementLabel(kind, movement);
+    const subtitle = shortDateTime(movement.occurredAt, '—');
+    const value = financeMovementAmount(movement);
+    const data = `data-contact-finance-movement="${index}"`;
+    const aria = `Открыть ${title.toLowerCase()}`;
+    const className = financeMovementTone(movement);
+    return kind === 'deposit'
+      ? v2ListEntry({ title, subtitle, rightTop: value, rightBottom: movement.origin === 'excel_import' ? 'Excel' : '', interactive: true, data, aria, className })
+      : miniCard({ title, subtitle, value, rows: movement.balanceAfter == null ? [] : [{ label: 'Остаток', value: money(movement.balanceAfter) }], interactive: true, data, aria, className });
+  });
+  return kind === 'deposit' ? v2ListEntries(cards) : miniCardRail(cards);
+}
+
+function bindFinanceViewer(host, kind, movements, title, summary) {
+  host.querySelector('[data-contact-finance-summary]')?.addEventListener('click', () => openFinanceReceipt(title, summary));
+  host.querySelectorAll('[data-contact-finance-movement]').forEach(node => node.addEventListener('click', () => {
+    const movement = movements[Number(node.dataset.contactFinanceMovement)];
+    if (!movement) return;
+    const method = financePaymentMethod(movement);
+    // Account movements are posted ledger entries; only incoming funding and payments
+    // represent a paid operation. Refunds and benefits have their own operation titles.
+    const isPayment = ['funding', 'deposit-funding', 'payment'].includes(movement.kind);
+    const posted = movement.status === 'completed' || (kind === 'personal' && !movement.status);
+    const paymentStatus = !isPayment ? '' : posted ? 'Оплачено'
+      : movement.status === 'pending' ? 'Не оплачено' : '';
+    const rows = [
+      { label: 'Дата', value: shortDateTime(movement.occurredAt, '—') },
+      { label: 'Сумма', value: financeMovementAmount(movement), tone: financeMovementTone(movement) },
+      ...(paymentStatus ? [{ label: 'Статус оплаты', value: paymentStatus }] : []),
+      ...(method ? [{ label: 'Способ оплаты', value: method }] : []),
+      ...(movement.paymentMethod === 'transfer' && movement.paymentDestination
+        ? [{ label: 'Куда перевели', value: String(movement.paymentDestination) }] : []),
+      ...(movement.origin === 'excel_import' ? [{ label: 'Источник', value: 'Импорт Excel' }] : []),
+      ...(movement.balanceAfter == null ? [] : [{ label: 'Остаток', value: money(movement.balanceAfter) }]),
+      ...(Number(movement.dueToFund) > 0.009 ? [{ label: 'Задолженность', value: money(movement.dueToFund), tone: 'finance-amount--debit' }] : []),
+      ...(!movement.recordedAt ? [] : [{ label: 'Дата формирования', value: shortDateTime(movement.recordedAt, '—') }]),
+    ];
+    openFinanceReceipt(financeMovementLabel(kind, movement), rows);
+  }));
+}
+
+async function openGlobalContactPersonalAccountQ(relationship, program) {
   const tenantId = String(relationship?.tenantId || '');
-  if (!tenantId) return null;
+  if (!tenantId || !program) return null;
+  const title = 'Личный счёт';
   const layer = mountModal(document.body, modal('<div data-contact-personal-account-q><div class="muted">Загрузка…</div></div>', {
-    variant: 'q',
-    title: 'Личный счёт',
+    variant: 'q', title, className: 'modal--contact-title-row',
   }));
   const host = layer?.querySelector('[data-contact-personal-account-q]');
   try {
     const account = await getGlobalContactPersonalAccount(tenantId);
-    const debts = (Array.isArray(account?.debts) ? account.debts : []).map((debt) => {
-      const open = String(debt?.status || '') !== 'closed' && Number(debt?.outstandingAmount || 0) > 0.009;
-      return v2ListEntry({
-        title: open ? 'Задолженность' : 'Задолженность погашена',
-        subtitle: shortDateTime(debt?.occurredAt, '—'),
-        rightTop: money(open ? debt?.outstandingAmount : debt?.originalAmount),
-        rightBottom: open ? 'К оплате' : 'Погашено',
-      });
-    });
-    if (host) host.innerHTML = page([
-      details([
-        { label: 'Личный счёт', value: money(account?.balance) },
-        { label: 'Задолженность', value: money(account?.debtTotal) },
-        { label: 'Оплата Личным счётом', value: Number(account?.spendLimitPercent ?? 100) >= 100 ? 'Без ограничений' : `До ${Number(account?.spendLimitPercent || 0)}%` },
-      ]),
-      v2Section('История', contactPersonalAccountHistory(account)),
-      debts.length ? v2Section('Задолженность', v2ListEntries(debts)) : '',
+    if (!host?.isConnected) return layer;
+    const movements = Array.isArray(account?.movements) ? account.movements : [];
+    const debts = (Array.isArray(account?.debts) ? account.debts : [])
+      .filter(debt => String(debt?.status || '') !== 'closed' && Number(debt?.outstandingAmount || 0) > 0.009);
+    host.innerHTML = page([
+      contactProgramCard(program, { actionData: 'data-contact-finance-summary' }),
+      debts.length ? v2Section('Задолженности', v2ListEntries(debts.map((debt, index) => v2ListEntry({
+        title: 'Задолженность', subtitle: shortDateTime(debt.occurredAt, '—'),
+        rightTop: money(debt.outstandingAmount), interactive: true, className: 'finance-amount--debit',
+        data: `data-contact-finance-debt="${index}"`, aria: 'Открыть задолженность',
+      })))) : '',
+      v2Section('История', financeHistoryMarkup('personal', movements)),
+    ]);
+    host.querySelectorAll('[data-contact-finance-debt]').forEach(node => node.addEventListener('click', () => {
+      const debt = debts[Number(node.dataset.contactFinanceDebt)];
+      if (!debt) return;
+      openFinanceReceipt('Задолженность', [
+        ...(debt.occurredAt ? [{ label: 'Дата', value: shortDateTime(debt.occurredAt, '—') }] : []),
+        { label: 'Статус оплаты', value: 'Не оплачено' },
+        { label: 'Задолженность', value: money(debt.outstandingAmount), tone: 'finance-amount--debit' },
+      ]);
+    }));
+    bindFinanceViewer(host, 'personal', movements, title, [
+      { label: 'Денежный остаток', value: money(account?.balance) },
+      { label: 'Лимит оплаты', value: Number(account?.spendLimitPercent ?? 100) >= 100 ? 'Без ограничений' : `До ${Number(account?.spendLimitPercent || 0)}%` },
+      { label: 'Долг за обслуживание', value: money(account?.debtTotal) },
     ]);
   } catch (error) {
-    if (host) host.innerHTML = emptyState('Личный счёт не открыт', accountErrorMessage(error, 'Не удалось открыть Личный счёт'));
+    if (host?.isConnected) host.innerHTML = emptyState('Личный счёт не открыт', accountErrorMessage(error, 'Не удалось открыть Личный счёт'));
   }
   return layer;
 }
 
 function depositStatus(status = '') {
-  if (status === 'expired') return 'Срок завершён';
+  if (status === 'pending') return 'Ожидает оплаты';
+  if (status === 'expired' || status === 'inactive') return 'Неактивен';
   if (status === 'closed') return 'Закрыт';
   return 'Активен';
 }
 
-// Display the existing Core deposit contract; never calculate or persist a
-// second discount in User. An expired deposit keeps its historical terms,
-// while the current discount is taken only from Core's discountPercent.
+// Render the original program terms once, including for expired deposits.
 function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
   const terms = deposit?.terms && typeof deposit.terms === 'object' ? deposit.terms : {};
   const benefitMode = String(deposit?.benefitMode || terms.benefitType || '').trim();
-  const discountPercent = Math.max(0, Number(deposit?.discountPercent || 0));
+  const nominal = Number(terms.amount);
+  const hasNominal = Number.isFinite(nominal) && nominal > 0;
+  const funded = Number(deposit?.fundedAmount);
+  const fixed = hasNominal && String(terms.amountMode || 'fixed').trim() === 'fixed';
+  // Mirror the published card's nominal minus funded amount, never the spendable balance
+  // or the historical liability recorded on an individual payment.
+  const unfunded = fixed && deposit?.fundedAmount != null && Number.isFinite(funded)
+    ? Math.max(0, Math.round((nominal - Math.max(0, funded)) * 100) / 100) : null;
+  const fullyFunded = unfunded === 0;
+  const due = ['active', 'expired', 'inactive'].includes(deposit?.status) ? unfunded : null;
   const benefitValue = Number(terms.benefitValue || 0);
   const storedBenefit = String(terms.benefit || '').trim();
   const benefitText = storedBenefit || (
@@ -2155,72 +2294,60 @@ function contactDepositDetails(deposit = {}, fallbackTitle = 'Депозит') {
       : benefitMode === 'accrual' && benefitValue > 0 ? `Начисление ${benefitValue}%`
         : 'Без дополнительной выгоды'
   );
+  // Use the same spending entries as the published deposit card: service spending
+  // and imported spending, net of any incoming corrections of those entries.
+  const spent = Array.isArray(deposit.history) ? Math.max(0, deposit.history.reduce((total, entry) => {
+    const amount = Number(entry?.amount);
+    if (!['payment', 'deposit-import-spend'].includes(entry?.kind) || !Number.isFinite(amount) || amount <= 0) return total;
+    const direction = String(entry?.direction || '').trim().toUpperCase();
+    const cents = Math.round(amount * 100);
+    return direction === 'OUT' ? total + cents : direction === 'IN' ? total - cents : total;
+  }, 0)) / 100 : null;
   const termText = String(terms.termRule || 'Бессрочно')
     .replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (_, year, month, day) => `${day}.${month}.${year.slice(-2)}`);
   const description = String(terms.description || '').trim();
+  // The existing payment projection includes completed discounts attributable to
+  // this specific deposit (net of refunds), even without a debit or balance.
+  const actualBenefit = deposit.conditionalBenefit;
   return [
     { label: 'Депозит', value: String(deposit?.programName || fallbackTitle) },
-    ...(deposit?.fundedAt ? [{ label: 'Дата оформления', value: shortDateTime(deposit.fundedAt, '—') }] : []),
-    { label: 'Остаток', value: money(deposit?.balance) },
-    { label: 'Внесено', value: money(deposit?.fundedAmount) },
-    { label: 'Срок', value: termText },
-    { label: 'Условие выгоды', value: benefitText },
-    ...(benefitMode === 'discount' && discountPercent > 0
-      ? [{ label: 'Действующая скидка', value: `${discountPercent}%` }]
-      : []),
-    ...(description ? [{ label: 'Условия программы', value: description }] : []),
+    ...(hasNominal ? [{ label: 'Номинал', value: money(nominal) }] : []),
+    { label: 'Условия выгоды', value: benefitText },
+    { label: 'Срок действия', value: termText },
     { label: 'Состояние', value: depositStatus(String(deposit?.status || '')) },
+    ...(deposit?.fundedAt ? [{ label: 'Дата оформления', value: shortDateTime(deposit.fundedAt, '—') }] : []),
+    ...(fullyFunded ? [] : [{ label: 'Внесено', value: money(deposit?.fundedAmount), tone: 'finance-amount--credit' }]),
+    ...(due > 0 ? [{ label: 'Задолженность', value: money(due), tone: 'finance-amount--debit' }] : []),
+    { label: 'Остаток', value: money(deposit?.balance), tone: fullyFunded ? 'finance-amount--credit' : '' },
+    ...(spent == null ? [] : [{ label: 'Списано', value: money(spent), tone: 'finance-amount--debit' }]),
+    ...(deposit?.status === 'pending' ? [{ label: 'Статус оплаты', value: 'Не оплачено' }] : []),
+    ...(description ? [{ label: 'Условия программы', value: description }] : []),
+    ...(benefitMode === 'discount' && actualBenefit != null && Number.isFinite(Number(actualBenefit))
+      ? [{ label: 'Реальная выгода', value: money(actualBenefit), tone: 'finance-amount--benefit' }] : []),
   ];
 }
 
-function contactDepositHistory(deposit = {}) {
-  const labels = {
-    'deposit-funding': 'Внесение',
-    'deposit-benefit': 'Выгода',
-    'deposit-benefit-reversal': 'Отмена выгоды',
-    'deposit-withdrawal': 'Возврат остатка',
-    payment: 'Использование при оплате',
-    refund: 'Возврат оплаты',
-  };
-  const rows = (Array.isArray(deposit.history) ? deposit.history : [])
-    .slice()
-    .sort((a, b) => String(b?.occurredAt || '').localeCompare(String(a?.occurredAt || '')))
-    .map((movement) => v2ListEntry({
-      title: labels[String(movement?.kind || '')] || 'Операция',
-      subtitle: shortDateTime(movement?.occurredAt, '—'),
-      rightTop: `${String(movement?.direction || '').toUpperCase() === 'IN' ? '+' : '−'}${money(movement?.amount)}`,
-    }));
-  return rows.length ? v2ListEntries(rows) : emptyState('Истории пока нет', 'Движения программы появятся здесь.');
-}
-
-async function openGlobalContactDepositQ(relationship, program, { onStartRecord = null } = {}) {
+async function openGlobalContactDepositQ(relationship, program) {
   const tenantId = String(relationship?.tenantId || '');
   const depositId = String(program?.depositId || '');
   if (!tenantId || !depositId) return null;
-  const title = String(program?.title || 'Депозит');
+  const title = 'Депозит';
   const layer = mountModal(document.body, modal('<div data-contact-deposit-q><div class="muted">Загрузка…</div></div>', {
-    variant: 'q',
-    title,
+    variant: 'q', title, className: 'modal--contact-title-row',
   }));
   const host = layer?.querySelector('[data-contact-deposit-q]');
   try {
     const deposit = await getGlobalContactDeposit(tenantId, depositId);
-    if (host) host.innerHTML = page([
-      details(contactDepositDetails(deposit, title)),
-      v2Section('История', contactDepositHistory(deposit)),
+    if (!host?.isConnected) return layer;
+    const movements = (Array.isArray(deposit.history) ? deposit.history : []).slice()
+      .sort((a, b) => String(b?.occurredAt || '').localeCompare(String(a?.occurredAt || '')));
+    host.innerHTML = page([
+      contactProgramCard(program, { actionData: 'data-contact-finance-summary' }),
+      v2Section('История', financeHistoryMarkup('deposit', movements)),
     ]);
-    if (onStartRecord && layer?.isConnected && await getContactRecordAllowed(tenantId) === true && layer.isConnected) {
-      const workplaces = programWorkplaceKeys(program);
-      const actions = setSurfaceHeaderActions(layer, button('Записаться', {
-        className: 'ui-button--header-action', data: 'data-user-overview-program-book',
-      }));
-      actions?.querySelector('[data-user-overview-program-book]')?.addEventListener('click', () => {
-        layer.v2Close?.();
-        onStartRecord(tenantId, workplaces.length === 1 ? { workplaceKey: workplaces[0] } : {});
-      });
-    }
+    bindFinanceViewer(host, 'deposit', movements, 'Оформление депозита', contactDepositDetails(deposit, program.title));
   } catch (error) {
-    if (host) host.innerHTML = emptyState('Программа не открыта', accountErrorMessage(error, 'Не удалось открыть программу'));
+    if (host?.isConnected) host.innerHTML = emptyState('Депозит не открыт', accountErrorMessage(error, 'Не удалось открыть депозит'));
   }
   return layer;
 }
@@ -2229,7 +2356,7 @@ function confirmDeleteGlobalContact(state, handlers, relationship) {
   const tenantId = String(relationship?.tenantId || '');
   const title = relationshipTitle(relationship);
   if (!tenantId) return;
-  const layer = mountModal(document.body, modal(`<div class="modal-title"><h2>Удалить контакт?</h2><p>${escapeHtml(title)} будет убран из Контактов. Все действующие согласия будут отозваны.</p></div><div class="form-error" data-contact-delete-error></div><div class="modal-actions">${button('Удалить', { variant: 'danger', data: 'data-confirm-delete-contact' })}${button('Отмена', { variant: 'secondary', data: 'data-cancel-delete-contact' })}</div>`, { variant: 'x', title: 'Удаление контакта' }));
+  const layer = mountModal(document.body, modal(`<div class="modal-title"><h2>Удалить профиль из контактов?</h2><p>${escapeHtml(title)} будет убран из Контактов. Все действующие согласия будут отозваны.</p></div><div class="form-error" data-contact-delete-error></div><div class="modal-actions">${button('Удалить', { variant: 'danger', data: 'data-confirm-delete-contact' })}${button('Отмена', { variant: 'secondary', data: 'data-cancel-delete-contact' })}</div>`, { variant: 'x', title: 'Удалить профиль из контактов' }));
   layer?.querySelector('[data-cancel-delete-contact]')?.addEventListener('click', () => layer.v2Close?.());
   layer?.querySelector('[data-confirm-delete-contact]')?.addEventListener('click', async (event) => {
     event.currentTarget.disabled = true;
@@ -2249,99 +2376,80 @@ function confirmDeleteGlobalContact(state, handlers, relationship) {
   });
 }
 
-function openGlobalContactSettings(state, handlers, relationship, detailLayer) {
-  const tenantId = String(relationship?.tenantId || '');
-  if (!tenantId) return null;
-  return openSharedProfileSettingsMenu({
-    title: 'Настройки',
-    actions: [
-      { id: 'consents', label: 'Согласия', onSelect: () => void openContactConsentQ(state, handlers, relationship, detailLayer) },
-      { id: 'delete', label: 'Удалить', variant: 'critical', onSelect: () => confirmDeleteGlobalContact(state, handlers, relationship) },
-    ],
-    data: 'data-global-contact-settings-menu',
-  });
-}
-
 async function openGlobalContactDetail(root, state, handlers, found = null) {
   let relationship = found || selectedGlobalRelationship(state);
-  if (!relationship) return null;
-
-  const title = relationshipTitle(relationship);
-  const layer = mountModal(document.body, modal(
-    '<div data-contact-detail-content><div class="muted">Загрузка…</div></div>',
-    { variant: 'q', title, className: 'account-contact-detail-q' },
-  ));
-  if (!layer) return null;
-  const close = layer.v2Close;
-  layer.v2Close = () => {
+  const tenantId = String(relationship?.tenantId || '').trim();
+  if (!tenantId) {
+    state.accountTab = 'contacts';
     state.accountSelectedContactTenantId = '';
-    close?.();
-  };
+    return renderGlobalContacts(root, state, handlers);
+  }
+  state.accountTab = 'contact-detail';
+  state.accountSelectedContactTenantId = tenantId;
 
+  renderHShell(root, state, handlers, {
+    title: relationshipTitle(relationship),
+    showBack: false,
+    tools: accountControl('bell', 'Уведомления и документы', 'data-contact-controls'),
+    headerActions: `<div class="user-overview-actions user-contact-profile-actions" data-v2-q-cover-row>
+      <span data-global-contact-record-slot hidden>${button('Записаться', {
+        className: 'ui-button--header-action', data: 'data-global-contact-record',
+      })}</span>
+      ${accountMenu('more', 'Настройки контакта', [
+        accountOption('contact-delete', 'Удалить профиль', { icon: 'trash', danger: true }),
+      ].join(''))}
+    </div>`,
+    body: '<div class="user-contact-profile-content" data-contact-detail-content aria-busy="true"><div class="muted" role="status">Загрузка…</div></div>',
+    menuActions: {
+      'contact-delete': () => confirmDeleteGlobalContact(state, handlers, relationship),
+    },
+  });
+  const screen = root.querySelector('[data-user-h-shell]');
+  const host = screen.querySelector('[data-contact-detail-content]');
+  screen.querySelector('[data-global-contact-record]').addEventListener('click', () => handlers.onStartRecord?.(tenantId));
+  screen.querySelector('[data-contact-controls]').addEventListener('click', () => void openContactConsentX(state, handlers, relationship, screen));
+
+  const recordAllowed = getContactRecordAllowed(tenantId);
   try {
     relationship = await loadGlobalContactDetail(state, relationship);
   } catch (error) {
-    if (!layer.isConnected) return layer;
-    layer.v2Close?.();
-    openNotice({
-      title: 'Контакт не открыт',
-      message: accountErrorMessage(error, 'Не удалось загрузить данные контакта'),
-      action: 'Закрыть',
-      variant: 'technical',
-    });
-    return null;
+    if (!screen.isConnected) return screen;
+    host.removeAttribute('aria-busy');
+    host.innerHTML = emptyState('Контакт не открыт', accountErrorMessage(error, 'Не удалось загрузить данные контакта'));
+    return screen;
   }
-  if (!layer.isConnected) return layer;
+  if (!screen.isConnected) return screen;
 
-  const tenantId = String(relationship?.tenantId || '').trim();
+  screen.querySelector('.user-h-identity h1').textContent = relationshipTitle(relationship);
   const workplaces = Array.isArray(relationship?.workplaces) ? relationship.workplaces : [];
-  const allPrograms = Array.isArray(relationship?.programs) ? relationship.programs : [];
-  const programs = contactProfessionalPrograms(allPrograms);
+  const programs = contactProfessionalPrograms(relationship?.programs);
   const workplaceRail = workplaces.length
     ? v2Section('Пространства', entityCardRail(workplaces.map((workplace) => contactWorkplaceCard(relationship, workplace))))
     : '';
   const programRail = programs.length
     ? v2Section('Программы', entityCardRail(programs.map(contactProgramCard)))
     : '';
-  const relationshipBody = [workplaceRail, programRail].filter(Boolean).join('')
+  host.removeAttribute('aria-busy');
+  host.innerHTML = [workplaceRail, programRail].filter(Boolean).join('')
     || emptyState('Пока пусто', 'Данные взаимодействия появятся здесь.');
-  const host = layer.querySelector('[data-contact-detail-content]');
-  if (!host) return layer;
-  host.innerHTML = relationshipBody;
-  layer.setAttribute('aria-label', relationshipTitle(relationship));
-  syncContactRecordAction(layer, tenantId, handlers, false, relationship, state);
+  syncV2HorizontalAffordances(host);
 
-  layer.querySelectorAll('[data-global-contact-workplace]').forEach((node) => node.addEventListener('click', () => {
+  host.querySelectorAll('[data-global-contact-workplace]').forEach((node) => node.addEventListener('click', () => {
     const workplace = workplaces.find((item) => String(item?.key || '') === String(node.dataset.globalContactWorkplace || ''));
-    if (workplace) void openGlobalContactWorkplaceQ(relationship, workplace, handlers,
-      state.accountRecordsLoaded ? state.accountRecords : null);
+    if (workplace) void openGlobalContactWorkplaceQ(relationship, workplace, state, handlers);
   }));
-  layer.querySelector('[data-global-contact-personal-account]')?.addEventListener('click', () => {
-    void openGlobalContactPersonalAccountQ(relationship);
+  host.querySelector('[data-global-contact-personal-account]')?.addEventListener('click', () => {
+    void openGlobalContactPersonalAccountQ(relationship, programs.find(program => program.type === 'personal-account'));
   });
-  layer.querySelectorAll('[data-global-contact-deposit]').forEach((node) => node.addEventListener('click', () => {
+  host.querySelectorAll('[data-global-contact-deposit]').forEach((node) => node.addEventListener('click', () => {
     const program = programs.find((item) => String(item?.depositId || '') === String(node.dataset.globalContactDeposit || ''));
     if (program) void openGlobalContactDepositQ(relationship, program);
   }));
 
-  const recordAllowed = await getContactRecordAllowed(tenantId);
-  if (!layer.isConnected) return layer;
-  if (recordAllowed === true) {
-    syncContactRecordAction(layer, tenantId, handlers, true, relationship, state);
-  } else if (recordAllowed === false) {
-    // Lack of booking access is not proof that a previously accepted consent
-    // is missing. Do not ask for the same documents again if PDN is active.
-    const consents = await getAccountConsentState(tenantId).catch(() => null);
-    if (layer.isConnected && consents?.pdnActive === false) {
-      await openContactConsentQ(state, handlers, relationship, layer);
-    }
-  }
-  return layer;
-}
-async function renderGlobalContactDetail(root, state, handlers) {
-  state.accountTab = 'contacts';
-  await renderGlobalContacts(root, state, handlers);
-  return openGlobalContactDetail(root, state, handlers);
+  void recordAllowed.then((allowed) => {
+    if (screen.isConnected) setContactBookingAvailability(screen, allowed === true);
+  });
+  return screen;
 }
 
 export async function renderGlobalAccount(root, state, callbacks = {}) {
@@ -2378,7 +2486,7 @@ export async function renderGlobalAccount(root, state, callbacks = {}) {
     state.accountTab = 'history';
     return renderGlobalJournal(root, state, handlers, { history: true });
   }
-  if (state.accountTab === 'contact-detail') return renderGlobalContactDetail(root, state, handlers);
+  if (state.accountTab === 'contact-detail') return openGlobalContactDetail(root, state, handlers);
   if (state.accountTab === 'contacts') return renderGlobalContacts(root, state, handlers);
   return renderAccountMenu(root, state, handlers);
 }

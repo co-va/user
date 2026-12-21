@@ -70,6 +70,11 @@ export function field({ label = '', name = '', value = '', type = 'text', placeh
   return `<label class="field"><span>${escapeHtml(labelText(label, required))}</span><input name="${escapeHtml(name)}" type="${escapeHtml(type)}" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}"${required ? ' required' : ''}${readonly ? ' readonly' : ''}${disabled ? ' disabled' : ''}${inputmode ? ` inputmode="${escapeHtml(inputmode)}"` : ''}${maxlength !== '' ? ` maxlength="${escapeHtml(maxlength)}"` : ''}${autocomplete ? ` autocomplete="${escapeHtml(autocomplete)}"` : ''}${min !== '' ? ` min="${escapeHtml(min)}"` : ''}${max !== '' ? ` max="${escapeHtml(max)}"` : ''}${step !== '' ? ` step="${escapeHtml(step)}"` : ''}${data ? ` ${data}` : ''}></label>`;
 }
 
+export function searchField({ name = '', value = '', placeholder = 'Поиск', aria = 'Поиск', data = '' } = {}) {
+  const attributes = [data, `aria-label="${escapeHtml(aria)}"`].filter(Boolean).join(' ');
+  return `<div class="ui-search-field">${field({ name, value, type: 'search', placeholder, autocomplete: 'off', data: attributes })}</div>`;
+}
+
 export function passwordField({ label = 'Пароль', name = 'password', value = '', required = false, autocomplete = 'current-password' } = {}) {
   const eye = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.4-5.5 9.5-5.5 9.5 5.5 9.5 5.5-3.4 5.5-9.5 5.5S2.5 12 2.5 12Z"></path><circle cx="12" cy="12" r="2.5"></circle></svg>';
   return `<div class="field password-field" data-password-field><span>${escapeHtml(labelText(label, required))}</span><div class="password-field__control"><input name="${escapeHtml(name)}" type="password" value="${escapeHtml(value)}"${required ? ' required' : ''} autocomplete="${escapeHtml(autocomplete)}" data-password-input><button type="button" class="password-field__toggle" data-password-toggle aria-label="Показать пароль" aria-pressed="false">${eye}</button></div></div>`;

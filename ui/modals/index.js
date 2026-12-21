@@ -89,12 +89,12 @@ export function openNotice({ title = 'Внимание', message = '', surface =
   return mountModal(document.body, modal(content, { variant: resolvedVariant, surface: resolvedVariant === 'technical' ? '' : surface, title }));
 }
 
-export function confirmRemoval({ title = 'Удалить?', message = '', onConfirm, onRemoved } = {}) {
+export function confirmRemoval({ title = 'Удалить?', message = '', actionLabel = 'Удалить', failureTitle = 'Не удалось удалить', onConfirm, onRemoved } = {}) {
   if (typeof onConfirm !== 'function') return null;
   const layer = mountModal(document.body, modal(`
     <div class="modal-title"><h2>${escapeHtml(title)}</h2>${message ? `<p>${escapeHtml(message)}</p>` : ''}</div>
     <div class="modal-actions">
-      ${button('Удалить', { variant: 'danger', data: 'data-user-confirm-removal' })}
+      ${button(escapeHtml(actionLabel), { variant: 'danger', data: 'data-user-confirm-removal' })}
       ${button('Отмена', { variant: 'outline', data: 'data-user-cancel-removal' })}
     </div>`, { variant: 'x', title, xRole: 'action' }));
   const confirm = layer?.querySelector('[data-user-confirm-removal]');
@@ -109,7 +109,7 @@ export function confirmRemoval({ title = 'Удалить?', message = '', onConf
       layer.v2Close?.();
       onRemoved?.();
     } catch (error) {
-      openNotice({ title: 'Не удалось удалить', message: String(error?.message || 'Сервер не подтвердил удаление.'), variant: 'technical' });
+      openNotice({ title: failureTitle, message: String(error?.message || 'Сервер не подтвердил удаление.'), variant: 'technical' });
       confirm.disabled = false;
       if (cancel) cancel.disabled = false;
     }
