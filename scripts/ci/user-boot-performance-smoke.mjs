@@ -1194,8 +1194,8 @@ try {
     assert.ok(cardText.includes(value), cardText);
   await confirm.click();
   await booking.waitFor({ state: 'hidden' });
-  await journal.getByRole('button', { name: 'Список', exact: true }).click();
-  await journal.locator('[data-user-journal-record]').filter({ hasText: 'Стрижка' }).first().click();
+  await journal.getByRole('tab', { name: /^Список/ }).click();
+  await journalBody.locator('[data-user-journal-record=' + JSON.stringify(JSON.stringify(['own-pro', 'fixture-booked-in-journal'])) + ']').click();
   const visit = page.locator('[data-user-journal-record-preview]');
   await visit.waitFor();
   const visitText = (await visit.innerText()).replace(/\s+/g, ' ');
