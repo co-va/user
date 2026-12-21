@@ -55,8 +55,7 @@ export function recordCreationTimeRows(items = [], {
 function flowMarkup({ bottomBack = false, headingInForm = false } = {}) {
   return `<div class="record-creation-flow" data-record-creation-flow${headingInForm ? ' data-record-heading-in-form' : ''}>
     ${headingInForm ? '' : `<div class="modal-title record-creation-flow__title">
-      ${bottomBack ? button(v2BackIcon(), { variant: 'secondary', className: 'record-creation-flow__back',
-        data: 'data-record-creation-x-back', aria: 'Назад' }) : ''}
+      ${bottomBack ? `<button type="button" class="record-creation-flow__back" data-record-creation-x-back aria-label="Назад">${v2BackIcon()}</button>` : ''}
       <div data-record-creation-step-header></div>
       <h2 data-record-creation-title></h2>
     </div>`}
@@ -185,6 +184,9 @@ export function openRecordCreationOwner({
   } = {}) => {
     if (!bodyHost || !actionHost) return null;
     layer.dataset.recordCreationStep = String(step || '');
+    const firstContactStep = step === 'contact';
+    const back = bottom ? layer.querySelector('[data-record-creation-x-back]') : layer.querySelector('[data-modal-close]');
+    if (back) back.hidden = firstContactStep;
     if (stepHeaderHost) stepHeaderHost.innerHTML = String(header || '');
     const resolvedTitle = title === false ? '' : resolveRecordCreationTitle(step, title);
     if (headerTitleHost) {
@@ -194,7 +196,7 @@ export function openRecordCreationOwner({
       if (titleWrap) titleWrap.hidden = true;
     } else if (titleHost) {
       titleHost.textContent = resolvedTitle;
-      if (titleWrap) titleWrap.hidden = !(bottom && bottomBack) && !resolvedTitle && !String(header || '').trim();
+      if (titleWrap) titleWrap.hidden = !(bottom && bottomBack && !firstContactStep) && !resolvedTitle && !String(header || '').trim();
     }
     bodyHost.innerHTML = body;
 

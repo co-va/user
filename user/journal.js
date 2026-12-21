@@ -1007,9 +1007,15 @@ export function renderJournal(root, options = {}) {
     : new Date();
   let disposeView = () => {};
   const records = options.records;
-  const openRecord = (record) => openUserRecord(record, {
-    openReceipt: options.onOpenHistoryReceipt, appearance: options.recordPreviewAppearance?.(record),
-  });
+  let openingRecord = false;
+  const openRecord = async (record) => {
+    if (openingRecord) return;
+    openingRecord = true;
+    try {
+      const appearance = await options.recordPreviewAppearance?.(record);
+      if (root.isConnected) openUserRecord(record, { openReceipt: options.onOpenHistoryReceipt, appearance });
+    } finally { openingRecord = false; }
+  };
   const historySelection = options.historySelectionToolbar
     ? { toolbar: options.historySelectionToolbar, keys: new Set(), busy: false }
     : null;

@@ -15,6 +15,7 @@ import {
   deleteGlobalAccount,
   deleteGlobalAccountRelationship,
 } from '../core/account/index.js';
+import { exactDirectoryPhone } from './contact-search.js';
 import { formatPhone } from '../core/phone/index.js';
 import { getContactRecordContext, getRecordContacts } from '../core/record/platform-api.js';
 import { projectRecordStatuses } from '../core/record/state.js';
@@ -1245,6 +1246,7 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
         String(workplace.name || ''),
       ])));
   handlers.onRecords?.();
+  if (!history) handlers.onContacts?.();
   root.accountJournalDispose = renderJournal(journalRoot, {
     context: 'account',
     historyOnly: history,
@@ -1253,10 +1255,19 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
       void markPersonalEntitySeen('record', record.id || record.recordId || record.sourceId, record.tenantId);
       return openHistoryReceiptS(record, state);
     },
-    recordPreviewAppearance: history ? null : (record) => bookingMiniCardAppearance(
-      record, state, state.overviewVenues?.get(bookingVenueKey(record)),
-      !overviewBookingRows([record]).some((entry) => activeOverviewBooking(entry, Date.now())),
-    ),
+    recordPreviewAppearance: history ? null : async (record) => {
+      const key = bookingVenueKey(record);
+      const cache = state.overviewVenues ||= new Map();
+      const past = !overviewBookingRows([record]).some((entry) => activeOverviewBooking(entry, Date.now()));
+      let display = bookingMiniCardAppearance(record, state, cache.get(key), past);
+      if (display.place !== 'Место не указано' || !record.tenantId || !(record.workplaceId || record.workplaceKey)) return display;
+      const place = await loadVisitPlace(record).catch(() => null);
+      if (place && getAccountToken() === historyToken) {
+        cache.set(key, place);
+        display = bookingMiniCardAppearance(record, state, place, past);
+      }
+      return display;
+    },
     historySelectionToolbar: history ? root.querySelector('[data-history-selection-toolbar]') : null,
     historyRecordAppearance: history ? historyRecordAppearance : null,
     journalListQuery,
@@ -1337,19 +1348,6 @@ function displayContactMatches(relationship, raw) {
   const digits = (value) => String(value || '').replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7');
   return [profile.phone, ...visibleValues.filter((value) => /^[+\d\s().-]+$/.test(value))]
     .some((value) => digits(value).includes(digits(query)));
-}
-
-function exactDirectoryPhone(value) {
-  const query = String(value || '').trim();
-  if (!/^\+?[\d\s().-]+$/.test(query)) return '';
-  const digits = query.replace(/\D/g, '');
-  if (query.startsWith('+')) {
-    if (!/^[1-9]\d{9,14}$/.test(digits) || (digits.startsWith('7') && digits.length !== 11)) return '';
-    return '+' + digits;
-  }
-  if (/^[78]\d{10}$/.test(digits)) return '+7' + digits.slice(1);
-  if (/^\d{10}$/.test(digits)) return '+7' + digits;
-  return '';
 }
 
 async function refreshRelationships(state) {
@@ -1896,7 +1894,8 @@ function bookingProfessionalName(record, state) {
   const link = tenantId && (state.relationships || []).find((item) => String(item.tenantId || '') === tenantId);
   const profile = link ? relationshipProfile(link) : {};
   return String(record.professionalName || record.providerName || '').trim()
-    || [profile.name, profile.surname].filter(Boolean).join(' ');
+    || [profile.name, profile.surname].filter(Boolean).join(' ')
+    || state.bookingProfessionalNames?.get(tenantId) || '';
 }
 
 function bookingCreationEvent(record) {

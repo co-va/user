@@ -54,16 +54,20 @@
 }
 .record-creation-x > .record-creation-flow[data-record-heading-in-form] { grid-template-rows: minmax(0, 1fr) auto; }
 .record-creation-x .record-creation-flow__body { min-height: 0; overflow-y: auto; }
-.record-creation-x .record-creation-flow__title:has(> [data-record-creation-x-back]) {
-  display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 8px;
+.record-creation-x .record-creation-flow__title {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
 }
-.record-creation-x [data-record-creation-x-back] { grid-column: 1; grid-row: 1; }
-.record-creation-x [data-record-creation-x-back] ~ [data-record-creation-title] { grid-column: 2; grid-row: 1; }
-.record-creation-x [data-record-creation-x-back] ~ [data-record-creation-step-header] { grid-column: 1 / -1; grid-row: 2; }
-.record-creation-x .record-creation-flow__title > [data-record-creation-step-header]:empty { display: none; }
-.v2-layer--bottom .record-creation-flow__back.ui-button {
-  inline-size: 36px; min-inline-size: 36px; padding: 0; display: grid; place-items: center;
+.record-creation-x .record-creation-flow__title h2 { order: 1; min-width: 0; }
+.record-creation-x .record-creation-flow__title > [data-record-creation-step-header] { order: 2; flex: 0 0 100%; }
+.record-creation-x .record-creation-flow__title > [data-record-creation-step-header]:empty,
+.v2-layer--bottom .record-creation-flow__back[hidden] { display: none; }
+.v2-layer--bottom .record-creation-flow__back {
+  flex: 0 0 36px; inline-size: 36px; block-size: 36px; padding: 0;
+  display: grid; place-items: center; background: transparent; color: var(--text); border: 0; cursor: pointer;
 }
+.record-contact-query .ui-compact-control { color: var(--surface-dark); }
+.record-contact-query .ui-compact-control.is-active { background: var(--surface-dark); color: var(--white); border-radius: 8px; }
+.record-contact-query__status { margin-block: 8px 0; font-size: 14px; color: var(--text-secondary); }
 .record-creation-x .user-event-x-actions {
   display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px;
 }

@@ -1,6 +1,12 @@
+import { getAccountConsentState, searchGlobalAccountContacts } from '../core/account/index.js';
+import { compactControl } from '../ui/buttons/index.js';
+import { openAnchoredPicker } from '../ui/selectors/anchored.js';
+import { exactDirectoryPhone } from './contact-search.js';
+import { openAccountConsentSettings } from './consent-settings.js';
 import {
   createContactRecord,
   getContactRecordContext,
+  getContactRecordQuote,
   getRecordContacts,
 } from '../core/record/platform-api.js';
 import {
@@ -43,7 +49,7 @@ function formatDate(value) {
 
 function contactProfile(target = {}) {
   const context = target?.context && typeof target.context === 'object' ? target.context : {};
-  return context?.profile && typeof context.profile === 'object' ? context.profile : {};
+  return context?.profile || target?.profile || {};
 }
 
 function contactTitle(target = {}) {
@@ -59,13 +65,8 @@ function contactSearchText(target = {}) {
     .join(' ');
 }
 
-function contactList(targets = [], query = '') {
-  const needle = text(query).toLocaleLowerCase('ru');
-  const filtered = (Array.isArray(targets) ? targets : [])
-    .filter((target) => text(target?.tenantId))
-    .filter((target) => !needle || contactSearchText(target).includes(needle));
-
-  return recordContactList(filtered.map((target) => {
+function contactList(targets = []) {
+  return recordContactList(targets.map((target) => {
     const profile = contactProfile(target);
     const title = contactTitle(target);
     return {
@@ -77,7 +78,7 @@ function contactList(targets = [], query = '') {
     };
   }), {
     data: 'data-user-record-contact',
-    empty: needle ? 'Специалист не найден.' : 'Контактов пока нет.',
+    empty: 'Специалист не найден.',
   });
 }
 
@@ -106,7 +107,7 @@ function procedureEntry(procedure, workplaceKey) {
   };
 }
 
-function summaryMarkup(state = {}, workplaceKey = '', context = {}) {
+function summaryMarkup(state = {}, workplaceKey = '', context = {}, professionalName = '', confirmedQuote = null) {
   const workplace = (Array.isArray(context?.workplaces) ? context.workplaces : [])
     .find((item) => text(item?.key) === text(workplaceKey));
   // No price or duration calculations on the confirmation surface.
@@ -114,12 +115,15 @@ function summaryMarkup(state = {}, workplaceKey = '', context = {}) {
   const quote = state.quote || {};
   return `<div class="record-confirmation-view__card">${recordMiniCard({
     confirmation: true,
+    viewer: true,
+    viewerSubtitle: professionalName,
     workplace: text(workplace?.name) || 'Рабочее пространство',
     date: formatDate(state.date),
     from: text(state.from),
     procedures: state.procedures,
     duration: text(quote.durationText),
-    total: text(quote.totalText),
+    discount: confirmedQuote?.discountTotal > 0 ? money(confirmedQuote.discountTotal) : '',
+    total: confirmedQuote ? money(confirmedQuote.planTotal) : 'Уточняется',
   })}</div>`;
 }
 
@@ -137,9 +141,11 @@ async function startUserRecord(contactId, owner, options = {}) {
   const id = text(contactId);
   if (!id || !owner?.isOpen?.()) return;
 
-  const contextResult = await getContactRecordContext(id)
-    .then((value) => ({ value }))
-    .catch((error) => ({ error }));
+  const [contextResult, knownContacts] = await Promise.all([
+    getContactRecordContext(id).then((value) => ({ value })).catch((error) => ({ error })),
+    options.contact ? Promise.resolve([]) : getRecordContacts().catch(() => []),
+  ]);
+  const professionalName = contactTitle(options.contact || knownContacts.find((target) => text(target.tenantId) === id));
   if (!owner.isOpen()) return;
   if (contextResult?.error) {
     openNotice({ title: 'Запись недоступна', message: 'Не удалось получить данные для записи.' });
@@ -162,15 +168,6 @@ async function startUserRecord(contactId, owner, options = {}) {
     : null;
   let activeWorkplaceKey = '';
 
-  const ownerRender = owner.__userRecordBaseRender || owner.render.bind(owner);
-  owner.__userRecordBaseRender = ownerRender;
-  owner.render = (config = {}) => {
-    const confirmation = config?.step === 'confirmation' && text(config?.action?.data).includes('data-records-confirm');
-    if (!confirmation) return ownerRender(config);
-    const state = owner.getRecordState?.() || {};
-    return ownerRender({ ...config, title: false, body: summaryMarkup(state, activeWorkplaceKey, recordContext) });
-  };
-
   const provider = {
     procedures: (workplaceKey) => getRecordProcedures(recordContext, workplaceKey),
     procedureId: (procedure) => text(procedure?.id),
@@ -189,6 +186,11 @@ async function startUserRecord(contactId, owner, options = {}) {
       duration: procedures.reduce((sum, item) => sum + Math.max(0, Number(item?.duration) || 0), 0),
       step: slotStep,
     }),
+    loadQuote: (state) => getContactRecordQuote(id, {
+      workplaceKey: state.workplaceId, date: state.date,
+      procedureIds: state.procedures.map((item) => text(item.id)).filter(Boolean),
+    }),
+    confirmation: (state, quote) => summaryMarkup(state, activeWorkplaceKey, recordContext, professionalName, quote),
     async create(state) {
       return createContactRecord(id, {
         workplaceKey: state.workplaceId,
@@ -235,7 +237,10 @@ async function startUserRecord(contactId, owner, options = {}) {
       stepBack: true,
       onBackFromStart: () => backToWorkplaces ? renderWorkplaces() : returnToOrigin(),
       onCreated: (result) => {
-        window.dispatchEvent(new CustomEvent('cova:user-record-created', { detail: result || {} }));
+        window.dispatchEvent(new CustomEvent('cova:user-record-created', {
+          detail: { ...(result || {}), tenantId: id, professionalName,
+            workplace: recordContext.workplaces.find((item) => text(item.key) === activeWorkplaceKey) },
+        }));
       },
     });
   };
@@ -290,47 +295,122 @@ export async function openUserRecordContactSelector(existingOwner = null, { vari
   if (!owner) return null;
   owner.setBackHandler?.(null);
 
+  const query = owner.contactQuery ||= { text: '', profession: '', sort: '' };
+  const filter = compactControl({ icon: 'filter', appearance: 'plain', aria: 'Фильтр', data: 'data-user-record-contact-filter' });
+  const sort = compactControl({ icon: 'sort', appearance: 'plain', aria: 'Сортировка', data: 'data-user-record-contact-sort' });
   const view = owner.render({
     step: 'contact',
-    title: 'Выбор специалиста',
-    header: field({
-      name: 'userRecordContactSearch',
-      type: 'search',
-      placeholder: 'Телефон, имя или профессия',
-      autocomplete: 'off',
-      data: 'data-user-record-contact-search',
-    }),
-    body: '<div class="record-screen record-screen--people"><div class="record-contact-list" data-user-record-contact-list><div class="muted">Загрузка…</div></div></div>',
+    header: `<form class="record-contact-query" role="search"><div class="ui-header-query">
+      <div class="ui-search-field">${field({ name: 'userRecordContactSearch', type: 'search', value: query.text,
+        placeholder: 'Поиск', autocomplete: 'off', data: 'data-user-record-contact-search aria-label="Поиск специалиста"' })}</div>
+      ${filter}${sort}</div><p class="record-contact-query__status" data-user-record-search-status role="status" hidden></p></form>`,
+    body: '<div class="record-screen record-screen--people"><div class="record-contact-list" data-user-record-contact-list></div></div>',
   });
   const listHost = view?.body?.querySelector('[data-user-record-contact-list]');
   const search = view?.header?.querySelector('[data-user-record-contact-search]');
-  if (!listHost) return owner;
+  if (!listHost || !search) return owner;
 
-  let contacts = [];
+  const filterButton = view.header.querySelector('[data-user-record-contact-filter]');
+  const sortButton = view.header.querySelector('[data-user-record-contact-sort]');
+  const status = view.header.querySelector('[data-user-record-search-status]');
+  const collator = new Intl.Collator('ru', { sensitivity: 'base' });
+  let contacts = [], remote = [], directoryPhone = '', loading = true, failed = false, revision = 0, timer;
   let openingContact = false;
-  const renderList = () => {
-    listHost.innerHTML = contactList(contacts, search?.value || '');
-    listHost.querySelectorAll('[data-user-record-contact]').forEach((node) => node.addEventListener('click', () => {
-      if (openingContact) return;
-      const contactId = text(node.dataset.userRecordContact);
-      if (!contactId) return;
+  const live = () => search.isConnected && owner.isOpen();
+  const announce = (message) => { status.textContent = message; status.hidden = !message; };
+  const matchesText = (target, needle) => {
+    if (!needle) return true;
+    const phone = exactDirectoryPhone(needle);
+    return contactSearchText(target).includes(needle) || (phone && exactDirectoryPhone(contactProfile(target).phone) === phone);
+  };
+  const show = (rows, message = '') => {
+    const filtered = rows.filter((item) => !query.profession || contactProfile(item).profession === query.profession);
+    if (query.sort) filtered.sort((a,b) => collator.compare(contactTitle(a),contactTitle(b)) * (query.sort === 'desc' ? -1 : 1));
+    listHost.innerHTML = filtered.length ? contactList(filtered) : '';
+    announce(rows.length && !filtered.length ? 'Совпадения скрыты фильтром.' : message);
+    listHost.onclick = async (event) => {
+      const row = event.target.closest('[data-user-record-contact]');
+      const target = filtered.find((item) => text(item.tenantId) === text(row?.dataset.userRecordContact));
+      if (!target || openingContact) return;
+      const id = text(target.tenantId);
+      const start = () => live() && startUserRecord(id, owner, {
+        contact: target,
+        onBackToContactSelector: () => { void openUserRecordContactSelector(owner); return true; },
+      });
       openingContact = true;
-      void startUserRecord(contactId, owner, {
-        onBackToContactSelector: () => {
-          void openUserRecordContactSelector(owner);
-          return true;
-        },
-      }).finally(() => { openingContact = false; });
+      try {
+        if (contacts.some((item) => text(item.tenantId) === id)) { await start(); return; }
+        const allowed = async () => (await getRecordContacts()).some((item) => text(item.tenantId) === id);
+        if (await allowed()) { await start(); return; }
+        const consent = await getAccountConsentState(id);
+        if (!live()) return;
+        if (consent?.pdnActive || !consent?.consents?.length) {
+          openNotice({ title: 'Запись недоступна', message: 'У этого специалиста сейчас недоступна онлайн-запись.' });
+          return;
+        }
+        await openAccountConsentSettings(null, { tenantId: id, getRecordAllowed: allowed, onRecord: start });
+      } catch {
+        if (live()) openNotice({ title: 'Запись недоступна', message: 'Не удалось проверить доступ к записи.' });
+      } finally { openingContact = false; }
+    };
+  };
+  const update = () => {
+    clearTimeout(timer);
+    const version = ++revision;
+    const value = text(search.value).toLocaleLowerCase('ru');
+    query.text = search.value;
+    filterButton.classList.toggle('is-active', Boolean(query.profession));
+    sortButton.classList.toggle('is-active', Boolean(query.sort));
+    if (loading) { show([], 'Загружаем контакты…'); return; }
+    const local = contacts.filter((target) => matchesText(target, value));
+    if (local.length) { show(local); return; }
+    const phone = exactDirectoryPhone(value);
+    if (!phone) {
+      show([], failed && !value ? 'Не удалось загрузить контакты. Поиск по телефону доступен.'
+        : 'Введите полный номер для поиска по всему приложению.');
+      return;
+    }
+    if (directoryPhone === phone) { show(remote, remote.length ? 'Найдено в приложении' : 'Специалист не найден.'); return; }
+    show([], 'Ищем специалиста…');
+    timer = setTimeout(async () => {
+      if (!live() || revision !== version) return;
+      try {
+        const result = await searchGlobalAccountContacts(phone);
+        if (!live() || revision !== version) return;
+        remote = [...new Map((Array.isArray(result) ? result : []).filter((item) => text(item?.tenantId)).map((item) => [text(item.tenantId), item])).values()];
+        directoryPhone = phone;
+        show(remote, remote.length ? 'Найдено в приложении' : 'Специалист не найден.');
+      } catch {
+        if (live() && revision === version) show([], 'Не удалось выполнить поиск.');
+      }
+    }, 350);
+  };
+  const choices = (trigger, options, key) => {
+    const panel = openAnchoredPicker(trigger, options.map(([value, title], index) =>
+      `<button type="button" class="user-h-option" data-record-query-option="${index}" role="checkbox" aria-checked="${query[key] === value}">${escapeHtml(title)}${query[key] === value ? '<span aria-hidden="true">✓</span>' : ''}</button>`
+    ).join(''), { label: trigger.getAttribute('aria-label'), minWidth: 180, list: true });
+    panel?.querySelectorAll('[data-record-query-option]').forEach((option) => option.addEventListener('click', () => {
+      query[key] = options[Number(option.dataset.recordQueryOption)][0];
+      panel.closePicker();
+      update();
     }));
   };
-  search?.addEventListener('input', renderList);
+  filterButton.addEventListener('click', () => {
+    const values = [...new Set([...contacts, ...remote].map((item) => contactProfile(item).profession).filter(Boolean))].sort(collator.compare);
+    choices(filterButton, [['', 'Все профессии'], ...values.map((name) => [name, name])], 'profession');
+  });
+  sortButton.addEventListener('click', () => choices(sortButton, [
+    ['', 'По умолчанию'], ['asc', 'Имя: от А до Я'], ['desc', 'Имя: от Я до А'],
+  ], 'sort'));
+  search.addEventListener('input', update);
+  search.closest('form').addEventListener('submit', (event) => { event.preventDefault(); update(); });
+  update();
 
   try {
-    contacts = await getRecordContacts();
-    if (owner.isOpen()) renderList();
-  } catch {
-    if (owner.isOpen()) listHost.innerHTML = '<div class="muted">Не удалось загрузить контакты.</div>';
-  }
+    contacts = (await getRecordContacts()).filter((item) => text(item?.tenantId));
+  } catch { failed = true; }
+  loading = false;
+  if (live()) update();
   return owner;
 }
 

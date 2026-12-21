@@ -156,6 +156,7 @@ function shellCallbacks(root, state) {
       state.relationshipsPromise = null;
       state.accountRecords = [];
       state.overviewVenues?.clear();
+      state.bookingProfessionalNames?.clear();
       state.accountRecordsLoaded = false;
       state.accountTab = 'home';
       delete state.personalJournalEnabled;
@@ -178,6 +179,7 @@ function loadAccountContacts(root, state) {
     if (!root.isConnected || root.userRelationshipState !== state || !state.account) return;
     if (state.accountTab === 'contacts') root.querySelector('[data-account-contact-list]')?.userContactSearchRefresh?.();
     if (state.accountTab === 'home') root.querySelector('[data-user-overview-bookings]')?.userOverviewRefresh?.();
+    root.querySelector('[data-account-journal-root]')?.userJournalRefresh?.();
   };
   void loadRelationships(state).then(refresh).catch(() => {
     state.relationshipsError = true;
@@ -231,8 +233,11 @@ async function renderHome(root, state) {
   root.accountRecordEvents?.abort();
   const events = new AbortController();
   root.accountRecordEvents = events;
-  window.addEventListener('cova:user-record-created', () => {
+  window.addEventListener('cova:user-record-created', ({ detail }) => {
     if (root.isConnected && root.userRelationshipState === state && state.account) {
+      const { tenantId, professionalName, workplace } = detail || {};
+      if (tenantId && professionalName) (state.bookingProfessionalNames ||= new Map()).set(tenantId, professionalName);
+      if (tenantId && workplace?.key) (state.overviewVenues ||= new Map()).set(JSON.stringify([tenantId, workplace.key]), workplace);
       refreshVisibleRecords(root, state);
     }
   }, { signal: events.signal });

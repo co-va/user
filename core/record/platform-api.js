@@ -99,3 +99,12 @@ export async function createContactRecord(contactId, data = {}) {
     'Не удалось создать запись',
   );
 }
+
+export async function getContactRecordQuote(contactId, data) {
+  const quote = await accountRequest(`/account/contacts/${encodeURIComponent(String(contactId))}/record-quote`, {
+    auth: true, method: 'POST', body: JSON.stringify(data),
+  }, 'Не удалось уточнить итог записи.');
+  if (typeof quote?.planTotal !== 'number' || !Number.isFinite(quote.planTotal) || quote.planTotal < 0
+    || typeof quote.discountTotal !== 'number' || !Number.isFinite(quote.discountTotal) || quote.discountTotal < 0) return null;
+  return quote;
+}

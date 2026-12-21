@@ -14,6 +14,7 @@ const styles = [...index.matchAll(/<link\s+rel="stylesheet"\s+href="[^"]+"[^>]*>
 let releaseHistory;
 let recordsRequested = 0;
 const directoryQueries = [];
+let bookedFixture = null;
 const contactDelivery = { push:true, email:true };
 const channelWrites = [];
 let platformPushSubscribed = true;
@@ -62,6 +63,7 @@ const server = createServer(async (req, res) => {
       { tenantId: 'perf-tenant', id: 'perf-paid', date: '2026-11-10', from: '10:00', to: '11:00', completed: true,
         createdBy: { role: 'professional', displayName: 'Анна Орлова' }, payment: { state: 'paid' } },
       { tenantId: 'perf-tenant', id: 'perf-debt', date: '2026-11-09', from: '10:00', to: '11:00', completed: true, payment: { state: 'debt', due: 2000 } },
+      ...(bookedFixture ? [bookedFixture] : []),
     ]);
   }
   if (path === '/account/contacts/perf-tenant/records/perf-record') return send(res, {
@@ -108,12 +110,29 @@ const server = createServer(async (req, res) => {
     directoryQueries.push(phone);
     return send(res, phone === '+79101112233' ? [directoryProfessional] : []);
   }
+  if (path === '/account/contacts/own-pro/record-quote' && req.method === 'POST') {
+    let body = ''; for await (const chunk of req) body += chunk;
+    assert.deepEqual(JSON.parse(body), { workplaceKey: 'studio', date: tomorrowJournalDate, procedureIds: ['cut'] });
+    return send(res, { planTotal: 5600, discountTotal: 1400 });
+  }
+  if (path === '/account/contacts/own-pro/records' && req.method === 'POST') {
+    let body = ''; for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body);
+    bookedFixture = { tenantId: 'own-pro', id: 'fixture-booked-in-journal', workplaceId: input.workplaceKey,
+      date: input.date, from: input.from, to: '10:00',
+      finance: { planTotal: 5600, discountTotal: 1400, serviceTotal: 7000 },
+      procedures: [{ name: 'Стрижка', duration: 60, cost: 7000 }] };
+    return send(res, { ...bookedFixture, recordId: bookedFixture.id });
+  }
   if (path === '/account/contacts/own-pro/record-context') return send(res, {
-    workplaces: [{ key: 'studio', name: 'Студия' }],
-    procedures: [{ id: 'cut', name: 'Стрижка', duration: 60, workplaces: [{ workplaceId: 'studio', price: 6000 }] }],
+    workplaces: [{ key: 'studio', name: 'Бьюти тория' }],
+    procedures: [{ id: 'cut', name: 'Стрижка', duration: 60, workplaces: [{ workplaceId: 'studio', price: { minimum: 7000, variable: true } }] }],
     days: [{ workplaceId: 'studio', date: tomorrowJournalDate, from: '09:00', to: '18:00' }],
   });
-  if (path === '/account/record-targets') return send(res, [{ tenantId: 'own-pro' }, ...(accepted ? [{ tenantId: 'directory-pro' }] : [])]);
+  if (path === '/account/record-targets') return send(res, [
+    { tenantId: 'own-pro', context: { profile: localProfessional.profile } },
+    ...(accepted ? [{ tenantId: 'directory-pro', context: { profile: directoryProfessional.profile } }] : []),
+  ]);
   if (path === '/account/contacts/directory-pro/consents') {
     if (req.method === 'POST') { consentWrites++; accepted = true; }
     return send(res, consentState());
@@ -1118,10 +1137,20 @@ try {
   await h.getByRole('heading', { name: 'Журнал', exact: true }).waitFor();
   // This fixture mounts app.js directly; main.js normally loads the booking handler on demand.
   await page.evaluate(() => import('/user/record-create.js'));
+  accepted = false;
   await slot.click();
   await createMenu.getByRole('button', { name: 'Создать запись', exact: true }).click();
   const booking = page.getByRole('dialog', { name: 'Создать запись', exact: true });
   await booking.locator('[data-user-record-contact-list]').waitFor();
+  assert.equal(await booking.getByRole('button', { name: 'Назад', exact: true }).count(), 0, 'No Back at the first step');
+  assert.equal(await booking.getByRole('button', { name: 'Фильтр', exact: true }).count(), 1);
+  assert.equal(await booking.getByRole('button', { name: 'Сортировка', exact: true }).count(), 1);
+  await booking.getByRole('button', { name: 'Сортировка', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Имя: от А до Я' }).click();
+  await booking.getByRole('searchbox').fill('8 (910) 111-22-33');
+  await booking.locator('[data-user-record-contact="directory-pro"]').waitFor();
+  assert.equal(directoryQueries.at(-1), '+79101112233', 'Find a registered professional outside booking targets');
+  await booking.getByRole('searchbox').fill('');
   assert.deepEqual(await booking.getByRole('heading', { level: 2 }).allTextContents(), ['Выбор специалиста']);
   assert.equal(await booking.evaluate((node) => node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind), 'bottom');
   assert.equal(await booking.locator('[data-records-time]').count(), 0, 'Creating a booking does not commit the tapped Journal time');
@@ -1137,8 +1166,28 @@ try {
   await booking.locator('[data-records-procedure]').waitFor();
   await booking.getByRole('button', { name: 'Назад', exact: true }).click();
   await booking.locator('[data-user-record-contact-list]').waitFor();
-  await booking.getByRole('button', { name: 'Назад', exact: true }).click();
+  assert.equal(await booking.getByRole('button', { name: 'Назад', exact: true }).count(), 0);
+  await booking.locator('[data-user-record-contact="own-pro"]').click();
+  const back = booking.getByRole('button', { name: 'Назад', exact: true });
+  assert.deepEqual(await back.evaluate((node) => [getComputedStyle(node).backgroundColor, getComputedStyle(node).borderTopWidth]), ['rgba(0, 0, 0, 0)', '0px']);
+  await booking.locator('[data-records-procedure]').click();
+  await booking.getByRole('button', { name: 'Далее', exact: true }).click();
+  await booking.locator('[data-calendar-date="' + tomorrowJournalDate + '"]').click();
+  await booking.locator('[data-records-time="09:00"]').click();
+  const confirmation = booking.locator('.record-confirmation-view__card');
+  const confirm = booking.getByRole('button', { name: 'Подтвердить', exact: true });
+  await page.waitForFunction(() => document.querySelector('[data-records-confirm]')?.disabled === false);
+  const cardText = (await confirmation.innerText()).replace(/\s+/g, ' ');
+  for (const value of ['Бьюти тория', 'Свой специалист', '09:00', '1 ч', 'Скидка', '1 400 ₽', '5 600 ₽'])
+    assert.ok(cardText.includes(value), cardText);
+  await confirm.click();
   await booking.waitFor({ state: 'hidden' });
+  await journal.getByRole('button', { name: 'Список', exact: true }).click();
+  await journal.locator('[data-user-journal-record]').filter({ hasText: 'Стрижка' }).first().click();
+  const visit = page.locator('[data-user-journal-record-preview]');
+  await visit.waitFor();
+  const visitText = (await visit.innerText()).replace(/\s+/g, ' ');
+  for (const value of ['Бьюти тория', 'Свой специалист', '5 600 ₽']) assert.ok(visitText.includes(value), visitText);
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
   await page.close();

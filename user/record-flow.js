@@ -180,11 +180,15 @@ export function openRecords({
 
   const renderConfirmation = () => {
     enterStep('confirmation', renderConfirmation);
-    const view = owner.render({
+    const snapshot = stateSnapshot();
+    const draw = (quote, pending = false) => owner.render({
       step: 'confirmation',
-      body: '<div></div>',
-      action: { label: 'Подтвердить', data: 'data-records-confirm' },
+      title: false,
+      body: (source.confirmation?.(snapshot, quote) || '') + (pending
+        ? '<p class="record-contact-query__status" role="status">Уточняем итог…</p>' : ''),
+      action: { label: 'Подтвердить', data: 'data-records-confirm', disabled: pending },
     });
+    const bindSave = (view) => {
     view?.action?.addEventListener('click', async (event) => {
       const submit = event.currentTarget;
       if (!submit || submit.dataset.recordsBusy === 'true') return;
@@ -212,6 +216,13 @@ export function openRecords({
         release();
       }
     });
+    };
+    if (!source.loadQuote) { bindSave(draw(null)); return; }
+    const pending = draw(null, true);
+    const complete = (quote) => {
+      if (owner.isOpen() && pending?.action?.isConnected) bindSave(draw(quote));
+    };
+    void source.loadQuote(snapshot).then(complete, () => complete(null));
   };
 
   const backFromCurrentStep = () => {
