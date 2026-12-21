@@ -2104,12 +2104,13 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, state, handl
     if (rail && offset != null) rail.scrollLeft = offset;
   };
   const open = (node) => {
-    const record = records[Number(node.dataset.globalContactHistory)];
-    if (record && alive()) void openHistoryReceiptS({ ...record, tenantId, workplaceKey }, state, { venue: workplace });
+    const request = records[Number(node.dataset.globalContactHistory)];
+    if (request && alive()) void openHistoryReceiptS({ ...request, tenantId, workplaceKey }, state, { venue: workplace });
   };
   historyHost.addEventListener('click', (event) => {
     const repeat = event.target.closest('[data-global-contact-repeat]');
     if (repeat) {
+      event.stopPropagation();
       const record = records[Number(repeat.dataset.globalContactRepeat)];
       if (record && canRecord && alive()) {
         layer.v2Close?.();
