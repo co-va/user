@@ -144,6 +144,7 @@ export function openRecords({
       month: new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1),
       selectedValue: state.date || '',
       workingDates: dates,
+      compact: true,
       onDateSelect: (value) => {
         if (!dates.includes(value)) return;
         state.date = value;

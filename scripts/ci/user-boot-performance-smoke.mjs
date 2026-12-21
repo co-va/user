@@ -1197,6 +1197,10 @@ try {
   await next.click();
   await booking.locator('[data-records-calendar]').waitFor();
   assert.deepEqual(await booking.getByRole('heading', { level: 2 }).allTextContents(), ['Выбор даты']);
+  assert.equal(await booking.locator('[data-records-calendar] [data-calendar-compact]').count(), 1);
+  assert.ok(await booking.locator('[data-records-calendar] [data-calendar-date]').evaluateAll((days) =>
+    days.every((day) => day.getBoundingClientRect().height <= 48 && !day.querySelector('.calendar__date-content'))),
+  'Booking uses date-only cells with no Journal event area');
   await booking.getByRole('button', { name: 'Назад', exact: true }).click();
   await booking.locator('[data-records-procedure]').waitFor();
   await booking.getByRole('button', { name: 'Назад', exact: true }).click();
