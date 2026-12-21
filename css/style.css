@@ -420,7 +420,11 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   display: flex; border-radius: var(--radius-card); max-height: none; overflow: visible;
 }
 .user-event-preview .note-sticker--event .note-sticker__title,
-[data-user-note-view] .note-sticker--full .note-sticker__title { font-size: 16px; }
+[data-user-note-view] .note-sticker--full .note-sticker__title { font-size: var(--ui-card-title-size); }
+.user-event-preview .note-sticker__date,
+[data-user-note-view] .note-sticker--full :is(.note-sticker__target, .note-sticker__date) { font-size: var(--ui-card-subtitle-size); }
+.user-event-preview .note-sticker__text,
+[data-user-note-view] .note-sticker--full .note-sticker__text { font-size: var(--ui-card-body-size); }
 .user-event-preview .note-sticker:has(.user-event-preview__menu) {
   padding: 10px 14px 14px;
   gap: 8px;

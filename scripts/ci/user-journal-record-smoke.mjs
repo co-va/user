@@ -315,6 +315,7 @@ try {
       width: rect.width, height: rect.height, right: card.right - rect.right, top: rect.top - card.top,
       dark: style.backgroundColor === dark, label: button.textContent.trim(),
       titleFont: getComputedStyle(button.closest('.note-sticker').querySelector('.note-sticker__title')).fontSize,
+      subtitleFont: getComputedStyle(button.closest('.note-sticker').querySelector('.note-sticker__date')).fontSize,
     };
   });
   assert.equal(eventMenuGeometry.dark, true);
@@ -385,6 +386,7 @@ try {
   assert.equal(dimensions.period, '07.11.26 · 12:00', 'Client mini-card gives arrival time only; duration remains in the footer');
   assert.equal(dimensions.titleFont, '16px');
   assert.equal(eventMenuGeometry.titleFont, dimensions.titleFont);
+  assert.equal(eventMenuGeometry.subtitleFont, '14px');
   assert.equal(dimensions.serviceFont, '15px');
   assert.equal(dimensions.priceFont, '15px');
   assert.equal(dimensions.noLeft, true, 'User cannot receive Professional service settings');
