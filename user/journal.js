@@ -638,7 +638,7 @@ function historyItemRecord(item) {
 function historyItemCard(item) {
   if (item.type === 'event') {
     const action = eventId(item.value) ? button('<span aria-hidden="true">⋯</span>', {
-      className: 'ui-button--header-action user-history-event__menu',
+      className: 'ui-button--header-action ui-button--header-icon user-history-event__menu',
       data: 'data-user-history-menu="event" aria-expanded="false"', aria: 'Действия события',
     }) : '';
     const id = eventId(item.value);

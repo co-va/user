@@ -79,7 +79,7 @@
 .modal--account-controls [data-account-notification-email-status]:checked:disabled{background:var(--text);border-color:var(--text);opacity:.65}
 
 /* Compact X actions stay in the natural footer, aligned to the right. */
-.v2-layer--bottom .ui-button.ui-button {
+.v2-layer--bottom .ui-button.ui-button:not(:where(.ui-button--header-icon)) {
   inline-size:max-content;max-inline-size:100%;height:var(--ui-header-action-size);min-height:var(--ui-header-action-size);
   border-radius:10px;padding:0 12px;margin-inline:auto 0;white-space:nowrap;line-height:1;
 }

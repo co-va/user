@@ -302,7 +302,7 @@ try {
   const eventPreview = page.locator('[data-v2-layer-kind="bottom"] .user-event-preview');
   const eventMenu = eventPreview.locator('.note-sticker--event [data-user-event-preview-menu]');
   await eventMenu.waitFor({ timeout: 5000 });
-  assert.equal(await eventMenu.evaluate((button) => {
+  const eventMenuGeometry = await eventMenu.evaluate((button) => {
     const card = button.closest('.note-sticker').getBoundingClientRect();
     const rect = button.getBoundingClientRect();
     const style = getComputedStyle(button);
@@ -311,9 +311,15 @@ try {
     button.append(colorProbe);
     const dark = getComputedStyle(colorProbe).color;
     colorProbe.remove();
-    return Math.abs(card.right - rect.right - 8) < 1 && Math.abs(rect.top - card.top - 8) < 1
-      && style.backgroundColor === dark && button.textContent.trim() === '⋯';
-  }), true, 'Event menu sits on the top-right of the preview with H background');
+    return {
+      width: rect.width, height: rect.height, right: card.right - rect.right, top: rect.top - card.top,
+      dark: style.backgroundColor === dark, label: button.textContent.trim(),
+    };
+  });
+  assert.equal(eventMenuGeometry.dark, true);
+  assert.equal(eventMenuGeometry.label, '⋯');
+  assert.equal(eventMenuGeometry.width, 36);
+  assert.equal(eventMenuGeometry.height, 36);
   await eventMenu.click();
   const eventActions = page.locator('[data-anchored-picker]');
   await eventActions.getByRole('button', { name: 'Редактировать' }).waitFor({ timeout: 5000 });
@@ -336,6 +342,15 @@ try {
   const previewMenu = liveX.locator('.mini-card__record-action--right[data-user-journal-record-menu]');
   assert.equal(await previewMenu.count(), 1);
   assert.equal((await previewMenu.innerText()).trim(), '⋯');
+  const recordMenuGeometry = await previewMenu.evaluate((button) => {
+    const card = button.closest('.mini-card').getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    return { width: rect.width, height: rect.height, right: card.right - rect.right, top: rect.top - card.top };
+  });
+  assert.equal(recordMenuGeometry.width, 36);
+  assert.equal(recordMenuGeometry.height, 36);
+  assert.ok(Math.abs(recordMenuGeometry.right - eventMenuGeometry.right) < 0.1);
+  assert.ok(Math.abs(recordMenuGeometry.top - eventMenuGeometry.top) < 0.1);
   assert.equal(await liveX.locator('[data-user-record-repeat]').count(), 0);
   const dimensions = await liveX.locator('.record-summary-mini-card--confirmation').evaluate((el) => ({
     width: el.getBoundingClientRect().width,

@@ -46,7 +46,7 @@ function recordActionMarkup(action, side) {
   // Keep the 44px slots; callers can opt into the standard 36px H1 action.
   if (action.headerAction) {
     return button(`<span aria-hidden="true">${escapeHtml(action.label)}</span>`, {
-      className: `ui-button--header-action mini-card__record-action mini-card__record-action--${side} mini-card__record-action--h1`,
+      className: `ui-button--header-action ui-button--header-icon mini-card__record-action mini-card__record-action--${side} mini-card__record-action--h1`,
       data: action.data,
       aria: action.aria || action.label,
     });

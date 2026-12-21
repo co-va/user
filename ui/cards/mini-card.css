@@ -86,4 +86,4 @@
 .mini-card__record-status:is([data-status="deleted"],[data-status="debt"],[data-status="cancelled"]){color:#ad2922}
 .mini-card__record-status[data-status="paid"]{color:#246b38}
 .mini-card__record-status[data-status="due"]{color:#795600}
-.ui-button.mini-card__record-action--h1{inline-size:var(--ui-header-action-size);min-inline-size:var(--ui-header-action-size);padding:0;font-size:24px}
+

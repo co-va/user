@@ -56,7 +56,7 @@ export function openUserEventPreviewX(event, options) {
 function mountUserEventPreview(event, { eventActions, onChanged = () => {} } = {}) {
   if (!event) return null;
   const action = eventActions && event.id ? button('<span aria-hidden="true">⋯</span>', {
-    className: 'ui-button--header-action user-event-preview__menu',
+    className: 'ui-button--header-action ui-button--header-icon user-event-preview__menu',
     data: 'data-user-event-preview-menu aria-expanded="false"', aria: 'Действия события',
   }) : '';
   const layer = mountModal(document.body, modal(userEventSticker(event, { action, inlineMoment: true }), {
