@@ -299,7 +299,7 @@ try {
   assert.equal(await eventRow.getByRole('button', { name: 'Действия события' }).count(), 0);
   assert.equal(await page.locator('[data-user-journal-event-menu]').count(), 0);
   await eventRow.click();
-  const eventPreview = page.locator('.user-overview-event-preview-s');
+  const eventPreview = page.locator('[data-v2-layer-kind="bottom"] .user-event-preview');
   const eventMenu = eventPreview.locator('.note-sticker--event [data-user-event-preview-menu]');
   await eventMenu.waitFor({ timeout: 5000 });
   assert.equal(await eventMenu.evaluate((button) => {
@@ -325,7 +325,7 @@ try {
   await eventEditor.evaluate((form) => form.closest('[data-v2-layer-kind]').v2Close());
 
   // Journal opens the SAME record mini-card as booking confirmation, in X.
-  // The Repeat icon is INSIDE that card. No delete/hide action exists here.
+  // The shared ellipsis is INSIDE the card. No delete/hide action exists here.
   await page.locator('.journal-list-record--active').filter({ hasText: 'Стрижка-женская' }).click();
   const liveX = page.locator('[data-v2-layer-kind="bottom"]').filter({ has: page.locator('[data-user-journal-record-preview]') }).last();
   await liveX.locator('[data-user-journal-record-preview] .record-summary-mini-card--confirmation').waitFor();
@@ -333,7 +333,10 @@ try {
   assert.equal(await liveX.locator('[data-read-only-sheet]').count(), 0, 'No old receipt renderer');
   assert.equal(await liveX.locator('.modal-actions').count(), 0, 'No detached action buttons');
   assert.equal(await liveX.locator('[data-user-record-hide]').count(), 0, 'Journal has no delete/hide action');
-  assert.equal(await liveX.locator('.mini-card__record-action--right[data-user-record-repeat]').count(), 1);
+  const previewMenu = liveX.locator('.mini-card__record-action--right[data-user-journal-record-menu]');
+  assert.equal(await previewMenu.count(), 1);
+  assert.equal((await previewMenu.innerText()).trim(), '⋯');
+  assert.equal(await liveX.locator('[data-user-record-repeat]').count(), 0);
   const dimensions = await liveX.locator('.record-summary-mini-card--confirmation').evaluate((el) => ({
     width: el.getBoundingClientRect().width,
     height: el.getBoundingClientRect().height,
@@ -382,7 +385,8 @@ try {
     window.__repeat = null;
     window.addEventListener('cova:user-record-start', (event) => { window.__repeat = event.detail; }, { once: true });
   });
-  await liveX.locator('[data-user-record-repeat]').click();
+  await previewMenu.click();
+  await page.locator('[data-anchored-picker] [data-history-action="repeat"]').click();
   const repeatedCurrent = await page.evaluate(() => window.__repeat);
   assert.equal(repeatedCurrent?.contactId, 'tenant-one');
   assert.equal(repeatedCurrent?.repeatRequest?.id, 'future-1');
@@ -400,7 +404,8 @@ try {
     window.__repeat = null;
     window.addEventListener('cova:user-record-start', (event) => { window.__repeat = event.detail; }, { once: true });
   });
-  await deletedX.locator('[data-user-record-repeat]').click();
+  await deletedX.getByRole('button', { name: 'Действия записи' }).click();
+  await page.locator('[data-anchored-picker] [data-history-action="repeat"]').click();
   const repeated = await page.evaluate(() => window.__repeat);
   assert.equal(repeated?.contactId, 'tenant-one');
   assert.equal(Boolean(repeated?.repeatRequest), false);

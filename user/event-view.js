@@ -45,14 +45,23 @@ export function userEventSticker(event, { action = '', inlineMoment = false, int
   </${tag}>`;
 }
 
-export function openUserEventPreviewS(event, { eventActions, onChanged = () => {} } = {}) {
+export function openUserEventPreviewS(event) {
+  return mountUserEventPreview(event);
+}
+
+export function openUserEventPreviewX(event, options) {
+  return mountUserEventPreview(event, options);
+}
+
+function mountUserEventPreview(event, { eventActions, onChanged = () => {} } = {}) {
   if (!event) return null;
   const action = eventActions && event.id ? button('<span aria-hidden="true">⋯</span>', {
     className: 'ui-button--header-action user-event-preview__menu',
     data: 'data-user-event-preview-menu aria-expanded="false"', aria: 'Действия события',
   }) : '';
   const layer = mountModal(document.body, modal(userEventSticker(event, { action, inlineMoment: true }), {
-    variant: 's', surface: 'app', title: 'Событие', className: 'user-overview-event-preview-s',
+    variant: action ? 'x' : 's', surface: 'app', title: 'Событие',
+    className: action ? 'user-event-preview' : 'user-event-preview user-overview-event-preview-s',
   }));
   const control = layer?.querySelector('[data-user-event-preview-menu]');
   control?.addEventListener('click', () => openUserEventActions(control, event, {

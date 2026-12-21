@@ -331,7 +331,7 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 }
 .user-history-event:has(.ui-selection-checkbox) .note-sticker__title { padding-inline-start: 32px; }
 .user-history-event .ui-button.user-history-event__menu,
-.user-overview-event-preview-s .ui-button.user-event-preview__menu { position: absolute; z-index: 1; inset-block-start: 8px; inset-inline-end: 8px; inline-size: var(--ui-header-action-size); min-inline-size: var(--ui-header-action-size); padding: 0; background: var(--surface-dark); color: var(--active); font-size: 24px; }
+.user-event-preview .ui-button.user-event-preview__menu { position: absolute; z-index: 1; inset-block-start: 8px; inset-inline-end: 8px; inline-size: var(--ui-header-action-size); min-inline-size: var(--ui-header-action-size); padding: 0; background: var(--surface-dark); color: var(--active); font-size: 24px; }
 .ui-anchored-picker .user-h-option .user-history-menu-icon { font-size: 20px; line-height: 1; }
 
 .ui-anchored-picker .user-h-option[data-history-action] { justify-content: center; text-align: center; }
@@ -413,13 +413,13 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-overview-event-card .note-sticker__title { padding-inline-end: calc(var(--ui-header-action-size) + 2px); }
 .user-overview-records-rail { padding-inline: 0; scroll-padding-inline: 0; }
 .user-overview-records-rail > .mini-card { scroll-snap-align: start; }
-.user-overview-event-preview-s .note-sticker--event {
+.user-event-preview .note-sticker--event {
   display: flex; border-radius: var(--radius-card); max-height: none; overflow: visible;
 }
-.user-overview-event-preview-s .note-sticker:has(.user-event-preview__menu) .note-sticker__title {
+.user-event-preview .note-sticker:has(.user-event-preview__menu) .note-sticker__title {
   padding-inline-end: var(--ui-header-action-size);
 }
-.user-overview-event-preview-s .note-sticker__text {
+.user-event-preview .note-sticker__text {
   max-height: none; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .user-overview-note-x.v2-layer--bottom { max-height: min(85%, calc(100% - 24px)); }

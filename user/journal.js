@@ -36,7 +36,7 @@ import {
 import { accountNoteActions } from '../core/note/account-owner.js';
 import { syncAccountCalendars } from '../core/calendar-sync/account.js';
 import { createUserEventFlow } from './event-create.js';
-import { openUserEventActions, openUserEventPreviewS, userEventSticker } from './event-view.js';
+import { openUserEventActions, openUserEventPreviewS, openUserEventPreviewX, userEventSticker } from './event-view.js';
 import { confirmRemoval } from '../ui/modals/index.js';
 import { openAnchoredPicker } from '../ui/selectors/anchored.js';
 import { selectionCheckbox } from '../ui/selection/index.js';
@@ -187,12 +187,12 @@ export function userRecordMiniCard(record, { history = false, showActions = true
     selectionAction: history && deleted && canRepeat ? { value: 'r' + recordKey(record), label: 'Выбрать удалённую запись' } : null,
     data: preview?.openable ? 'data-user-journal-open-receipt' : overview?.data || (history ? 'data-user-history-record-open' : ''),
     aria: preview?.openable ? 'Открыть чек' : overview ? 'Открыть запись' : history ? (deleted ? 'Открыть удалённую запись' : 'Открыть запись') : '',
-    compactAction: showActions && canRepeat ? ((history || overview) ? {
+    compactAction: showActions && canRepeat && (preview || overview || history) ? {
       label: '⋯',
-      data: overview ? 'data-user-overview-record-menu aria-expanded="false"' : 'data-user-history-menu="record" aria-expanded="false"',
+      data: (preview ? 'data-user-journal-record-menu' : overview ? 'data-user-overview-record-menu' : 'data-user-history-menu="record"') + ' aria-expanded="false"',
       aria: 'Действия записи',
       headerAction: true,
-    } : { label: '↻', data: 'data-user-record-repeat', aria: 'Повторить запись' }) : null,
+    } : null,
   });
 }
 
@@ -228,10 +228,10 @@ function openUserRecord(record, { openReceipt, appearance } = {}) {
     event.preventDefault();
     void openReceipt(record);
   });
-  layer?.querySelector('[data-user-record-repeat]')?.addEventListener('click', () => {
-    layer.v2Close?.();
-    repeatUserRecord(record);
-  });
+  const menu = layer?.querySelector('[data-user-journal-record-menu]');
+  menu?.addEventListener('click', () => openUserRecordActions(menu, record, {
+    beforeRepeat: () => layer.v2Close?.(),
+  }));
   layer?.querySelector('[data-user-journal-remove-notice]')?.addEventListener('click', () => {
     const tenantId = String(record.tenantId);
     const id = recordId(record);
@@ -338,7 +338,7 @@ function openDayAction({ day, from, targetSource, rerender, onNoteCreated }) {
 }
 
 function openJournalEventPreview(event, rerender) {
-  const preview = openUserEventPreviewS(event, { eventActions: accountEventActions, onChanged: rerender });
+  const preview = openUserEventPreviewX(event, { eventActions: accountEventActions, onChanged: rerender });
   if (preview) void markPersonalEntitySeen('event', eventId(event));
 }
 
@@ -743,7 +743,7 @@ async function openUserRecordReminder(record, pending = null) {
   }
 }
 
-export function openUserRecordActions(control, item, { canRemove = false, canRepeat = true, clipRoot = control.closest('.user-h-history') } = {}) {
+export function openUserRecordActions(control, item, { canRemove = false, canRepeat = true, clipRoot = control.closest('.user-h-history'), beforeRepeat } = {}) {
   const canRemind = canSetUserRecordReminder(item);
   if (!canRepeat && !canRemind && !canRemove) return null;
   const panel = openAnchoredPicker(control, `
@@ -765,7 +765,10 @@ export function openUserRecordActions(control, item, { canRemove = false, canRep
     const action = click.target.closest('[data-history-action]')?.dataset.historyAction;
     if (!action) return;
     panel.closePicker();
-    if (action === 'repeat' && canRepeat) return repeatUserRecord(item);
+    if (action === 'repeat' && canRepeat) {
+      beforeRepeat?.();
+      return repeatUserRecord(item);
+    }
     if (action === 'remind' && canRemind) return void openUserRecordReminder(item, pending);
     if (action !== 'delete' || !canRemove) return;
     const tenantId = String(item.tenantId || '');
