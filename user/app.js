@@ -187,7 +187,8 @@ function loadAccountContacts(root, state) {
   });
 }
 
-function refreshVisibleRecords(root, state) {
+function refreshVisibleRecords(root, state, { afterPending = false } = {}) {
+  if (state.recordsPromise && !afterPending) return;
   state.accountRecordsLoaded = false;
   if (root.querySelector('[data-user-overview-bookings], [data-account-journal-root]')) {
     if (state.recordsPromise) void state.recordsPromise.then(() => {
@@ -233,12 +234,21 @@ async function renderHome(root, state) {
   root.accountRecordEvents?.abort();
   const events = new AbortController();
   root.accountRecordEvents = events;
+  state.refreshRecords = (options) => {
+    if (root.isConnected && root.userRelationshipState === state && state.account) refreshVisibleRecords(root, state, options);
+  };
   window.addEventListener('cova:user-record-created', ({ detail }) => {
     if (root.isConnected && root.userRelationshipState === state && state.account) {
       const { tenantId, professionalName, workplace } = detail || {};
       if (tenantId && professionalName) (state.bookingProfessionalNames ||= new Map()).set(tenantId, professionalName);
       if (tenantId && workplace?.key) (state.overviewVenues ||= new Map()).set(JSON.stringify([tenantId, workplace.key]), workplace);
-      refreshVisibleRecords(root, state);
+      const date = String(detail?.date || '');
+      state.accountJournalDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + 'T12:00:00') : null;
+      state.accountTab = 'journal';
+      state.refreshRecords({ afterPending: true });
+      // Keep the authorized session, contacts and hydrated names when returning
+      // from booking. Only records changed; don't reboot the app.
+      void renderShell(root, state, shellCallbacks(root, state));
     }
   }, { signal: events.signal });
   if (state.accountTab === 'contacts' || state.accountTab === 'contact-detail') {

@@ -25,6 +25,7 @@ const localProfessional = { tenantId: 'own-pro', profile: { name: 'Свой сп
 const secondProfessional = { tenantId: 'second-pro', profile: { name: 'Другой специалист', profession: 'Барбер', phone: '+79951112244' }, connected: true };
 const directoryProfessional = { tenantId: 'directory-pro', profile: { name: 'Новый специалист', phone: '+79101112233' }, connected: false };
 let consentWrites = 0;
+let platformChecks = 0;
 let accepted = false;
 const hiddenRecords = [];
 let eventDeleted = false;
@@ -53,7 +54,10 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/account/me') return send(res, { id: 'perf-account', name: 'Тест', surname: 'Скорость', email: 'fixture@example.com', phone: '+79951112222' });
   if (path === '/account/email-verification/status') return send(res, { verified: true, email: 'fixture@example.com' });
-  if (path === '/account/platform-state') return send(res, { accepted: true, document: {} });
+  if (path === '/account/platform-state') {
+    platformChecks++;
+    return send(res, { accepted: true, document: {} });
+  }
   if (path === '/account/push/config') return send(res, { enabled: true, publicKey: 'fixture-key' });
   if (path === '/account/push/subscription' && req.method === 'GET') return send(res, { subscribed: platformPushSubscribed });
   if (path === '/account/records') {
@@ -1270,6 +1274,9 @@ try {
   const cardText = (await confirmation.innerText()).replace(/\s+/g, ' ');
   for (const value of ['Бьюти тория', 'Свой специалист', '09:00', '1 ч', 'Скидка', '1 400 ₽', '5 600 ₽'])
     assert.ok(cardText.includes(value), cardText);
+  const checksBeforeConfirmation = platformChecks;
+  const recordsBeforeConfirmation = recordsRequested;
+  await page.evaluate(() => { window.__authorizedBookingState = document.querySelector('#user-content').userRelationshipState; });
   await confirm.click();
   await booking.waitFor({ state: 'hidden' });
   await journal.getByRole('tab', { name: /^Список/ }).click();
@@ -1277,6 +1284,9 @@ try {
   const visit = page.locator('[data-user-journal-record-preview]');
   await visit.waitFor();
   const visitText = (await visit.innerText()).replace(/\s+/g, ' ');
+  assert.equal(await page.evaluate(() => document.querySelector('#user-content').userRelationshipState === window.__authorizedBookingState), true);
+  assert.equal(platformChecks, checksBeforeConfirmation, 'Successful booking does not reboot the authenticated workspace');
+  assert.equal(recordsRequested, recordsBeforeConfirmation + 1, 'Successful booking refreshes records once');
   for (const value of ['Бьюти тория', 'Свой специалист', '5 600 ₽']) assert.ok(visitText.includes(value), visitText);
   await visit.evaluate(node => node.closest('[data-modal]').v2Close());
   await bottomMenu.getByRole('button', { name: 'Контакты', exact: true }).click();

@@ -72,18 +72,27 @@ export async function getRecordContacts() {
   }
 }
 
+let contextToken = '';
+const contextsInFlight = new Map();
+
 export async function getContactRecordContext(contactId, workplaceKey = '') {
   const id = String(contactId || '').trim();
   if (!id) throw new Error('Контакт не выбран');
   const params = new URLSearchParams();
   if (workplaceKey) params.set('workplace', workplaceKey);
   const suffix = params.toString() ? `?${params}` : '';
-  const payload = await accountRequest(
-    `/account/contacts/${encodeURIComponent(id)}/record-context${suffix}`,
-    { auth: true },
-    'Не удалось загрузить запись',
-  );
-  return normalizeContext(payload);
+  const token = getAccountToken();
+  if (contextToken !== token) {
+    contextsInFlight.clear();
+    contextToken = token;
+  }
+  const path = `/account/contacts/${encodeURIComponent(id)}/record-context${suffix}`;
+  if (contextsInFlight.has(path)) return contextsInFlight.get(path);
+  const pending = accountRequest(path, { auth: true }, 'Не удалось загрузить запись')
+    .then(normalizeContext)
+    .finally(() => { if (contextsInFlight.get(path) === pending) contextsInFlight.delete(path); });
+  contextsInFlight.set(path, pending);
+  return pending;
 }
 
 export async function createContactRecord(contactId, data = {}) {

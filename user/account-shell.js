@@ -571,10 +571,12 @@ function renderAccountMenu(root, state, handlers) {
   function loadPrograms() {
     if (!alive() || programLoad) return;
     const relationships = Array.isArray(state.relationships) ? state.relationships.slice() : [];
-    programLoad = (async () => {
-      for (const relationship of relationships) {
+    const queue = [...new Map(relationships.map((relationship) => [String(relationship?.tenantId || '').trim(), relationship])).values()];
+    const loadNext = async () => {
+      while (queue.length && alive()) {
+        const relationship = queue.shift();
         const tenantId = String(relationship?.tenantId || '').trim();
-        if (!tenantId || !alive()) continue;
+        if (!tenantId) continue;
         const cached = programCache.get(tenantId);
         if (cached?.loading) { await cached.loading; renderPrograms(); continue; }
         if (Date.now() - (cached?.checkedAt || 0) < 60_000) continue;
@@ -594,7 +596,10 @@ function renderAccountMenu(root, state, handlers) {
         await loading;
         renderPrograms();
       }
-    })().finally(() => { programLoad = null; });
+    };
+    // Small bounded fan-out so a slow contact doesn't delay every card.
+    programLoad = Promise.all(Array.from({ length: Math.min(3, queue.length) }, loadNext))
+      .finally(() => { programLoad = null; });
   }
 
   function renderBookings() {
@@ -2404,6 +2409,7 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
   screen.querySelector('[data-global-contact-record]').addEventListener('click', () => handlers.onStartRecord?.(tenantId));
   screen.querySelector('[data-contact-controls]').addEventListener('click', () => void openContactConsentX(state, handlers, relationship, screen));
 
+  const recordAllowed = getContactRecordAllowed(tenantId);
   try {
     relationship = await loadGlobalContactDetail(state, relationship);
   } catch (error) {
@@ -2440,8 +2446,9 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
     if (program) void openGlobalContactDepositQ(relationship, program);
   }));
 
-  const recordAllowed = await getContactRecordAllowed(tenantId);
-  if (screen.isConnected) setContactBookingAvailability(screen, recordAllowed === true);
+  void recordAllowed.then((allowed) => {
+    if (screen.isConnected) setContactBookingAvailability(screen, allowed === true);
+  });
   return screen;
 }
 
