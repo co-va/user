@@ -85,6 +85,7 @@ export async function openAccountConsentSettings(state, {
   onRecord,
   onChanged,
   contactControls = false,
+  booking = false,
 } = {}) {
   const scopeTenantId = String(tenantId || '').trim();
   if (!scopeTenantId) {
@@ -112,7 +113,7 @@ export async function openAccountConsentSettings(state, {
   let recordAllowed = await resolveRecordAllowed(getRecordAllowed);
   const content = '<div class="account-consent-sheet" data-account-consent-content data-v2-stage-gesture-ignore></div>';
   const layer = mountModal(document.body, modal(content, {
-    variant: contactControls ? 'x' : 'q',
+    variant: booking ? 'technical' : contactControls ? 'x' : 'q',
     title: contactControls ? 'Уведомления и документы' : 'Согласия',
     className: 'modal--consent-sheet',
   }));
@@ -215,10 +216,15 @@ export async function openAccountConsentSettings(state, {
     host.innerHTML = contactControls
       ? notifications + v2Section('Документы', documents)
       : documents;
-    if (!contactControls) setSurfaceHeaderActions(layer, recordAllowed ? button('Записаться', {
-      className: 'ui-button--header-action',
-      data: 'data-account-consent-record',
-    }) : '');
+    if (!contactControls) {
+      const action = recordAllowed ? button('Записаться', {
+        className: 'ui-button--header-action', data: 'data-account-consent-record',
+      }) : '';
+      if (booking) {
+        host.insertAdjacentHTML('afterbegin', '<div class="modal-title"><h2>Согласия</h2></div>');
+        if (action) host.insertAdjacentHTML('beforeend', '<div class="modal-actions">' + action + '</div>');
+      } else setSurfaceHeaderActions(layer, action);
+    }
     bind();
   }
 

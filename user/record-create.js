@@ -350,7 +350,7 @@ export async function openUserRecordContactSelector(existingOwner = null) {
           openNotice({ title: 'Запись недоступна', message: 'У этого специалиста сейчас недоступна онлайн-запись.' });
           return;
         }
-        await openAccountConsentSettings(null, { tenantId: id, getRecordAllowed: allowed, onRecord: start });
+        await openAccountConsentSettings(null, { tenantId: id, booking: true, getRecordAllowed: allowed, onRecord: start });
       } catch {
         if (live()) openNotice({ title: 'Запись недоступна', message: 'Не удалось проверить доступ к записи.' });
       } finally { openingContact = false; }

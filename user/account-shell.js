@@ -1443,7 +1443,7 @@ function openFoundProfessional(root, state, handlers, relationship) {
         return;
       }
       await openAccountConsentSettings(state, {
-        tenantId,
+        tenantId, booking: true,
         getRecordAllowed: () => getContactRecordAllowed(tenantId),
         onRecord: start,
         onChanged: async () => {

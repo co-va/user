@@ -78,3 +78,6 @@
 .record-creation-technical .record-creation-flow__title h2 { font-size: 20px; }
 .record-creation-technical .record-confirmation-view__card { min-width: 0; }
 .record-creation-technical .record-summary-mini-card { max-width: 100%; }
+
+.record-creation-technical .record-summary-mini-card .mini-card__record-phone { white-space: normal; overflow-wrap: anywhere; }
+.record-creation-technical .record-screen--people { padding-top: 0; }

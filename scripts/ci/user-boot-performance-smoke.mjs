@@ -1181,6 +1181,14 @@ try {
   const confirm = booking.getByRole('button', { name: 'Подтвердить', exact: true });
   await page.waitForFunction(() => document.querySelector('[data-records-confirm]')?.disabled === false);
   assert.equal(await booking.evaluate((node) => node === window.__bookingTechnicalSheet), true, 'All booking steps reuse the technical sheet');
+  const fullBookingViewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.equal(await confirmation.evaluate((node) => {
+    const card = node.querySelector('.mini-card');
+    const cardBox = card.getBoundingClientRect(), bodyBox = node.getBoundingClientRect();
+    return cardBox.left >= bodyBox.left && cardBox.right <= bodyBox.right && card.scrollWidth <= card.clientWidth;
+  }), true, 'The same mini-card fits the standard technical modal at 320px');
+  await page.setViewportSize(fullBookingViewport);
   const cardText = (await confirmation.innerText()).replace(/\s+/g, ' ');
   for (const value of ['Бьюти тория', 'Свой специалист', '09:00', '1 ч', 'Скидка', '1 400 ₽', '5 600 ₽'])
     assert.ok(cardText.includes(value), cardText);
@@ -1192,6 +1200,13 @@ try {
   await visit.waitFor();
   const visitText = (await visit.innerText()).replace(/\s+/g, ' ');
   for (const value of ['Бьюти тория', 'Свой специалист', '5 600 ₽']) assert.ok(visitText.includes(value), visitText);
+  await visit.evaluate(node => node.closest('[data-modal]').v2Close());
+  await bottomMenu.getByRole('button', { name: 'Контакты', exact: true }).click();
+  await h.getByRole('button', { name: 'Открыть Свой специалист' }).click();
+  await contactHeader.getByRole('button', { name: 'Записаться', exact: true }).click();
+  await booking.locator('[data-records-procedure]').waitFor();
+  assert.equal(await booking.evaluate((node) => node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind), 'technical',
+    'Booking from Contacts opens the same technical shell and skips specialist selection');
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
   await page.close();
