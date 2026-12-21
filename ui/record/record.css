@@ -103,3 +103,8 @@
 .record-creation-technical .record-booking-participants { display: grid; gap: 12px; }
 .record-creation-technical .record-booking-participant { display: grid; gap: 8px; }
 .record-creation-technical .record-booking-person-name { margin: 0 0 8px; font-size: 15px; font-weight: 650; }
+
+@media (max-width: 360px) {
+  .record-creation-technical .v2-layer__technical-header { padding-inline: 10px; gap: 4px; }
+  .record-creation-technical .v2-layer__technical-header > h2 { letter-spacing: -.15px; }
+}
