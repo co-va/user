@@ -1,4 +1,5 @@
 import { getAccountConsentState, searchGlobalAccountContacts } from '../core/account/index.js';
+import { searchField } from '../ui/inputs/index.js';
 import { compactControl } from '../ui/buttons/index.js';
 import { openAnchoredPicker } from '../ui/selectors/anchored.js';
 import { exactDirectoryPhone } from './contact-search.js';
@@ -20,7 +21,6 @@ import {
 } from '../core/record/availability.js';
 import {
   escapeHtml,
-  field,
   openNotice,
   openRecordCreationOwner,
   recordMiniCard,
@@ -303,8 +303,8 @@ export async function openUserRecordContactSelector(existingOwner = null) {
   const view = owner.render({
     step: 'contact',
     header: `<form class="record-contact-query" role="search"><div class="ui-header-query">
-      <div class="ui-search-field">${field({ name: 'userRecordContactSearch', type: 'search', value: query.text,
-        placeholder: 'Поиск', autocomplete: 'off', data: 'data-user-record-contact-search aria-label="Поиск специалиста"' })}</div>
+      ${searchField({ name: 'userRecordContactSearch', value: query.text,
+        data: 'data-user-record-contact-search', aria: 'Поиск специалиста' })}
       ${filter}${sort}</div><p class="record-contact-query__status" data-user-record-search-status role="status" hidden></p></form>`,
     body: '<div class="record-screen record-screen--people"><div class="record-contact-list" data-user-record-contact-list></div></div>',
   });

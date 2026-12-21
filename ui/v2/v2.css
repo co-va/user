@@ -256,15 +256,15 @@
 }
 .v2-layer--standard{container-name:ui-action-surface;container-type:inline-size;inset:0;padding:20px 18px 24px;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--v2-z-radius) 0 0 0;box-shadow:0 12px 32px rgba(0,0,0,.20);animation:v2-standard-in .24s ease-out both;transform:translateX(var(--v2-layer-drag-x,0));touch-action:pan-y}
 .v2-layer--bottom{container-name:ui-action-surface;container-type:inline-size;left:0;right:0;bottom:0;max-height:52%;padding:max(24px,var(--v2-layer-gesture-size)) 18px calc(20px + env(safe-area-inset-bottom));border-radius:0;box-shadow:0 -12px 30px rgba(0,0,0,.16);animation:v2-bottom-in .22s ease-out both;transform:translateY(var(--v2-layer-drag-y,0))}
-/* All technical modals are the same floating paper over H.
-   They never grow with text; only their inner body is scrollable. */
+/* Technical paper fits its content until the shared cap; long bodies scroll inside. */
 .v2-layer--technical{
   background:var(--v2-white,#fff);
   top:50%;left:50%;
   width:min(calc(100% - 52px),760px);
-  height:min(78dvh,720px,calc(100dvh - 72px));
-  max-height:calc(100dvh - 72px);
-  min-height:0;
+  --v2-technical-cap: min(78dvh, 720px, calc(100dvh - 72px));
+  height:auto;
+  min-height:min(160px, var(--v2-technical-cap));
+  max-height:var(--v2-technical-cap);
   padding:0;
   display:flex;flex-direction:column;overflow:hidden;
   border-radius:0;

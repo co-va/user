@@ -1157,7 +1157,39 @@ try {
   ]), ['technical', 'rgb(255, 255, 255)', '0px']);
   await booking.evaluate((node) => { window.__bookingTechnicalSheet = node; });
   assert.equal(await booking.locator('[data-records-time]').count(), 0, 'Creating a booking does not commit the tapped Journal time');
-  assert.equal(await booking.getByRole('searchbox').count(), 1);
+  const bookingSearch = booking.getByRole('searchbox');
+  assert.equal(await bookingSearch.count(), 1);
+  const selectorViewport = page.viewportSize();
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    const geometry = await bookingSearch.evaluate((input) => {
+      const row = input.closest('.ui-header-query'), frame = row.closest('.v2-layer--technical');
+      const body = frame.querySelector('.v2-layer__technical-body'), content = frame.querySelector('.record-creation-flow');
+      const box = (el) => el.getBoundingClientRect();
+      const bounds = box(frame), searchBox = box(input), filter = box(row.children[1]), sort = box(row.children[2]);
+      return {
+        centered: Math.abs(bounds.top - (innerHeight - bounds.bottom)) <= 2,
+        compact: bounds.height < 330 && bounds.height > 150 && Math.abs(box(content).bottom + parseFloat(getComputedStyle(body).paddingBottom) - bounds.bottom) <= 2,
+        fills: Math.abs(searchBox.left - box(content).left) <= 1 && Math.abs(sort.right - box(content).right) <= 1,
+        equalInsets: Math.abs((searchBox.left - bounds.left) - (bounds.right - sort.right)) <= 1,
+        gaps: [filter.left - searchBox.right, sort.left - filter.right].map(Math.round),
+        field: [searchBox.height, getComputedStyle(input).borderRadius],
+      };
+    });
+    assert.deepEqual(geometry, { centered: true, compact: true, fills: true, equalInsets: true, gaps: [8, 8], field: [36, '10px'] }, 'One contact: standard compact search and no redundant technical-modal height at ' + width);
+  }
+  await page.setViewportSize(selectorViewport);
+  assert.deepEqual(await booking.evaluate((frame) => {
+    const list = frame.querySelector('[data-user-record-contact-list]');
+    const body = frame.querySelector('.v2-layer__technical-body');
+    const before = frame.getBoundingClientRect().height;
+    const peers = Array.from({ length: 20 }, () => list.firstElementChild.cloneNode(true));
+    list.append(...peers);
+    const after = frame.getBoundingClientRect();
+    const result = [after.height > before, after.top > 24 && after.bottom < innerHeight - 24, body.scrollHeight > body.clientHeight];
+    peers.forEach((peer) => peer.remove());
+    return result;
+  }), [true, true, true], 'A long specialist list grows only to the technical cap, then scrolls inside');
   await booking.locator('[data-user-record-contact="own-pro"]').click();
   await booking.locator('[data-records-procedure]').click();
   assert.deepEqual(await booking.getByRole('heading', { level: 2 }).allTextContents(), ['Выбор процедур']);

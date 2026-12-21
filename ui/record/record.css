@@ -73,8 +73,7 @@
 }
 :is(.record-creation-x, .record-creation-technical) .user-event-x-actions > .ui-button { min-inline-size: 112px; max-inline-size: 100%; }
 
-/* The standard technical paper owns the scroll and stays fixed between steps. */
-.record-creation-technical .record-creation-flow__title { padding-right: 0; }
+/* Technical booking uses the shared paper and search without reserving a title column. */
 .record-creation-technical .record-creation-flow__title h2 { font-size: 20px; }
 .record-creation-technical .record-confirmation-view__card { min-width: 0; }
 .record-creation-technical .record-summary-mini-card { max-width: 100%; }

@@ -44,7 +44,7 @@ import {
   v2Section,
   mountModal,
 } from '../ui/user-ui.js';
-import { selectPhotoFile } from '../ui/inputs/index.js';
+import { searchField, selectPhotoFile } from '../ui/inputs/index.js';
 import { compactControl, NOTIFICATION_BELL_PATH } from '../ui/buttons/index.js';
 import { selectionCheckbox } from '../ui/selection/index.js';
 import { setSurfaceHeaderActions, v2ZBody, v2ZHeader } from '../ui/v2/z-layout.js';
@@ -1107,7 +1107,7 @@ function accountListQuery({ section, placeholder, status = '', hidden = false })
     : section === 'journal' ? 'Поиск в журнале' : 'Поиск в истории';
   return `<form class="user-account-query user-${section}-search" data-user-${section}-search role="search"${hidden ? ' hidden' : ''}>
     <div class="ui-header-query">
-      <div class="ui-search-field">${field({ name: section === 'contact' ? 'accountContactSearch' : 'accountHistorySearch', type: 'search', placeholder, autocomplete: 'off', data: `data-account-${section}-search aria-label="${escapeHtml(label)}"` })}</div>
+      ${searchField({ name: section === 'contact' ? 'accountContactSearch' : 'accountHistorySearch', placeholder, aria: label, data: `data-account-${section}-search` })}
       <div data-user-${section}-filter>${accountMenu('filter', 'Фильтр', '', { compact: true })}</div>
       <div data-user-${section}-sort>${accountMenu('sort', 'Сортировка', '', { compact: true })}</div>
     </div>${status}
