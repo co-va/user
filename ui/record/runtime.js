@@ -128,6 +128,7 @@ export function recordProcedureList(items = [], {
       title: name,
       subtitle: String(item.durationText || item.secondary || ''),
       rightTop: String(item.costText || item.right || ''),
+      className: 'list-entry--record-procedure',
       interactive: true,
       selectable: true,
       selected: selectedSet.has(id),

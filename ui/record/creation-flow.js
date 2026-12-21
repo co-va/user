@@ -6,6 +6,8 @@ import { setSurfaceHeaderActions, setV2ZHeaderRows } from '../v2/z-layout.js';
 import { v2BackIcon } from '../v2/z-affordance.js';
 
 const STEP_TITLES = {
+  mode: 'Как оформить запись?',
+  participants: 'Данные участников',
   workplace: 'Выбор пространства',
   procedures: 'Выбор процедур',
   date: 'Выбор даты',
@@ -199,7 +201,7 @@ export function openRecordCreationOwner({
   } = {}) => {
     if (!bodyHost || !actionHost) return null;
     layer.dataset.recordCreationStep = String(step || '');
-    const firstContactStep = step === 'contact';
+    const firstContactStep = step === 'mode' || (!technical && step === 'contact');
     const back = internalActions ? layer.querySelector('[data-record-creation-x-back]') : layer.querySelector('[data-modal-close]');
     if (back) back.hidden = firstContactStep;
     if (stepHeaderHost) stepHeaderHost.innerHTML = String(header || '');

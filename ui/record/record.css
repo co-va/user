@@ -80,3 +80,26 @@
 
 .record-creation-technical .record-summary-mini-card .mini-card__record-phone { white-space: normal; overflow-wrap: anywhere; }
 .record-creation-technical .record-screen--people { padding-top: 0; }
+
+/* Booking titles keep the complete approved labels on one header line. */
+.record-creation-technical .v2-layer__technical-header { gap: 5px; }
+.record-creation-technical .v2-layer__technical-header > h2 {
+  font-size: clamp(14px, 4.35vw, 20px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.record-creation-technical .v2-layer__technical-header > :is(.record-creation-flow__back,.v2-layer__close) {
+  flex-basis: 30px; inline-size: 30px;
+}
+.record-creation-technical .list-entry--record-procedure .list-entry__content {
+  grid-template-columns: minmax(0, 1fr) auto 24px; grid-template-rows: auto auto; row-gap: 5px;
+}
+.record-creation-technical .list-entry--record-procedure :is(.list-entry__main,.list-entry__text) { display: contents; }
+.record-creation-technical .list-entry--record-procedure .list-entry__text > strong {
+  grid-area: 1 / 1 / 2 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.record-creation-technical .list-entry--record-procedure .list-entry__text > small { grid-area: 2 / 1; }
+.record-creation-technical .list-entry--record-procedure .list-entry__right { grid-area: 2 / 2; }
+.record-creation-technical .list-entry--record-procedure .list-entry__selector { grid-area: 2 / 3; }
+.record-creation-technical .record-booking-participants { display: grid; gap: 12px; }
+.record-creation-technical .record-booking-participant { display: grid; gap: 8px; }
+.record-creation-technical .record-booking-person-name { margin: 0 0 8px; font-size: 15px; font-weight: 650; }

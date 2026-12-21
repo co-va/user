@@ -15,6 +15,8 @@ let releaseHistory;
 let recordsRequested = 0;
 const directoryQueries = [];
 let bookedFixture = null;
+const participantWrites = [];
+let multipleBookingWorkplaces = false;
 const contactDelivery = { push:true, email:true };
 const channelWrites = [];
 let platformPushSubscribed = true;
@@ -49,7 +51,7 @@ const server = createServer(async (req, res) => {
     res.end(`<!doctype html><html><head><base href="/"><meta name="viewport" content="width=device-width,initial-scale=1">${styles}</head><body><div id="app" class="app-shell"><main id="user-content" class="app-content"></main></div></body></html>`);
     return;
   }
-  if (path === '/account/me') return send(res, { id: 'perf-account', name: 'Тест', surname: 'Скорость', email: 'fixture@example.com' });
+  if (path === '/account/me') return send(res, { id: 'perf-account', name: 'Тест', surname: 'Скорость', email: 'fixture@example.com', phone: '+79951112222' });
   if (path === '/account/email-verification/status') return send(res, { verified: true, email: 'fixture@example.com' });
   if (path === '/account/platform-state') return send(res, { accepted: true, document: {} });
   if (path === '/account/push/config') return send(res, { enabled: true, publicKey: 'fixture-key' });
@@ -124,9 +126,15 @@ const server = createServer(async (req, res) => {
       procedures: [{ name: 'Стрижка', duration: 60, cost: 7000 }] };
     return send(res, { ...bookedFixture, recordId: bookedFixture.id });
   }
+  if (path === '/account/professionals/own-pro/records' && req.method === 'POST') {
+    let body = ''; for await (const chunk of req) body += chunk;
+    participantWrites.push(JSON.parse(body));
+    return send(res, { recordIds: participantWrites.at(-1).participants.map((_, i) => 'fixture-participant-' + i) });
+  }
   if (path === '/account/contacts/own-pro/record-context') return send(res, {
-    workplaces: [{ key: 'studio', name: 'Бьюти тория' }],
-    procedures: [{ id: 'cut', name: 'Стрижка', duration: 60, workplaces: [{ workplaceId: 'studio', price: { minimum: 7000, variable: true } }] }],
+    workplaces: [{ key: 'studio', name: 'Бьюти тория' }, ...(multipleBookingWorkplaces ? [{ key: 'other-studio', name: 'Фея' }] : [])],
+    procedures: [{ id: 'cut', name: 'Стрижка-Женская', duration: 60, workplaces: [{ workplaceId: 'studio', price: { minimum: 7000, variable: true } }] },
+      ...(multipleBookingWorkplaces ? [{ id: 'style', name: 'Укладка', duration: 30, workplaces: [{ workplaceId: 'studio', price: { minimum: 1500, variable: true } }] }] : [])],
     days: [{ workplaceId: 'studio', date: tomorrowJournalDate, from: '09:00', to: '18:00' }],
   });
   if (path === '/account/record-targets') return send(res, [
@@ -1138,11 +1146,16 @@ try {
   // This fixture mounts app.js directly; main.js normally loads the booking handler on demand.
   await page.evaluate(() => import('/user/record-create.js'));
   accepted = false;
+  multipleBookingWorkplaces = true;
   await slot.click();
   await createMenu.getByRole('button', { name: 'Создать запись', exact: true }).click();
   const booking = page.getByRole('dialog', { name: 'Создать запись', exact: true });
-  await booking.locator('[data-user-record-contact-list]').waitFor();
+  await booking.getByRole('heading', { name: 'Как оформить запись?' }).waitFor();
+  assert.deepEqual(await booking.locator('[data-booking-mode] .list-entry__text > strong').allTextContents().then((rows) => rows.map((row) => row.trim())),
+    ['Записаться', 'Записать другого человека', 'Совместная запись']);
   assert.equal(await booking.getByRole('button', { name: 'Назад', exact: true }).count(), 0, 'No Back at the first step');
+  await booking.locator('[data-booking-mode="self"]').click();
+  await booking.locator('[data-user-record-contact-list]').waitFor();
   assert.equal(await booking.getByRole('button', { name: 'Фильтр', exact: true }).count(), 1);
   assert.equal(await booking.getByRole('button', { name: 'Сортировка', exact: true }).count(), 1);
   await booking.getByRole('button', { name: 'Сортировка', exact: true }).click();
@@ -1191,7 +1204,8 @@ try {
     return result;
   }), [true, true, true], 'A long specialist list grows only to the technical cap, then scrolls inside');
   await booking.locator('[data-user-record-contact="own-pro"]').click();
-  await booking.locator('[data-records-procedure]').click();
+  await booking.locator('[data-user-record-workplace="studio"]').click();
+  await booking.locator('[data-records-procedure="cut"]').click();
   assert.deepEqual(await booking.getByRole('heading', { level: 2 }).allTextContents(), ['Выбор процедур']);
   const next = booking.getByRole('button', { name: 'Далее', exact: true });
   await next.click();
@@ -1202,11 +1216,24 @@ try {
     days.every((day) => day.getBoundingClientRect().height <= 48 && !day.querySelector('.calendar__date-content'))),
   'Booking uses date-only cells with no Journal event area');
   await booking.getByRole('button', { name: 'Назад', exact: true }).click();
-  await booking.locator('[data-records-procedure]').waitFor();
+  await booking.locator('[data-records-procedure="cut"]').waitFor();
+  await booking.getByRole('button', { name: 'Назад', exact: true }).click();
+  await booking.locator('[data-user-record-workplace="studio"]').waitFor();
+  const headerFits = () => booking.locator('.v2-layer__technical-header h2').evaluate((heading) => {
+    const range = document.createRange();
+    range.selectNodeContents(heading);
+    return range.getClientRects().length === 1 && heading.scrollWidth <= heading.clientWidth + 1;
+  });
+  const wide = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.equal(await headerFits(), true, 'Выбор пространства fits one line');
   await booking.getByRole('button', { name: 'Назад', exact: true }).click();
   await booking.locator('[data-user-record-contact-list]').waitFor();
-  assert.equal(await booking.getByRole('button', { name: 'Назад', exact: true }).count(), 0);
+  await booking.getByRole('button', { name: 'Назад', exact: true }).click();
+  await booking.locator('[data-booking-mode="self"]').click();
+  await page.setViewportSize(wide);
   await booking.locator('[data-user-record-contact="own-pro"]').click();
+  await booking.locator('[data-user-record-workplace="studio"]').click();
   const back = booking.getByRole('button', { name: 'Назад', exact: true });
   assert.deepEqual(await back.evaluate((node) => {
     const cancel = node.parentElement.querySelector('[data-modal-close]');
@@ -1217,7 +1244,7 @@ try {
       Math.abs(mid(a) - mid(b)) <= 1, Math.abs(mid(a) - mid(c)) <= 1,
       Math.abs((a.left - sheet.left) - (sheet.right - b.right)) <= 1];
   }), ['rgba(0, 0, 0, 0)', '0px', true, true, true], 'Back, title and Close share one technical-modal row');
-  await booking.locator('[data-records-procedure]').click();
+  await booking.locator('[data-records-procedure="cut"]').click();
   await booking.getByRole('button', { name: 'Далее', exact: true }).click();
   await booking.locator('[data-calendar-date="' + tomorrowJournalDate + '"]').click();
   await booking.locator('[data-records-time="09:00"]').click();
@@ -1228,6 +1255,7 @@ try {
   assert.equal(await booking.evaluate((node) => node === window.__bookingTechnicalSheet), true, 'All booking steps reuse the technical sheet');
   const fullBookingViewport = page.viewportSize();
   await page.setViewportSize({ width: 320, height: 700 });
+  assert.equal(await headerFits(), true, 'Подтверждение записи fits one line');
   assert.equal(await confirmation.evaluate((node) => {
     const card = node.querySelector('.mini-card');
     const cardBox = card.getBoundingClientRect(), bodyBox = node.getBoundingClientRect();
@@ -1249,9 +1277,44 @@ try {
   await bottomMenu.getByRole('button', { name: 'Контакты', exact: true }).click();
   await h.getByRole('button', { name: 'Открыть Свой специалист' }).click();
   await contactHeader.getByRole('button', { name: 'Записаться', exact: true }).click();
-  await booking.locator('[data-records-procedure]').waitFor();
+  await booking.getByRole('heading', { name: 'Как оформить запись?' }).waitFor();
+  await booking.locator('[data-booking-mode="other"]').click();
+  await booking.locator('[name="guestName0"]').fill('Маша');
+  await booking.getByRole('button', { name: 'Далее', exact: true }).click();
+  await booking.locator('[data-user-record-workplace="studio"]').click();
+  await booking.locator('[data-records-procedure="cut"]').waitFor();
   assert.equal(await booking.evaluate((node) => node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind), 'technical',
     'Booking from Contacts opens the same technical shell and skips specialist selection');
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.equal(await booking.locator('[data-records-procedure="cut"]').evaluate((card) => {
+    const title = card.querySelector('.list-entry__text strong'), price = card.querySelector('.list-entry__right');
+    return title.scrollWidth <= title.clientWidth + 1 && price.getBoundingClientRect().top > title.getBoundingClientRect().bottom;
+  }), true, 'Long procedure title fits one line; price is in the lower row');
+  await page.setViewportSize(wide);
+  async function submitParticipants() {
+    await booking.getByRole('button', { name: 'Далее', exact: true }).click();
+    await booking.locator('[data-calendar-date="' + tomorrowJournalDate + '"]').click();
+    await booking.locator('[data-records-time="09:00"]').click();
+    await booking.getByRole('button', { name: 'Подтвердить', exact: true }).click();
+    await booking.waitFor({ state: 'hidden' });
+  }
+  await booking.locator('[data-records-procedure="cut"]').click();
+  await submitParticipants();
+  assert.deepEqual(participantWrites.map(({ mode, participants }) => [mode, participants.map(({ name, procedureIds }) => [name, procedureIds])]),
+    [['other', [['Маша', ['cut']]]]]);
+  await contactHeader.getByRole('button', { name: 'Записаться', exact: true }).click();
+  await booking.locator('[data-booking-mode="joint"]').click();
+  await booking.locator('[name="guestName0"]').fill('Маша');
+  await booking.getByRole('button', { name: 'Далее', exact: true }).click();
+  await booking.locator('[data-user-record-workplace="studio"]').click();
+  await booking.locator('[data-records-procedure="style"]').click();
+  await booking.getByRole('button', { name: 'Далее', exact: true }).click();
+  assert.equal(await booking.locator('.record-booking-person-name').innerText(), 'Маша');
+  await booking.locator('[data-records-procedure="cut"]').click();
+  await submitParticipants();
+  assert.deepEqual(participantWrites.at(-1).participants.map(({ name, procedureIds }) => [name, procedureIds]),
+    [['Тест Скорость', ['style']], ['Маша', ['cut']]]);
+  assert.equal(participantWrites.at(-1).mode, 'joint');
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
   await page.close();

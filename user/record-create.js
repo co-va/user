@@ -1,4 +1,5 @@
-import { getAccountConsentState, searchGlobalAccountContacts } from '../core/account/index.js';
+import { formValidationMessage, phoneField } from '../ui/inputs/index.js';
+import { getAccountConsentState, getGlobalAccount, searchGlobalAccountContacts } from '../core/account/index.js';
 import { searchField } from '../ui/inputs/index.js';
 import { compactControl } from '../ui/buttons/index.js';
 import { openAnchoredPicker } from '../ui/selectors/anchored.js';
@@ -6,6 +7,7 @@ import { exactDirectoryPhone } from './contact-search.js';
 import { openAccountConsentSettings } from './consent-settings.js';
 import {
   createContactRecord,
+  createParticipantRecord,
   getContactRecordContext,
   getContactRecordQuote,
   getRecordContacts,
@@ -21,6 +23,7 @@ import {
 } from '../core/record/availability.js';
 import {
   escapeHtml,
+  field,
   openNotice,
   openRecordCreationOwner,
   recordMiniCard,
@@ -32,7 +35,6 @@ import {
 import { openRecords } from './record-flow.js';
 
 let activeOwner = null;
-let opening = false;
 
 function text(value) {
   return String(value ?? '').trim();
@@ -120,7 +122,10 @@ function summaryMarkup(state = {}, workplaceKey = '', context = {}, professional
     workplace: text(workplace?.name) || 'Рабочее пространство',
     date: formatDate(state.date),
     from: text(state.from),
-    procedures: state.procedures,
+    procedures: state.participants?.length ? state.participants.flatMap((person) => [
+      { name: person.name },
+      ...person.procedures,
+    ]) : state.procedures,
     duration: text(quote.durationText),
     discount: confirmedQuote?.discountTotal > 0 ? money(confirmedQuote.discountTotal) : '',
     total: confirmedQuote ? money(confirmedQuote.planTotal) : 'Уточняется',
@@ -140,6 +145,7 @@ function reopenWorkplaceOrigin(workplaceKey) {
 async function startUserRecord(contactId, owner, options = {}) {
   const id = text(contactId);
   if (!id || !owner?.isOpen?.()) return;
+  const booking = options.booking || { mode: 'self', participants: [] };
 
   const [contextResult, knownContacts] = await Promise.all([
     getContactRecordContext(id).then((value) => ({ value })).catch((error) => ({ error })),
@@ -186,12 +192,20 @@ async function startUserRecord(contactId, owner, options = {}) {
       duration: procedures.reduce((sum, item) => sum + Math.max(0, Number(item?.duration) || 0), 0),
       step: slotStep,
     }),
-    loadQuote: (state) => getContactRecordQuote(id, {
+    loadQuote: (state) => booking.mode !== 'self' ? Promise.resolve(null) : getContactRecordQuote(id, {
       workplaceKey: state.workplaceId, date: state.date,
       procedureIds: state.procedures.map((item) => text(item.id)).filter(Boolean),
     }),
     confirmation: (state, quote) => summaryMarkup(state, activeWorkplaceKey, recordContext, professionalName, quote),
     async create(state) {
+      if (booking.mode !== 'self') {
+        return createParticipantRecord(id, {
+          mode: booking.mode, workplaceKey: state.workplaceId, date: state.date, from: state.from,
+          participants: state.participants.map(({ id, name, phone, email, procedures }) => ({
+            id, name, phone, email, procedureIds: procedures.map((item) => text(item.id)).filter(Boolean),
+          })),
+        });
+      }
       return createContactRecord(id, {
         workplaceKey: state.workplaceId,
         date: state.date,
@@ -220,6 +234,7 @@ async function startUserRecord(contactId, owner, options = {}) {
 
   const returnToOrigin = () => {
     if (returnToContactSelector) return returnToContactSelector() !== false;
+    if (options.onBackToEntry) return options.onBackToEntry() !== false;
     owner.close?.();
     if (explicitWorkplaceEntry && requestedWorkplace) {
       queueMicrotask(() => reopenWorkplaceOrigin(requestedWorkplace));
@@ -232,6 +247,7 @@ async function startUserRecord(contactId, owner, options = {}) {
     openRecords({
       workplaceId: activeWorkplaceKey,
       procedures,
+      participants: booking.participants,
       provider,
       creationOwner: owner,
       stepBack: true,
@@ -249,6 +265,7 @@ async function startUserRecord(contactId, owner, options = {}) {
     if (!owner.isOpen()) return false;
     owner.setBackHandler?.(() => {
       if (returnToContactSelector) return returnToContactSelector() !== false;
+    if (options.onBackToEntry) return options.onBackToEntry() !== false;
       owner.close?.();
       return true;
     });
@@ -292,10 +309,9 @@ function openBookingOwner() {
   return openRecordCreationOwner({ variant: 'technical', bottomBack: true, bottomTitle: 'Создать запись' });
 }
 
-export async function openUserRecordContactSelector(existingOwner = null) {
-  const owner = existingOwner || openBookingOwner();
-  if (!owner) return null;
-  owner.setBackHandler?.(null);
+export async function openUserRecordContactSelector(owner, booking, back) {
+  if (!owner?.isOpen()) return null;
+  owner.setBackHandler?.(back);
 
   const query = owner.contactQuery ||= { text: '', profession: '', sort: '' };
   const filter = compactControl({ icon: 'filter', appearance: 'plain', aria: 'Фильтр', data: 'data-user-record-contact-filter' });
@@ -336,8 +352,8 @@ export async function openUserRecordContactSelector(existingOwner = null) {
       if (!target || openingContact) return;
       const id = text(target.tenantId);
       const start = () => live() && startUserRecord(id, owner, {
-        contact: target,
-        onBackToContactSelector: () => { void openUserRecordContactSelector(owner); return true; },
+        contact: target, booking,
+        onBackToContactSelector: () => { void openUserRecordContactSelector(owner, booking, back); return true; },
       });
       openingContact = true;
       try {
@@ -416,24 +432,117 @@ export async function openUserRecordContactSelector(existingOwner = null) {
   return owner;
 }
 
-function startFromEvent(event) {
-  const detail = event?.detail && typeof event.detail === 'object' ? event.detail : {};
-  const contactId = text(detail.contactId);
-  if (!contactId || opening || activeOwner?.isOpen?.()) return;
+const BOOKING_MODES = [
+  ['self', 'Записаться'],
+  ['other', 'Записать другого человека'],
+  ['joint', 'Совместная запись'],
+];
+
+function startBookingEntry(detail = {}) {
+  if (activeOwner?.isOpen?.()) return;
   const owner = openBookingOwner();
   if (!owner) return;
   activeOwner = owner;
-  opening = true;
-  void startUserRecord(contactId, owner, {
-    workplaceKey: text(detail.workplaceKey),
-    repeatRequest: detail.repeatRequest && typeof detail.repeatRequest === 'object' ? detail.repeatRequest : null,
-  }).finally(() => {
-    opening = false;
-    if (!owner.isOpen?.()) activeOwner = null;
-  });
+  let mode = '';
+  let guests = [{ id: 'guest-1', name: '', phone: '', email: '' }];
+  let nextGuest = 2;
+  let own = null;
+
+  const continueBooking = (back) => {
+    const booking = { mode, participants: mode === 'self' ? [] : [...(mode === 'joint' ? [own] : []), ...guests] };
+    const contactId = text(detail.contactId);
+    if (!contactId) void openUserRecordContactSelector(owner, booking, back);
+    else void startUserRecord(contactId, owner, {
+      booking, onBackToEntry: back, workplaceKey: text(detail.workplaceKey),
+      repeatRequest: detail.repeatRequest && typeof detail.repeatRequest === 'object' ? detail.repeatRequest : null,
+    });
+    return true;
+  };
+
+  function renderParticipants() {
+    if (!owner.isOpen()) return false;
+    owner.setBackHandler(renderMode);
+    const view = owner.render({
+      step: 'participants',
+      body: `<form class="record-booking-participants" data-record-booking-participants>
+        ${mode === 'joint' ? `<p class="record-booking-person-name">${escapeHtml(own.name)}</p>` : ''}
+        ${guests.map((person, index) => `<section class="record-booking-participant">
+          ${mode === 'joint' ? `<strong>Участник ${index + 1}</strong>` : ''}
+          ${field({ name: 'guestName' + index, label: 'Имя', value: person.name, required: true })}
+          ${phoneField({ name: 'guestPhone' + index, label: 'Телефон', value: person.phone })}
+          ${field({ name: 'guestEmail' + index, label: 'Email', type: 'email', value: person.email })}
+          ${guests.length > 1 ? `<button type="button" class="ui-button ui-button--secondary" data-record-remove-guest="${index}">Удалить</button>` : ''}
+        </section>`).join('')}
+        ${mode === 'joint' && guests.length < 10 ? '<button type="button" class="ui-button ui-button--secondary" data-record-add-guest>Добавить участника</button>' : ''}
+        <p class="form-error" data-record-participants-error role="status" hidden></p>
+      </form>`,
+      action: { label: 'Далее', data: 'data-record-participants-next' },
+    });
+    const form = view.body.querySelector('form');
+    const sync = () => {
+      const data = new FormData(form);
+      guests = guests.map((person, i) => ({ id: person.id, name: text(data.get('guestName' + i)),
+        phone: text(data.get('guestPhone' + i)), email: text(data.get('guestEmail' + i)) }));
+    };
+    form.addEventListener('input', sync);
+    form.querySelector('[data-record-add-guest]')?.addEventListener('click', () => {
+      sync();
+      guests.push({ id: 'guest-' + nextGuest++, name: '', phone: '', email: '' });
+      renderParticipants();
+    });
+    form.querySelectorAll('[data-record-remove-guest]').forEach((button) => button.addEventListener('click', () => {
+      sync();
+      guests.splice(Number(button.dataset.recordRemoveGuest), 1);
+      renderParticipants();
+    }));
+    const next = () => {
+      sync();
+      const error = formValidationMessage(form) || (guests.some((person) => !person.name) ? 'Укажите имя.' : '');
+      const status = form.querySelector('[data-record-participants-error]');
+      status.textContent = error;
+      status.hidden = !error;
+      if (!error) continueBooking(renderParticipants);
+    };
+    view.action.addEventListener('click', next);
+    form.addEventListener('submit', (event) => { event.preventDefault(); next(); });
+    return true;
+  }
+
+  function renderMode() {
+    if (!owner.isOpen()) return false;
+    owner.setBackHandler(null);
+    const view = owner.render({
+      step: 'mode',
+      body: v2ListEntries(BOOKING_MODES.map(([value, label]) => v2ListEntry({
+        title: label, interactive: true, data: `data-booking-mode="${value}"`, aria: label,
+      }))),
+    });
+    view.body.querySelectorAll('[data-booking-mode]').forEach((row) => row.addEventListener('click', async () => {
+      const chosen = row.dataset.bookingMode;
+      if (chosen === 'self') { mode = chosen; continueBooking(renderMode); return; }
+      if (chosen === 'joint' && !own) {
+        view.body.querySelectorAll('[data-booking-mode]').forEach((button) => { button.disabled = true; });
+        const account = await getGlobalAccount().catch(() => null);
+        if (!owner.isOpen() || !row.isConnected) return;
+        const name = [account?.name, account?.surname].map(text).filter(Boolean).join(' ');
+        if (!name || !text(account?.phone)) {
+          openNotice({ title: 'Запись недоступна', message: 'Проверьте имя и телефон в профиле.' });
+          view.body.querySelectorAll('[data-booking-mode]').forEach((button) => { button.disabled = false; });
+          return;
+        }
+        own = { id: 'booker', name, phone: text(account.phone), email: text(account.email) };
+      }
+      mode = chosen;
+      if (mode === 'other') guests = guests.slice(0, 1);
+      renderParticipants();
+    }));
+    return true;
+  }
+
+  renderMode();
 }
 
-window.addEventListener('cova:user-record-open-contacts', () => {
-  void openUserRecordContactSelector();
+window.addEventListener('cova:user-record-open-contacts', () => startBookingEntry());
+window.addEventListener('cova:user-record-start', (event) => {
+  if (text(event.detail?.contactId)) startBookingEntry(event.detail);
 });
-window.addEventListener('cova:user-record-start', startFromEvent);

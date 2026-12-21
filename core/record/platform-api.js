@@ -108,3 +108,9 @@ export async function getContactRecordQuote(contactId, data) {
     || typeof quote.discountTotal !== 'number' || !Number.isFinite(quote.discountTotal) || quote.discountTotal < 0) return null;
   return quote;
 }
+
+export function createParticipantRecord(contactId, data) {
+  return accountRequest(`/account/professionals/${encodeURIComponent(String(contactId))}/records`, {
+    auth: true, method: 'POST', body: JSON.stringify(data),
+  }, 'Не удалось создать запись.');
+}
