@@ -104,6 +104,14 @@ export function openRecordCreationOwner({
     }));
   }
   if (!layer) return null;
+  if (technical) {
+    const paper = layer.querySelector('.v2-layer--technical');
+    const back = paper?.querySelector('[data-record-creation-x-back]');
+    if (back) {
+      back.classList.add('v2-layer__back');
+      paper.prepend(back);
+    }
+  }
 
   let committed = false;
   let closed = false;
@@ -198,7 +206,7 @@ export function openRecordCreationOwner({
       if (titleWrap) titleWrap.hidden = true;
     } else if (titleHost) {
       titleHost.textContent = resolvedTitle;
-      if (titleWrap) titleWrap.hidden = !(internalActions && bottomBack && !firstContactStep) && !resolvedTitle && !String(header || '').trim();
+      if (titleWrap) titleWrap.hidden = !(bottom && bottomBack && !firstContactStep) && !resolvedTitle && !String(header || '').trim();
     }
     bodyHost.innerHTML = body;
 

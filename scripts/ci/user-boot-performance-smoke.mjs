@@ -1204,7 +1204,14 @@ try {
   assert.equal(await booking.getByRole('button', { name: 'Назад', exact: true }).count(), 0);
   await booking.locator('[data-user-record-contact="own-pro"]').click();
   const back = booking.getByRole('button', { name: 'Назад', exact: true });
-  assert.deepEqual(await back.evaluate((node) => [getComputedStyle(node).backgroundColor, getComputedStyle(node).borderTopWidth]), ['rgba(0, 0, 0, 0)', '0px']);
+  assert.deepEqual(await back.evaluate((node) => {
+    const cancel = node.parentElement.querySelector('[data-modal-close]');
+    const a = node.getBoundingClientRect(), b = cancel.getBoundingClientRect();
+    const sheet = node.parentElement.getBoundingClientRect();
+    return [getComputedStyle(node).backgroundColor, getComputedStyle(node).borderTopWidth,
+      Math.abs((a.y + a.height / 2) - (b.y + b.height / 2)) <= 1,
+      Math.abs((a.left - sheet.left) - (sheet.right - b.right)) <= 1];
+  }), ['rgba(0, 0, 0, 0)', '0px', true, true], 'Back and Close are plain aligned controls on the same technical-modal row');
   await booking.locator('[data-records-procedure]').click();
   await booking.getByRole('button', { name: 'Далее', exact: true }).click();
   await booking.locator('[data-calendar-date="' + tomorrowJournalDate + '"]').click();
