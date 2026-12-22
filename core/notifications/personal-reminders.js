@@ -55,6 +55,7 @@ export async function refreshPersonalReminders() {
   const pending = accountRequest('/account/personal-reminders', { auth: true }, 'Не удалось загрузить напоминания.')
     .then((payload) => {
       if (!scope.matches(snapshot)) return [];
+      if(!Array.isArray(payload?.items))throw new Error('Не удалось загрузить напоминания.');
       publish(normalize(payload));
       return personalReminders();
     })
@@ -71,8 +72,8 @@ export async function markPersonalRemindersSeen(ids) {
   if (!snapshot.token || !pending.length) return;
   await accountRequest('/account/personal-reminders/seen', {
     auth: true, method: 'POST', body: JSON.stringify({ ids: pending }),
-  }, 'Не удалось отметить напоминание прочитанным.').then(() => {
-    if (!scope.matches(snapshot)) return;
+  }, 'Не удалось отметить напоминание прочитанным.').then((receipt) => {
+    if (!scope.matches(snapshot)||receipt?.ok!==true) return;
     pending.forEach((id) => readIds.add(id));
     const seenAt = new Date().toISOString();
     publish(rows.map((item) => readIds.has(item.id) && !item.readAt ? { ...item, readAt: seenAt } : item));

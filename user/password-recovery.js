@@ -48,7 +48,7 @@ async function requestFromLogin(target) {
     await requestAccountPasswordReset(identifier);
     openNotice({
       title: 'Восстановление пароля',
-      message: 'Если аккаунт найден и его email подтверждён, ссылка для смены пароля отправлена. Она действует 30 минут.',
+      message: 'Если аккаунт найден и email подтверждён, запрос на отправку ссылки принят. Проверьте почту. Ссылка действует 30 минут.',
       action: 'Закрыть',
     });
   } catch {

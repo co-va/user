@@ -5,6 +5,7 @@ import {
   getGlobalAccountContact,
   getGlobalAccountPlatformState,
   getGlobalAccountRelationships,
+  getGlobalAccountRecords,
   getGlobalContactWorkplaceHistory,
   getGlobalContactRecord,
   getGlobalContactPersonalAccount,
@@ -12,6 +13,8 @@ import {
   searchGlobalAccountContacts,
   submitAccountConsents,
   updateGlobalAccount,
+  accountSession,
+  assertAccountSession,
   deleteGlobalAccount,
   deleteGlobalAccountRelationship,
 } from '../core/account/index.js';
@@ -58,7 +61,7 @@ import { openAccountPasswordSettings } from './password-settings.js';
 import { openAccountPersonalDataZ } from './personal-data.js';
 import { canSetUserRecordReminder, openUserRecordActions, recordDiscountLabel, recordDurationLabel, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
 import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
-import { getServiceUnseenState, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
+import { getServiceUnseenState, journalHiddenSnapshot, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import {
   PERSONAL_REMINDERS_EVENT, markPersonalEntitySeen, markPersonalRemindersSeen,
   personalReminders, refreshPersonalReminders, unreadPersonalReminders,
@@ -420,8 +423,11 @@ function renderAccountMenu(root, state, handlers) {
   let requests = Promise.resolve();
   let programLoad = null;
   let shown = [];
-  const hiddenBookings = new Set();
   const bookingKey = (tenantId, id) => JSON.stringify([String(tenantId || ''), String(id || '')]);
+  const hiddenSnapshot = journalHiddenSnapshot();
+  const hiddenBookings = new Set((hiddenSnapshot || []).map((item) => bookingKey(item.tenantId, item.recordId)));
+  let hiddenRecordsLoaded = hiddenSnapshot !== null;
+  let hiddenRecordsError = false;
   let expiry = null;
   let calendarExpiry = null;
   let leadKey = '';
@@ -454,7 +460,7 @@ function renderAccountMenu(root, state, handlers) {
     }
     if (record) {
       void openHistoryReceiptS(record, state, { overview: true, venue: venues.get(venueKey(record)) });
-      if (professionalRemindersFor(record).length) void markRecordsSeen([recordId(record)]);
+      if (professionalRemindersFor(record).length) void markRecordsSeen([recordId(record)], { tenantId: record.tenantId });
       void markPersonalEntitySeen('record', recordId(record), record.tenantId);
     }
   };
@@ -468,8 +474,12 @@ function renderAccountMenu(root, state, handlers) {
   void loadJournalHiddenRecords().then((items) => {
     if (!alive()) return;
     for (const item of items) hiddenBookings.add(bookingKey(item.tenantId, item.recordId));
+    hiddenRecordsLoaded = true;
     renderBookings();
-  }).catch(() => {});
+  }).catch(() => {
+    hiddenRecordsError = true;
+    renderBookings();
+  });
 
   function renderNotes() {
     if (!alive()) return;
@@ -605,6 +615,15 @@ function renderAccountMenu(root, state, handlers) {
   function renderBookings() {
     clearTimeout(expiry);
     if (!alive()) return;
+    if (!hiddenRecordsLoaded) {
+      shown = [];
+      const markup = hiddenRecordsError ? '<div class="muted">Не удалось проверить скрытые записи. Откройте раздел повторно.</div>' : '';
+      if (host.overviewMarkup !== markup) {
+        host.overviewMarkup = markup;
+        host.innerHTML = markup;
+      }
+      return;
+    }
     const now = Date.now();
     const rail = host.querySelector('[data-v2-horizontal-rail]');
     const offset = rail?.scrollLeft || 0;
@@ -769,15 +788,34 @@ function accountProfileData(state) {
     : {};
 }
 
-async function saveAccountPhoto(state, value) {
-  const account = await updateGlobalAccount({
-    profileData: {
-      ...accountProfileData(state),
-      photo: String(value || ''),
-    },
-  });
-  state.account = account;
-  return account;
+const ACCOUNT_PHOTO_LIMIT = 5_000_000;
+async function prepareAccountPhoto(value) {
+  const photo=String(value||'');
+  if(photo.length<=ACCOUNT_PHOTO_LIMIT)return photo;
+  const image=new Image();
+  await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('Не удалось подготовить фото.'));image.src=photo;});
+  const width=image.naturalWidth,height=image.naturalHeight;
+  if(!width||!height)throw new Error('Не удалось подготовить фото.');
+  const canvas=document.createElement('canvas'),context=canvas.getContext('2d');
+  if(!context)throw new Error('Не удалось подготовить фото.');
+  const type=/^data:image\/jpe?g;/i.test(photo)?'image/jpeg':'image/webp';
+  let scale=Math.min(1,1800/Math.max(width,height));
+  for(let attempt=0;attempt<8;attempt++){
+    canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
+    context.drawImage(image,0,0,canvas.width,canvas.height);
+    const prepared=canvas.toDataURL(type,0.9);
+    if(prepared.startsWith('data:image/')&&prepared.length<=ACCOUNT_PHOTO_LIMIT)return prepared;
+    scale*=0.8;
+  }
+  throw new Error('Фото слишком большое. Не удалось уменьшить размер.');
+}
+async function saveAccountPhoto(state,value,session=accountSession()){
+  const photo=await prepareAccountPhoto(value);
+  assertAccountSession(session);
+  const account=await updateGlobalAccount({profileData:{...accountProfileData(state),photo}});
+  assertAccountSession(session);
+  if(typeof account?.profileData?.photo!=='string'||account.profileData.photo!==photo)throw new Error('Сервер не подтвердил сохранение фото.');
+  state.account=account;return account;
 }
 
 
@@ -811,18 +849,20 @@ function openProfileCardEditor(root, state, handlers) {
   }, true);
   const updatePhoto = async (remove) => {
     if (photoPending || save?.disabled) return;
+    const session=accountSession();
     photoPending = true;
     if (save) save.disabled = true;
     if (trigger) trigger.disabled = true;
     try {
       const file = remove ? '' : await selectPhotoFile();
       if (!editor.isConnected || (!remove && !file)) return;
-      await saveAccountPhoto(state, file);
+      assertAccountSession(session);
+      await saveAccountPhoto(state,file,session);
       changed = true;
       if (panel?.isConnected) panel.innerHTML = accountPhotoOptions(state);
       else void handlers.render?.();
     } catch (error) {
-      openNotice({ title: 'Фото не сохранено', message: accountErrorMessage(error, 'Не удалось изменить фото'), action: 'Закрыть', variant: 'technical' });
+      try{assertAccountSession(session);openNotice({title:'Фото не сохранено',message:accountErrorMessage(error,error instanceof Error?error.message:'Не удалось изменить фото'),action:'Закрыть',variant:'technical'});}catch{}
     } finally {
       photoPending = false;
       if (save) save.disabled = false;
@@ -873,14 +913,15 @@ function personalReminderHistoryMarkup() {
 }
 
 async function openPersonalReminderNotice(notice, state, session) {
+  try{assertAccountSession(session);}catch{return null;}
   if (notice.entityType === 'event') {
     await loadAccountEvents().catch(() => []);
-    if (getAccountToken() !== session) return null;
+    try{assertAccountSession(session);}catch{return null;}
     const event = accountEventActions.read(notice.entityId);
     if (event) return openUserEventPreviewS(event);
   } else if (notice.entityType === 'note') {
     await loadAccountNotes().catch(() => []);
-    if (getAccountToken() !== session) return null;
+    try{assertAccountSession(session);}catch{return null;}
     const note = accountNoteActions.read(notice.entityId);
     if (note) return openUserNoteView(note, {
       noteActions: accountNoteActions, targetSource: targetSourceFor(() => state.accountRecords), fromOverview: true,
@@ -894,7 +935,8 @@ async function openPersonalReminderNotice(notice, state, session) {
 }
 
 async function openGlobalAccountControls(root, state) {
-  const session = getAccountToken();
+  const session=accountSession();
+  const current=()=>{try{assertAccountSession(session);return true;}catch{return false;}};
   const existing = root.querySelector('[data-account-controls-modal]');
   if (existing) return existing;
 
@@ -903,7 +945,7 @@ async function openGlobalAccountControls(root, state) {
     getGlobalAccountPlatformState().catch(() => null),
     refreshPersonalReminders(),
   ]);
-  if (getAccountToken() !== session) return null;
+  try{assertAccountSession(session);}catch{return null;}
   const pushSupported = Boolean(notificationState.pushState?.supported && notificationState.pushState?.enabled);
   const pushSubscribed = Boolean(notificationState.pushState?.subscribed);
   const emailAvailable = notificationState.emailState?.unavailable !== true;
@@ -977,15 +1019,15 @@ async function openGlobalAccountControls(root, state) {
   const reminderHistory = layer?.querySelector('[data-user-personal-reminder-history]');
   reminderHistory?.addEventListener('click', async (event) => {
     const target = event.target.closest('[data-user-reminder-notice]');
-    if (!target || target.disabled || getAccountToken() !== session) return;
+    if (!target || target.disabled || !current()) return;
     const notice = personalReminders().find((item) => item.id === target.dataset.userReminderNotice);
     if (!notice) return;
     target.disabled = true;
     try {
       await openPersonalReminderNotice(notice, state, session);
-      if (getAccountToken() === session) await markPersonalRemindersSeen([notice.id]);
+      if (current()) await markPersonalRemindersSeen([notice.id]);
     } finally {
-      if (getAccountToken() === session && reminderHistory.isConnected) {
+      if (current() && reminderHistory.isConnected) {
         reminderHistory.innerHTML = personalReminderHistoryMarkup();
         syncPersonalReminderDot(document.querySelector('[data-user-h-notifications]'));
       }
@@ -993,6 +1035,7 @@ async function openGlobalAccountControls(root, state) {
   });
 
   layer?.querySelector('[data-account-notification-push]')?.addEventListener('change', async (event) => {
+    if(!current())return;
     const control = event.currentTarget;
     control.disabled = true;
     const status = layer.querySelector('[data-notification-status]');
@@ -1000,17 +1043,18 @@ async function openGlobalAccountControls(root, state) {
     try {
       if (control.checked) await enableWebPush();
       else await disableWebPush();
-      if (status) status.textContent = 'Сохранено.';
+      if (current()&&status) status.textContent = 'Сохранено.';
     } catch (error) {
+      if(!current())return;
       control.checked = !control.checked;
       if (status) status.textContent = accountErrorMessage(error, 'Не удалось изменить Push');
     } finally {
-      control.disabled = !pushSupported;
+      if(current())control.disabled = !pushSupported;
     }
   });
 
   layer?.querySelector('[data-account-platform-document]')?.addEventListener('click', () => {
-    if (!platformDocument) return;
+    if (!current()||!platformDocument) return;
     openDocumentViewer({
       title: platformDocument.title || 'Условия использования учетной записи',
       version: platformDocument.version || 1,
@@ -1019,7 +1063,7 @@ async function openGlobalAccountControls(root, state) {
   });
 
   layer?.querySelector('[data-account-platform-privacy]')?.addEventListener('click', () => {
-    if (!privacyPolicy) return;
+    if (!current()||!privacyPolicy) return;
     openDocumentViewer({
       title: privacyPolicy.title || 'Политика обработки персональных данных',
       version: privacyPolicy.version || 1,
@@ -1031,6 +1075,7 @@ async function openGlobalAccountControls(root, state) {
 }
 
 function confirmDeleteAccount(state, handlers) {
+  const session=accountSession();
   const content = `<div class="form-grid">
     <div class="muted">Все действующие согласия будут отозваны. Профиль станет недоступен, исторические данные сохранятся.</div>
     <div class="modal-actions">
@@ -1041,12 +1086,15 @@ function confirmDeleteAccount(state, handlers) {
   const layer = mountModal(document.body, modal(content, { variant: 'x', title: 'Удалить профиль' }));
   layer?.querySelector('[data-account-delete-cancel]')?.addEventListener('click', () => layer.v2Close?.());
   layer?.querySelector('[data-account-delete-confirm]')?.addEventListener('click', async (event) => {
+    if(event.currentTarget.disabled)return;
+    try{assertAccountSession(session);}catch{return;}
     event.currentTarget.disabled = true;
     try {
       await deleteGlobalAccount();
       layer.v2Close?.();
       handlers.onLogout?.();
     } catch (error) {
+      try{assertAccountSession(session);}catch{return;}
       event.currentTarget.disabled = false;
       openNotice({
         title: 'Профиль не удалён',
@@ -2022,41 +2070,64 @@ function historyReceiptContent(record, state, { showVenue = false, venue = null 
 }
 
 async function openHistoryReceiptS(record, state, { overview = false, venue = null } = {}) {
+  const session = accountSession();
   const showVenue = overview || Boolean(venue);
+  const id = String(record.id || record.sourceId || record.recordId || '');
+  const tenantId = String(record.tenantId || '');
+  const verify = !record.deleted && Boolean(tenantId && id);
   const layer = mountModal(document.body, modal(
-    `<div data-history-receipt>${historyReceiptContent(record, state, { showVenue, venue })}</div>`,
+    `<div data-history-receipt${verify ? ' aria-busy="true"' : ''}>${verify ? '<div class="muted" role="status">Загрузка…</div>' : historyReceiptContent(record, state, { showVenue, venue })}</div>`,
     { variant: 's', surface: 'app', title: 'Запись' },
   ));
   const host = layer?.querySelector('[data-history-receipt]');
-  let activeRecord = record;
+  const alive = () => { try { assertAccountSession(session); return Boolean(host?.isConnected); } catch { return false; } };
+  let activeRecord = verify ? null : record;
   let activeVenue = venue;
   const refresh = () => {
-    if (host?.isConnected) host.innerHTML = historyReceiptContent(activeRecord, state, { showVenue, venue: activeVenue });
-  };
-  const initialCreation = bookingCreationEvent(record);
-  if (host && journalReceiptProfileTenant(record, initialCreation) && !historyReceiptCreator(record, state, initialCreation)) {
-    void refreshRelationships(state).then(refresh).catch(() => {});
-  }
-  const id = record.id || record.sourceId || record.recordId;
-  if (!host || record.deleted || !record.tenantId || !id) return layer;
-  const venueReady = showVenue && !visitPlace(record, venue).address
-    ? loadVisitPlace(record).then(place => {
-      if (place) { activeVenue = place; refresh(); }
-    }).catch(() => {})
-    : null;
-  if (overview) {
-    await venueReady;
-    return layer;
-  }
-  try {
-    const detail = await getGlobalContactRecord(record.tenantId, id);
-    if (host.isConnected && detail && typeof detail === 'object' && !Array.isArray(detail)) {
-      activeRecord = { ...record, ...detail };
-      refresh();
+    if (alive() && activeRecord) {
+      host.removeAttribute('aria-busy');
+      host.innerHTML = historyReceiptContent(activeRecord, state, { showVenue, venue: activeVenue });
     }
-  } catch {
-    // The contact receipt endpoint exposes only completed bookings. The authorized
-    // History response is still a valid read-only source for the open booking.
+  };
+  const enrich = () => {
+    if (!activeRecord || !alive()) return;
+    const initialCreation = bookingCreationEvent(activeRecord);
+    if (journalReceiptProfileTenant(activeRecord, initialCreation) && !historyReceiptCreator(activeRecord, state, initialCreation)) {
+      void refreshRelationships(state).then(refresh).catch(() => {});
+    }
+    if (showVenue && !visitPlace(activeRecord, activeVenue).address) {
+      void loadVisitPlace(activeRecord).then(place => {
+        if (alive() && place) { activeVenue = place; refresh(); }
+      }).catch(() => {});
+    }
+  };
+  if (!host) return layer;
+  if (!verify) { enrich(); return layer; }
+  try {
+    try {
+      const detail = await getGlobalContactRecord(tenantId, id);
+      if (!alive()) return layer;
+      activeRecord = { ...detail, tenantId };
+    } catch (detailError) {
+      // The completed-only detail route can legitimately reject a future
+      // visit. Verify its exact identity in a fresh authorized global read.
+      const rows = await getGlobalAccountRecords();
+      if (!alive()) return layer;
+      state.accountRecords = rows;
+      state.accountRecordsLoaded = true;
+      document.querySelector('[data-account-journal-root]')?.userJournalRefresh?.();
+      document.querySelector('[data-user-overview-bookings]')?.userOverviewRefresh?.();
+      activeRecord = rows.find(item => String(item.tenantId || '') === tenantId &&
+        String(item.id || item.sourceId || item.recordId || '') === id && item.deleted !== true) || null;
+      if (!activeRecord) throw new Error('Запись недоступна.');
+    }
+    refresh();
+    enrich();
+  } catch (error) {
+    if (alive()) {
+      host.removeAttribute('aria-busy');
+      host.innerHTML = emptyState('Запись недоступна', 'Не удалось подтвердить актуальные данные записи. Откройте раздел повторно.');
+    }
   }
   return layer;
 }
@@ -2076,25 +2147,33 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, state, handl
   const host = layer?.querySelector('[data-contact-workplace-q]');
   if (!host) return null;
   const historyHost = host.querySelector('[data-workplace-history]');
-  const token = getAccountToken();
-  const alive = () => host.isConnected && getAccountToken() === token;
+  const session = accountSession();
+  const alive = () => { try { assertAccountSession(session); return host.isConnected; } catch { return false; } };
   const profile = relationshipProfile(relationship);
   const professionalName = [profile.name, profile.surname].filter(Boolean).join(' ');
   let records = [];
+  let unfiltered = [];
+  let hidden = null;
   let canRecord = false;
   let loaded = false;
   let markup = '';
+  let historyError = '';
   const drawHistory = (rows, complete = false) => {
     if (!alive()) return;
     if (complete) { loaded = true; historyHost.removeAttribute('aria-busy'); }
-    records = Array.isArray(rows) ? rows : [];
+    unfiltered = Array.isArray(rows) ? rows : [];
+    records = hidden === null ? [] : unfiltered.filter(record => !hidden.some(item => String(item.tenantId || '') === tenantId && String(item.recordId || '') === String(record.id || record.recordId || record.sourceId || '')));
+    if (hidden === null && !historyError) return;
     if (!records.length && !loaded) return;
     const currentIndex = preferredHistoryIndex(records);
-    const next = records.length
+    const cards = records.length
       ? miniCardRail(records.map((record, index) => contactHistoryMiniCard(workplace, record, index, {
         professionalName, canRepeat: canRecord, current: index === currentIndex,
       })), { affordanceMinItems: 3 })
-      : emptyState('История пока пустая', 'Обслуживание в этом пространстве появится здесь.');
+      : '';
+    const next = historyError
+      ? (cards ? `<p class="muted" role="status">${escapeHtml(historyError)}</p>${cards}` : emptyState('История не открылась', historyError))
+      : cards || emptyState('История пока пустая', 'Обслуживание в этом пространстве появится здесь.');
     if (markup === next) return;
     const offset = historyHost.querySelector('[data-v2-horizontal-rail]')?.scrollLeft;
     markup = next;
@@ -2143,16 +2222,33 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, state, handl
       layer.v2Close?.();
       handlers?.onStartRecord?.(tenantId, { workplaceKey });
     });
-    drawHistory(records);
+    drawHistory(unfiltered);
+  });
+  const hiddenReady = loadJournalHiddenRecords().then(items => {
+    if (!alive()) return;
+    hidden = items;
+    drawHistory(unfiltered, loaded);
+  }).catch(() => {
+    if (!alive()) return;
+    historyError = 'Не удалось проверить скрытые записи. Откройте раздел повторно.';
+    drawHistory(unfiltered, true);
   });
   try {
-    const rows = await getGlobalContactWorkplaceHistory(tenantId, workplaceKey, state.accountRecordsLoaded ? state.accountRecords : null,
-      { onScopedHistory: drawHistory });
+    const rows = await getGlobalContactWorkplaceHistory(tenantId, workplaceKey, null, {
+      onScopedHistory: drawHistory,
+      onAccountRecords: accountRows => {
+        if (!alive()) return;
+        state.accountRecords = accountRows;
+        state.accountRecordsLoaded = true;
+      },
+    });
+    await hiddenReady;
     drawHistory(rows, true);
   } catch (error) {
-    if (alive()) {
-      historyHost.removeAttribute('aria-busy');
-      historyHost.innerHTML = emptyState('История не открылась', accountErrorMessage(error, 'Не удалось загрузить историю пространства'));
+    await hiddenReady;
+    if (alive() && hidden !== null) {
+      historyError = accountErrorMessage(error, 'Не удалось загрузить историю пространства').replace(/[.!?]+$/, '') + '. Откройте раздел повторно.';
+      drawHistory(unfiltered, true);
     }
   }
   return layer;
@@ -2241,26 +2337,53 @@ function bindFinanceViewer(host, kind, movements, title, summary) {
   }));
 }
 
+function currentVisibleProgram(relationship, expected) {
+  const personal = expected?.type === 'personal-account';
+  const id = String(expected?.depositId || '').trim();
+  const programs = Array.isArray(relationship?.programs) ? relationship.programs : [];
+  const found = programs.filter(program => personal ? program?.type === 'personal-account'
+    : program?.type === 'deposit' && id && String(program.depositId || '').trim() === id);
+  if (found.length !== 1 || !hasClientDepositCardContent(found[0])) throw new Error('Программа больше недоступна.');
+  return found[0];
+}
+
+async function loadVisibleFinanceProgram(tenantId, program, loadLedger, onVerified) {
+  const session = accountSession();
+  const ledger = Promise.resolve().then(loadLedger).then(value => ({ value }), error => ({ error }));
+  const detail = await getGlobalAccountContact(tenantId);
+  assertAccountSession(session);
+  const current = currentVisibleProgram(detail, program);
+  onVerified?.(current);
+  const result = await ledger;
+  assertAccountSession(session);
+  if (result.error) throw result.error;
+  return { program: current, ledger: result.value };
+}
+
 async function openGlobalContactPersonalAccountQ(relationship, program) {
   const tenantId = String(relationship?.tenantId || '');
   if (!tenantId || !program) return null;
   const title = 'Личный счёт';
   const layer = mountModal(document.body, modal(`<div data-contact-personal-account-q aria-busy="true">${page([
-    contactProgramCard(program, { interactive: false }),
     v2Section('История', '<div class="muted" role="status">Загрузка…</div>'),
   ])}</div>`, {
     variant: 'q', title, className: 'modal--contact-title-row',
   }));
   const host = layer?.querySelector('[data-contact-personal-account-q]');
   try {
-    const account = await getGlobalContactPersonalAccount(tenantId);
+    const { program: currentProgram, ledger: account } = await loadVisibleFinanceProgram(tenantId, program, () => getGlobalContactPersonalAccount(tenantId), current => {
+      if (host?.isConnected) host.innerHTML = page([
+        contactProgramCard(current, { interactive: false }),
+        v2Section('История', '<div class="muted" role="status">Загрузка…</div>'),
+      ]);
+    });
     if (!host?.isConnected) return layer;
     host.removeAttribute('aria-busy');
     const movements = Array.isArray(account?.movements) ? account.movements : [];
     const debts = (Array.isArray(account?.debts) ? account.debts : [])
       .filter(debt => String(debt?.status || '') !== 'closed' && Number(debt?.outstandingAmount || 0) > 0.009);
     host.innerHTML = page([
-      contactProgramCard(program, { actionData: 'data-contact-finance-summary' }),
+      contactProgramCard(currentProgram, { actionData: 'data-contact-finance-summary' }),
       debts.length ? v2Section('Задолженности', v2ListEntries(debts.map((debt, index) => v2ListEntry({
         title: 'Задолженность', subtitle: shortDateTime(debt.occurredAt, '—'),
         rightTop: money(debt.outstandingAmount), interactive: true, className: 'finance-amount--debit',
@@ -2295,7 +2418,8 @@ function depositStatus(status = '') {
   if (status === 'pending') return 'Ожидает оплаты';
   if (status === 'expired' || status === 'inactive') return 'Неактивен';
   if (status === 'closed') return 'Закрыт';
-  return 'Активен';
+  if (status === 'active') return 'Активен';
+  return 'Состояние не определено';
 }
 
 // Render the original program terms once, including for expired deposits.
@@ -2358,23 +2482,27 @@ async function openGlobalContactDepositQ(relationship, program) {
   if (!tenantId || !depositId) return null;
   const title = 'Депозит';
   const layer = mountModal(document.body, modal(`<div data-contact-deposit-q aria-busy="true">${page([
-    contactProgramCard(program, { interactive: false }),
     v2Section('История', '<div class="muted" role="status">Загрузка…</div>'),
   ])}</div>`, {
     variant: 'q', title, className: 'modal--contact-title-row',
   }));
   const host = layer?.querySelector('[data-contact-deposit-q]');
   try {
-    const deposit = await getGlobalContactDeposit(tenantId, depositId);
+    const { program: currentProgram, ledger: deposit } = await loadVisibleFinanceProgram(tenantId, program, () => getGlobalContactDeposit(tenantId, depositId), current => {
+      if (host?.isConnected) host.innerHTML = page([
+        contactProgramCard(current, { interactive: false }),
+        v2Section('История', '<div class="muted" role="status">Загрузка…</div>'),
+      ]);
+    });
     if (!host?.isConnected) return layer;
     host.removeAttribute('aria-busy');
     const movements = (Array.isArray(deposit.history) ? deposit.history : []).slice()
       .sort((a, b) => String(b?.occurredAt || '').localeCompare(String(a?.occurredAt || '')));
     host.innerHTML = page([
-      contactProgramCard(program, { actionData: 'data-contact-finance-summary' }),
+      contactProgramCard(currentProgram, { actionData: 'data-contact-finance-summary' }),
       v2Section('История', financeHistoryMarkup('deposit', movements)),
     ]);
-    bindFinanceViewer(host, 'deposit', movements, 'Оформление депозита', contactDepositDetails(deposit, program.title));
+    bindFinanceViewer(host, 'deposit', movements, 'Оформление депозита', contactDepositDetails(deposit, currentProgram.title));
   } catch (error) {
     if (host?.isConnected) {
       host.removeAttribute('aria-busy');

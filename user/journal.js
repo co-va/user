@@ -16,9 +16,9 @@ import {
   v2ListEntry,
   viewNavigation,
 } from '../ui/user-ui.js';
-import { accountRequest, getAccountToken } from '../core/account/index.js';
+import { accountRequest, accountSession, assertAccountSession } from '../core/account/index.js';
 import { markPersonalEntitySeen } from '../core/notifications/personal-reminders.js';
-import { getServiceUnseenState, hideJournalRecord, loadDeletedRecordHistory, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
+import { getServiceUnseenState, hideJournalRecord, journalHiddenSnapshot, loadDeletedRecordHistory, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { setViewNotification } from '../ui/view-navigation/view-navigation.js';
 import { clearV2Y } from '../ui/v2/index.js';
 import { clearV2ZHeaderRows, setV2ZHeaderRows } from '../ui/v2/z-layout.js';
@@ -207,6 +207,7 @@ function repeatUserRecord(record) {
 }
 
 function openUserRecord(record, { openReceipt, appearance, hydrate } = {}) {
+  const session=accountSession();
   const removableNotice = record.deleted === true && record.tenantId && recordId(record);
   const remove = removableNotice ? `<div class="modal-actions">${button('Скрыть уведомление', {
     variant: 'danger', data: 'data-user-journal-remove-notice',
@@ -247,7 +248,7 @@ function openUserRecord(record, { openReceipt, appearance, hydrate } = {}) {
     confirmRemoval({
       title: 'Скрыть уведомление?', actionLabel: 'Скрыть', failureTitle: 'Не удалось скрыть уведомление',
       message: 'Оно больше не появится в твоём журнале и истории.',
-      onConfirm: () => hideJournalRecord(tenantId, id),
+      onConfirm: () => {assertAccountSession(session);return hideJournalRecord(tenantId,id);},
       onRemoved: () => {
         layer.v2Close?.();
         window.dispatchEvent(new CustomEvent('cova:user-record-hidden', { detail: { tenantId, recordId: id } }));
@@ -725,18 +726,25 @@ function userRecordReminderPath(record) {
   return `/account/contacts/${encodeURIComponent(String(record.tenantId))}/records/${encodeURIComponent(recordId(record))}/personal-reminder`;
 }
 
+function validReminderOffsets(value){return Array.isArray(value)&&value.length<=10&&new Set(value).size===value.length&&value.every(minutes=>Number.isInteger(minutes)&&minutes>=0&&minutes<=365*24*60);}
+function validRecordReminderState(value){
+  const reminder=value?.reminder,disabled=reminder?.disabledOffsetsMinutes===undefined?[]:reminder.disabledOffsetsMinutes;
+  return typeof value?.canEdit==='boolean'&&typeof reminder?.enabled==='boolean'&&reminder.annual===false&&typeof reminder.timeZone==='string'&&reminder.timeZone.trim()&&validReminderOffsets(reminder.offsetsMinutes)&&validReminderOffsets(disabled)&&disabled.every(minutes=>reminder.offsetsMinutes.includes(minutes));
+}
+function sameReminderOffsets(left,right){const a=left||[],b=right||[];return validReminderOffsets(a)&&validReminderOffsets(b)&&a.length===b.length&&a.every(minutes=>b.includes(minutes));}
 async function openUserRecordReminder(record, pending = null) {
-  const token = getAccountToken();
-  if (!token || !recordId(record) || !record?.tenantId) return;
+  const session=accountSession();
+  if (!session.token || !recordId(record) || !record?.tenantId) return;
   const path = userRecordReminderPath(record);
   try {
     const current = await (pending || accountRequest(path, { auth: true }, 'Не удалось загрузить напоминание.'));
-    if (getAccountToken() !== token) return;
+    assertAccountSession(session);
+    if(!validRecordReminderState(current))throw new Error('Не удалось загрузить напоминание.');
     if (current?.canEdit !== true) return openNotice({ title: 'Напоминание', message: 'Уже поздно менять напоминание об этом визите.' });
     openPersonalReminderEditor({
       kind: 'record', initial: current.reminder, date: String(record.date || '').slice(0, 10), from: record.from,
       save: async (reminder) => {
-        if (getAccountToken() !== token) throw new Error('Войди снова, чтобы сохранить напоминание.');
+        assertAccountSession(session);
         const result = await accountRequest(path, {
           auth: true, method: 'PUT',
           body: JSON.stringify({ reminder: {
@@ -744,11 +752,13 @@ async function openUserRecordReminder(record, pending = null) {
             disabledOffsetsMinutes: reminder.disabledOffsetsMinutes,
           } }),
         }, 'Не удалось сохранить напоминание.');
-        return result?.reminder;
+        assertAccountSession(session);
+        if(!validRecordReminderState(result)||result.reminder.enabled!==reminder.enabled||!sameReminderOffsets(result.reminder.offsetsMinutes,reminder.offsetsMinutes)||!sameReminderOffsets(result.reminder.disabledOffsetsMinutes,reminder.disabledOffsetsMinutes))throw new Error('Сервер не подтвердил сохранение напоминания.');
+        return result.reminder;
       },
     });
   } catch (error) {
-    if (getAccountToken() === token) openNotice({ title: 'Напоминание', message: String(error?.message || 'Не удалось загрузить напоминание.') });
+    try{assertAccountSession(session);openNotice({ title: 'Напоминание', message: String(error?.message || 'Не удалось загрузить напоминание.') });}catch{}
   }
 }
 
@@ -761,19 +771,18 @@ export function openUserRecordActions(control, item, { canRemove = false, canRep
     ${canRemove ? '<button type="button" class="user-h-option is-danger" data-history-action="delete">Убрать из списка</button>' : ''}
   `, { minWidth: 188, list: true, clipRoot });
   if (!panel) return;
-  const token = getAccountToken();
-  const pending = token && canRemind
+  const session=accountSession();
+  const pending = session.token && canRemind
     ? accountRequest(userRecordReminderPath(item), { auth: true }, 'Не удалось загрузить напоминание.') : null;
   pending?.then((current) => {
-    if (getAccountToken() === token && panel.isConnected) {
-      paintReminderIndicator(panel.querySelector('[data-history-action="remind"]'), current?.reminder?.enabled ?? null);
-    }
+    try{assertAccountSession(session);if(panel.isConnected&&validRecordReminderState(current))paintReminderIndicator(panel.querySelector('[data-history-action="remind"]'),current.reminder.enabled);}catch{}
   }, () => {});
   panel.querySelector('button')?.focus({ preventScroll: true });
   panel.addEventListener('click', (click) => {
     const action = click.target.closest('[data-history-action]')?.dataset.historyAction;
     if (!action) return;
     panel.closePicker();
+    try{assertAccountSession(session);}catch{return;}
     if (action === 'repeat' && canRepeat) {
       beforeRepeat?.();
       return repeatUserRecord(item);
@@ -785,7 +794,7 @@ export function openUserRecordActions(control, item, { canRemove = false, canRep
     return confirmRemoval({
       title: 'Убрать запись из списка?',
       message: 'Запись исчезнет из твоего списка. У специалиста ничего не изменится.',
-      onConfirm: () => hideJournalRecord(tenantId, id),
+      onConfirm: () => {assertAccountSession(session);return hideJournalRecord(tenantId,id);},
       onRemoved: () => window.dispatchEvent(new CustomEvent('cova:user-record-hidden', { detail: { tenantId, recordId: id } })),
     });
   });
@@ -983,16 +992,24 @@ function renderList(root, { records, hiddenKeys, deletedHistory, loadDeletedHist
     // A deleted record is acknowledged once only after it is present in List.
     const shownKeys = new Set([...root.querySelectorAll('[data-user-journal-record], [data-user-history-record]')]
       .map((row) => row.dataset.userJournalRecord || row.dataset.userHistoryRecord));
-    const ids = [...new Set(items.filter((notice) => !notice.read
-      && shownKeys.has(recordKey({ tenantId: notice.tenantId, id: notice.recordId })))
-      .map((notice) => String(notice.recordId || '')).filter(Boolean))]
-      .filter((id) => !deletedHistory.seen.has(id) && !deletedHistory.marking.has(id));
-    for (let i = 0; i < ids.length; i += 100) {
-      const batch = ids.slice(i, i + 100);
-      batch.forEach((id) => deletedHistory.marking.add(id));
-      void markRecordsSeen(batch, { force: true }).then((success) => {
-        if (success) batch.forEach((id) => deletedHistory.seen.add(id));
-      }).finally(() => batch.forEach((id) => deletedHistory.marking.delete(id)));
+    const grouped = new Map();
+    for (const notice of items) {
+      const tenantId = String(notice.tenantId || '');
+      const id = String(notice.recordId || '');
+      const key = recordKey({ tenantId, id });
+      if (!tenantId || !id || notice.read || !shownKeys.has(key) || deletedHistory.seen.has(key) || deletedHistory.marking.has(key)) continue;
+      const group = grouped.get(tenantId) || new Set(); group.add(id); grouped.set(tenantId, group);
+    }
+    for (const [tenantId, group] of grouped) {
+      const ids = [...group];
+      for (let i = 0; i < ids.length; i += 100) {
+        const batch = ids.slice(i, i + 100);
+        const keys = batch.map(id => recordKey({ tenantId, id }));
+        keys.forEach(key => deletedHistory.marking.add(key));
+        void markRecordsSeen(batch, { force: true, tenantId }).then(success => {
+          if (success) keys.forEach(key => deletedHistory.seen.add(key));
+        }).finally(() => keys.forEach(key => deletedHistory.marking.delete(key)));
+      }
     }
   }).catch(() => {
     if (!disposed && root.isConnected) {
@@ -1024,8 +1041,10 @@ export function renderJournal(root, options = {}) {
   const historySelection = options.historySelectionToolbar
     ? { toolbar: options.historySelectionToolbar, keys: new Set(), busy: false }
     : null;
-  const hiddenKeys = new Set();
-  let hiddenRecordsLoaded = false;
+  const hiddenSnapshot = journalHiddenSnapshot();
+  const hiddenKeys = new Set((hiddenSnapshot || []).map((item) => recordKey({ tenantId: item.tenantId, id: item.recordId })));
+  let hiddenRecordsLoaded = hiddenSnapshot !== null;
+  let hiddenRecordsError = false;
   // Never show archived notices before applying the account's saved exclusions.
   const deletedHistory = { items: [], loaded: false, promise: null, seen: new Set(), marking: new Set() };
   const loadDeletedHistory = () => {
@@ -1043,7 +1062,7 @@ export function renderJournal(root, options = {}) {
     return deletedHistory.promise;
   };
   const visibleRecords = () => readRecords(records).filter((record) =>
-    (hiddenRecordsLoaded || record.deleted !== true) && !hiddenKeys.has(recordKey(record)));
+    hiddenRecordsLoaded && !hiddenKeys.has(recordKey(record)));
 
   const render = () => {
     disposeView();
@@ -1065,6 +1084,12 @@ export function renderJournal(root, options = {}) {
     root.innerHTML = '<div data-user-journal-view></div>';
     const viewRoot = root.querySelector('[data-user-journal-view]');
     if (!viewRoot) return;
+    if (hiddenRecordsError && !hiddenRecordsLoaded) {
+      const error = document.createElement('div');
+      error.className = 'muted';
+      error.textContent = 'Не удалось проверить скрытые записи. Откройте раздел повторно.';
+      root.insertBefore(error, viewRoot);
+    }
 
     if (activeView === 'day') {
       const navigationRoot = secondaryRoot?.querySelector('[data-user-journal-period-navigation]') || secondaryRoot;
@@ -1128,11 +1153,13 @@ export function renderJournal(root, options = {}) {
       hiddenKeys.add(recordKey({ tenantId: item.tenantId, id: item.recordId }));
     }
     hiddenRecordsLoaded = true;
-    if (readRecords(records).some((record) => record.deleted === true || hiddenKeys.has(recordKey(record)))) {
-      refresh();
-    }
+    refresh();
     return true;
-  }).catch(() => false);
+  }).catch(() => {
+    hiddenRecordsError = true;
+    refresh();
+    return hiddenRecordsLoaded;
+  });
   const onServiceUnseen = () => {
     if (!root.isConnected) return;
     setViewNotification(root.closest('[data-v2-app]') || document, 'list', getServiceUnseenState().total > 0);

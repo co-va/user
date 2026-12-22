@@ -8,6 +8,7 @@ import { openAccountConsentSettings } from './consent-settings.js';
 import {
   createContactRecord,
   createParticipantRecord,
+  UnconfirmedRecordCreation,
   getContactRecordContext,
   getContactRecordQuote,
   getRecordContacts,
@@ -214,6 +215,11 @@ async function startUserRecord(contactId, owner, options = {}) {
       });
     },
     async onCreateError(error, state, { renderTimes, renderConfirmation }) {
+      if(error instanceof UnconfirmedRecordCreation){
+        owner.setBusy?.(false);owner.close?.();
+        document.querySelector('[data-user-runtime], #user-content')?.userRelationshipState?.refreshRecords?.({afterPending:true});
+        openNotice({title:'Запись не подтверждена',message:error.message});return;
+      }
       recordContext = await getContactRecordContext(id, state.workplaceId).catch(() => recordContext);
       const duration = state.procedures.reduce((sum, item) => sum + Math.max(0, Number(item?.duration) || 0), 0);
       const stillAvailable = getRecordSlots(recordContext, {

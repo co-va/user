@@ -112,6 +112,18 @@ try {
   assert.equal(await page.locator('[data-user-email-verification-reminder]').count(), 0, 'Confirmed email must not show a prompt');
   assert.equal(requests, 1, 'Confirmed email must not receive another verification email');
 
+  await page.route('**/account/me', route => mockJson(route, {id:'account-verified',email:'test@example.com',name:'Тест',phone:'+79951112222'}));
+  await page.route('**/account/email-verification/change', route => mockJson(route, {accepted:true,sent:false,throttled:true}));
+  await page.evaluate(async () => {
+    const {openAccountPersonalDataZ}=await import('/user/personal-data.js');
+    const root=document.querySelector('#user-email-smoke-root');
+    openAccountPersonalDataZ(root, {account:{id:'account-verified',email:'test@example.com',name:'Тест',phone:'+79951112222'}});
+  });
+  await page.locator('[data-account-personal-form] [name="email"]').fill('new@example.com');
+  await page.locator('[data-account-personal-save]').click();
+  await page.getByText('Email не изменён',{exact:true}).waitFor();
+  assert.ok(await page.locator('[data-account-personal-form]').count());
+  await page.getByText('Остальные данные сохранены. Повторная отправка письма временно ограничена',{exact:false}).waitFor();
   let confirmations = 0;
   await page.route('**/account/email-verification/confirm', (route) => {
     if (route.request().method() !== 'OPTIONS') {

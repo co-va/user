@@ -18,6 +18,7 @@ export function createUserEventFlow({ date, timeHint = '', eventActions, onCreat
   if (typeof eventActions?.create !== 'function') return null;
   const owner = openRecordCreationOwner({ variant: 'x', bottomTitle: 'Событие', headingInForm: true, journalLayout, onCancel });
   if (!owner) return null;
+  const draftId=eventActions.newId?.();
   const state = {
     date: String(date || '').slice(0, 10),
     from: String(timeHint || '09:00').slice(0, 5),
@@ -27,6 +28,7 @@ export function createUserEventFlow({ date, timeHint = '', eventActions, onCreat
     color: '#777A7D',
   };
 
+  let creating=false;
   const render = () => {
     const view = owner.render({
       step: 'event',
@@ -37,6 +39,7 @@ export function createUserEventFlow({ date, timeHint = '', eventActions, onCreat
     const form = view.body.querySelector('[data-user-event-create]');
     const readReminder = initUserEventEditor(form, state.reminder);
     view.action?.addEventListener('click', async (event) => {
+      if (creating) return;
       const data = new FormData(form);
       const input = {
         date: String(data.get('date') || '').slice(0, 10),
@@ -52,13 +55,18 @@ export function createUserEventFlow({ date, timeHint = '', eventActions, onCreat
         return openNotice({ title: 'Событие', message: 'Время окончания должно быть позже времени начала.' });
       }
       const submit = event.currentTarget;
-      submit.disabled = true;
+      creating=true;
+      owner.setBusy?.(true);
+      submit.disabled=true;
       try {
-        const created = await eventActions.create({ ...input, reminder: readReminder() });
+        const created = await eventActions.create({ ...input, ...(draftId?{id:draftId}:{}), reminder: readReminder() });
         if (!created) throw new Error('Не удалось создать событие.');
+        owner.setBusy?.(false);
         owner.commit?.();
         onCreated(created);
       } catch (error) {
+        creating=false;
+        owner.setBusy?.(false);
         openNotice({ title: 'Не удалось создать событие', message: String(error?.message || 'Сервер не подтвердил сохранение.') });
         if (submit.isConnected) submit.disabled = false;
       }

@@ -95,10 +95,19 @@ export async function getContactRecordContext(contactId, workplaceKey = '') {
   return pending;
 }
 
+export class UnconfirmedRecordCreation extends Error {
+  constructor(){super('Сервер не подтвердил создание записи. Проверьте журнал перед повторной записью.');this.name='UnconfirmedRecordCreation';}
+}
+function confirmedRecordCreation(result){
+  const id=typeof result?.recordId==='string'?result.recordId.trim():'';
+  const ids=result?.recordIds;
+  if(!id||!Array.isArray(ids)||!ids.length||ids.some(value=>typeof value!=='string'||!value.trim()||value!==value.trim())||new Set(ids).size!==ids.length||!ids.includes(id))throw new UnconfirmedRecordCreation();
+  return result;
+}
 export async function createContactRecord(contactId, data = {}) {
   const id = String(contactId || '').trim();
   if (!id) throw new Error('Контакт не выбран');
-  return accountRequest(
+  return confirmedRecordCreation(await accountRequest(
     `/account/contacts/${encodeURIComponent(id)}/records`,
     {
       auth: true,
@@ -106,7 +115,7 @@ export async function createContactRecord(contactId, data = {}) {
       body: JSON.stringify(data),
     },
     'Не удалось создать запись',
-  );
+  ));
 }
 
 export async function getContactRecordQuote(contactId, data) {
@@ -118,8 +127,8 @@ export async function getContactRecordQuote(contactId, data) {
   return quote;
 }
 
-export function createParticipantRecord(contactId, data) {
-  return accountRequest(`/account/professionals/${encodeURIComponent(String(contactId))}/records`, {
+export async function createParticipantRecord(contactId, data) {
+  return confirmedRecordCreation(await accountRequest(`/account/professionals/${encodeURIComponent(String(contactId))}/records`, {
     auth: true, method: 'POST', body: JSON.stringify(data),
-  }, 'Не удалось создать запись.');
+  }, 'Не удалось создать запись.'));
 }

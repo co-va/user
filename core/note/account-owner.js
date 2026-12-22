@@ -5,10 +5,12 @@ const NOTE_DEFAULT_COLOR = '#CFC3FF';
 let rows = [];
 let loaded = false;
 let loading = null;
+let changesWhileLoading = null;
 const sessionScope = createAccountCacheScope(() => {
   rows = [];
   loaded = false;
   loading = null;
+  changesWhileLoading = null;
 });
 
 const clone = (value) => value == null ? value : JSON.parse(JSON.stringify(value));
@@ -55,6 +57,7 @@ function replaceRow(value) {
   const index = rows.findIndex((item) => item.id === note.id);
   if (index >= 0) rows[index] = note;
   else rows.push(note);
+  changesWhileLoading?.set(note.id, note);
   return clone(note);
 }
 
@@ -74,14 +77,29 @@ export async function loadAccountNotes({ force = false } = {}) {
   const scope = sessionScope.current();
   if (loaded && !force) return getAccountNotes();
   if (loading && !force) return loading;
+  const changes = new Map();
+  changesWhileLoading = changes;
   const pending = accountRequest('/account/notes', { auth: true }, 'Не удалось загрузить заметки.')
     .then((payload) => {
       if (!sessionScope.matches(scope)) return [];
-      rows = (Array.isArray(payload) ? payload : []).map(normalize).filter((item) => item.id);
+      if (changesWhileLoading !== changes) return getAccountNotes();
+      if (!Array.isArray(payload)) throw new Error('Не удалось загрузить заметки.');
+      const fresh = new Map(payload.map(normalize).filter((item) => item.id).map((item) => [item.id, item]));
+      for (const [id, note] of changes) {
+        if (note) fresh.set(id, note);
+        else fresh.delete(id);
+      }
+      rows = [...fresh.values()];
       loaded = true;
       return getAccountNotes();
     })
-    .finally(() => { if (loading === pending) loading = null; });
+    .catch((error) => {
+      if (!sessionScope.matches(scope)) return [];
+      throw error;
+    })
+    .finally(() => {
+      if (loading === pending) { loading = null; changesWhileLoading = null; }
+    });
   loading = pending;
   return pending;
 }
@@ -104,6 +122,7 @@ export async function createAccountNote(input = {}) {
     'Сервер не подтвердил сохранение заметки.',
   );
   if (!sessionScope.matches(scope)) throw new Error('Сессия изменилась.');
+  if(saved?.id!==note.id)throw new Error('Сервер не подтвердил сохранение заметки.');
   loaded = true;
   return replaceRow(saved);
 }
@@ -131,6 +150,7 @@ export async function updateAccountNote(id, patch = {}) {
     'Сервер не подтвердил сохранение заметки.',
   );
   if (!sessionScope.matches(scope)) throw new Error('Сессия изменилась.');
+  if(saved?.id!==note.id)throw new Error('Сервер не подтвердил сохранение заметки.');
   loaded = true;
   return replaceRow(saved);
 }
@@ -139,18 +159,21 @@ export async function removeAccountNote(id) {
   const scope = sessionScope.current();
   const key = String(id || '');
   if (!key) return false;
-  await accountRequest(
+  const receipt=await accountRequest(
     `/account/notes/${encodeURIComponent(key)}`,
     { auth: true, method: 'DELETE' },
     'Не удалось удалить заметку.',
   );
   if (!sessionScope.matches(scope)) throw new Error('Сессия изменилась.');
+  if(receipt?.ok!==true)throw new Error('Сервер не подтвердил удаление заметки.');
   rows = rows.filter((item) => item.id !== key);
+  changesWhileLoading?.set(key, null);
   loaded = true;
   return true;
 }
 
 export const accountNoteActions = {
+  newId:noteId,
   read: getAccountNote,
   create: createAccountNote,
   update: updateAccountNote,

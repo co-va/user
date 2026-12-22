@@ -15,7 +15,18 @@ let releaseHistory;
 let recordsRequested = 0;
 const directoryQueries = [];
 let bookedFixture = null;
+let bookingWrites = 0;
+let releaseBooking;
+const pendingBooking = new Promise(resolve => { releaseBooking = resolve; });
 const participantWrites = [];
+const participantRecords = [];
+let linkedScopedOverride = null;
+let linkedRecordId = '';
+let paTitle = 'Личный счёт H';
+let depositTitle = 'Вторая программа H';
+let depositVisible = true;
+let depositBalance = 75000;
+let depositHistory = [];
 let multipleBookingWorkplaces = false;
 const contactDelivery = { push:true, email:true };
 const channelWrites = [];
@@ -25,6 +36,7 @@ const localProfessional = { tenantId: 'own-pro', profile: { name: 'Свой сп
 const secondProfessional = { tenantId: 'second-pro', profile: { name: 'Другой специалист', profession: 'Барбер', phone: '+79951112244' }, connected: true };
 const directoryProfessional = { tenantId: 'directory-pro', profile: { name: 'Новый специалист', phone: '+79101112233' }, connected: false };
 let consentWrites = 0;
+let consentReads = 0;
 let platformChecks = 0;
 let accepted = false;
 const hiddenRecords = [];
@@ -56,10 +68,10 @@ const server = createServer(async (req, res) => {
   if (path === '/account/email-verification/status') return send(res, { verified: true, email: 'fixture@example.com' });
   if (path === '/account/platform-state') {
     platformChecks++;
-    return send(res, { accepted: true, document: {} });
+    return send(res, {accepted:true,document:{key:'account-terms',title:'Условия',version:1,content:'Тестовые условия'},acceptedVersion:1});
   }
   if (path === '/account/push/config') return send(res, { enabled: true, publicKey: 'fixture-key' });
-  if (path === '/account/push/subscription' && req.method === 'GET') return send(res, { subscribed: platformPushSubscribed });
+  if (path === '/account/push/subscription' && req.method === 'GET') return send(res, { subscribed: platformPushSubscribed, enabled:true });
   if (path === '/account/records') {
     recordsRequested++;
     await pendingHistory;
@@ -69,7 +81,7 @@ const server = createServer(async (req, res) => {
       { tenantId: 'perf-tenant', id: 'perf-paid', date: '2026-11-10', from: '10:00', to: '11:00', completed: true,
         createdBy: { role: 'professional', displayName: 'Анна Орлова' }, payment: { state: 'paid' } },
       { tenantId: 'perf-tenant', id: 'perf-debt', date: '2026-11-09', from: '10:00', to: '11:00', completed: true, payment: { state: 'debt', due: 2000 } },
-      ...(bookedFixture ? [bookedFixture] : []),
+      ...(bookedFixture ? [bookedFixture] : []), ...participantRecords,
     ]);
   }
   if (path === '/account/contacts/perf-tenant/records/perf-record') return send(res, {
@@ -84,6 +96,12 @@ const server = createServer(async (req, res) => {
   });
   if (path === '/account/contacts') return send(res, accepted
     ? [localProfessional, secondProfessional, { ...directoryProfessional, connected: true }] : [localProfessional, secondProfessional]);
+  if (linkedRecordId && path === '/account/contacts/own-pro/records/' + linkedRecordId) {
+    if (bookedFixture?.id === linkedRecordId && bookedFixture.completed) return send(res, bookedFixture);
+    res.writeHead(404, { 'Content-Type':'application/json' }); return res.end(JSON.stringify({message:'Запись не найдена'}));
+  }
+  if (path === '/account/contacts/own-pro/workplaces/space/history') return send(res, linkedScopedOverride ?? (bookedFixture?.workplaceId === 'space' && bookedFixture.completed ? [bookedFixture] : []));
+  if (path === '/account/contacts/own-pro/deposits/deposit-h') return send(res,{depositId:'deposit-h',status:'active',terms:{},fundedAmount:75000,balance:depositBalance,history:depositHistory});
   if (path === '/account/contacts/own-pro') {
     const card = (title) => ({ appearance: { lines: [{ field: 'title' }] }, fields: [{ value: 'title', text: title }] });
     return send(res, { ...localProfessional,
@@ -92,9 +110,9 @@ const server = createServer(async (req, res) => {
         ...(secondContactCards ? [{ key:'space-two', name:'Второе пространство H', card:card('Второе пространство H') }] : []),
       ],
       programs: [
-        { type:'personal-account', card:card('Личный счёт H') },
+        { type:'personal-account', card:card(paTitle) },
         { type:'deposit', depositId:'space-deposit', title:'Программа пространства', workplaceKey:'space', card:card('Программа пространства') },
-        ...(secondContactCards ? [{ type:'deposit', depositId:'deposit-h', title:'Вторая программа H', card:card('Вторая программа H') }] : []),
+        ...(secondContactCards && depositVisible ? [{ type:'deposit', depositId:'deposit-h', title:depositTitle, card:card(depositTitle) }] : []),
       ],
     });
   }
@@ -125,16 +143,27 @@ const server = createServer(async (req, res) => {
   if (path === '/account/contacts/own-pro/records' && req.method === 'POST') {
     let body = ''; for await (const chunk of req) body += chunk;
     const input = JSON.parse(body);
+    bookingWrites++;
+    await pendingBooking;
     bookedFixture = { tenantId: 'own-pro', id: 'fixture-booked-in-journal', workplaceId: input.workplaceKey,
       date: input.date, from: input.from, to: '10:00',
       finance: { planTotal: 5600, discountTotal: 1400, serviceTotal: 7000 },
       procedures: [{ name: 'Стрижка', duration: 60, cost: 7000 }] };
-    return send(res, { ...bookedFixture, recordId: bookedFixture.id });
+    return send(res, { ...bookedFixture, recordId: bookedFixture.id, recordIds:[bookedFixture.id] });
   }
   if (path === '/account/professionals/own-pro/records' && req.method === 'POST') {
     let body = ''; for await (const chunk of req) body += chunk;
-    participantWrites.push(JSON.parse(body));
-    return send(res, { recordIds: participantWrites.at(-1).participants.map((_, i) => 'fixture-participant-' + i) });
+    const input=JSON.parse(body);
+    participantWrites.push(input);
+    const recordIds=input.participants.map((_, i) => 'fixture-participant-' + participantWrites.length + '-' + i);
+    let minutes=Number(String(input.from||'09:00').slice(0,2))*60+Number(String(input.from||'09:00').slice(3,5));
+    const time=value=>String(Math.floor(value/60)).padStart(2,'0')+':'+String(value%60).padStart(2,'0');
+    input.participants.forEach((participant,index)=>{
+      const procedures=participant.procedureIds.map(id=>({name:id==='style'?'Укладка':'Стрижка-Женская',duration:id==='style'?30:60,cost:id==='style'?1500:7000}));
+      const from=time(minutes);minutes+=procedures.reduce((sum,item)=>sum+item.duration,0);
+      participantRecords.push({tenantId:'own-pro',id:recordIds[index],workplaceId:input.workplaceKey,date:input.date,from,to:time(minutes),createdBy:{type:'account',accountId:'perf-account'},person:{name:participant.name},procedures});
+    });
+    return send(res, {recordId:recordIds[0],recordIds});
   }
   if (path === '/account/contacts/own-pro/record-context') return send(res, {
     workplaces: [{ key: 'studio', name: 'Бьюти тория' }, ...(multipleBookingWorkplaces ? [{ key: 'other-studio', name: 'Фея' }] : [])],
@@ -147,21 +176,27 @@ const server = createServer(async (req, res) => {
     ...(accepted ? [{ tenantId: 'directory-pro', context: { profile: directoryProfessional.profile } }] : []),
   ]);
   if (path === '/account/contacts/directory-pro/consents') {
-    if (req.method === 'POST') { consentWrites++; accepted = true; }
+    if (req.method === 'POST') {
+      consentWrites++;
+      let body='';for await(const chunk of req)body+=chunk;
+      const data=JSON.parse(body);
+      if(data.consents?.some(fact=>fact.documentId==='pdn-consent'&&fact.documentVersion===1&&fact.accepted===true))accepted=true;
+    }else consentReads++;
     return send(res, consentState());
   }
   if (path === '/account/journal-hidden-records') {
     if (req.method === 'POST') {
       let body = '';
       for await (const chunk of req) body += chunk;
-      hiddenRecords.push(JSON.parse(body));
-      return send(res, { hidden: true });
+      const hidden=JSON.parse(body);
+      hiddenRecords.push(hidden);
+      return send(res,{hidden:true,...hidden});
     }
     return send(res, { items: hiddenRecords });
   }
   if (path === '/account/events/perf-event' && req.method === 'DELETE') {
     eventDeleted = true;
-    return send(res, {});
+    return send(res, {ok:true});
   }
   if (path === '/account/events') return send(res, eventDeleted ? [] : [
     { id: 'perf-event', date: '2026-10-27', from: '09:30', to: '10:00', title: 'Консультация', color: '#FFFF00' },
@@ -178,6 +213,11 @@ const server = createServer(async (req, res) => {
       deletedAt: '2026-11-09T12:00:00Z', deletedBy: { type: 'professional', displayName: 'Анна Орлова' }, removedAt: '2026-11-10T12:00:00Z' },
   ] });
   if (path === '/account/service-unseen') return send(res, { items: [] });
+  if (path === '/account/service-unseen/seen' && req.method === 'POST') {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    return send(res,{seen:0,...JSON.parse(body)});
+  }
   if (path.startsWith('/account/')) return send(res, []);
   const file = resolve(baseDir, '.' + decodeURIComponent(path));
   if (!file.startsWith(baseDir + sep)) { res.writeHead(403); res.end(); return; }
@@ -419,7 +459,7 @@ try {
   const historyRoute = (url) => url.pathname === '/account/contacts/own-pro/workplaces/space/history';
   await page.route(ledgerRoute, async (route) => {
     await ledgerGate;
-    await route.fulfill({ json: { balance: 1200, movements: [], debts: [] } });
+    await route.fulfill({ json: { balance: 1200, debtTotal:0,spendLimitPercent:100,movements: [], debts: [] } });
   });
   await page.route(permissionRoute, async (route) => {
     await permissionGate;
@@ -438,6 +478,14 @@ try {
     finishLedger();
     await ledger.locator('[data-contact-finance-summary]').waitFor({ timeout: 5000 });
     await ledger.evaluate((node) => node.closest('[data-v2-layer]').v2Close());
+    // Re-open the SAME old card after Professional changes its presentation.
+    paTitle='Личный счёт после оплаты';
+    await contactDetail.locator('[data-global-contact-personal-account]').click();
+    await ledger.getByText(paTitle,{exact:true}).waitFor();
+    assert.equal(await ledger.getByText('Личный счёт H',{exact:true}).count(),0);
+    await ledger.locator('[data-contact-finance-summary]').waitFor();
+    await ledger.evaluate(node=>node.closest('[data-v2-layer]').v2Close());
+    paTitle='Личный счёт H';
 
     await contactDetail.locator('[data-global-contact-workplace="space"]').click();
     const workplace = page.locator('[data-contact-workplace-q]');
@@ -585,9 +633,11 @@ try {
   const requiredConsent = page.getByRole('dialog', { name: 'Согласия' });
   await requiredConsent.waitFor();
   assert.equal(consentWrites, 0, 'Booking does not skip existing consent flow');
+  const readsBeforeConsent=consentReads;
   await requiredConsent.locator('[data-account-consent-toggle]').click();
   await requiredConsent.getByRole('button', { name: 'Записаться' }).click();
   assert.equal(consentWrites, 1, 'Only the explicit user consent is stored');
+  assert.equal(consentReads,readsBeforeConsent,'Confirmed POST state must not require another consent GET');
   assert.equal(await page.evaluate(() => window.__foundBooking), 'directory-pro');
   await foundCard.waitFor({ state: 'detached' });
   await bottomMenu.getByRole('button', { name: 'Настройки' }).click();
@@ -1328,7 +1378,19 @@ try {
   const recordsBeforeConfirmation = recordsRequested;
   await page.evaluate(() => { window.__authorizedBookingState = document.querySelector('#user-content').userRelationshipState; });
   await confirm.click();
+  await page.waitForFunction(() => document.querySelector('[data-records-confirm]')?.getAttribute('aria-busy') === 'true');
+  assert.equal(await back.isEnabled(), false, 'Back is disabled during an outstanding booking write');
+  const bookingClose = booking.locator('[data-modal-close]');
+  assert.equal(await bookingClose.isEnabled(), false, 'Close is disabled during an outstanding booking write');
+  await back.evaluate(node => node.click());
+  await bookingClose.evaluate(node => node.click());
+  await page.keyboard.press('Escape');
+  await booking.evaluate(node => node.closest('[data-modal]').v2Close());
+  assert.equal(await booking.getByRole('heading', { name: 'Подтверждение записи' }).count(), 1);
+  assert.equal(await confirm.isEnabled(), false);
+  releaseBooking();
   await booking.waitFor({ state: 'hidden' });
+  assert.equal(bookingWrites, 1, 'Only the originally confirmed booking was sent');
   await journal.getByRole('tab', { name: /^Список/ }).click();
   await journalBody.locator('[data-user-journal-record=' + JSON.stringify(JSON.stringify(['own-pro', 'fixture-booked-in-journal'])) + ']').click();
   const visit = page.locator('[data-user-journal-record-preview]');
@@ -1339,6 +1401,99 @@ try {
   assert.equal(recordsRequested, recordsBeforeConfirmation + 1, 'Successful booking refreshes records once');
   for (const value of ['Бьюти тория', 'Свой специалист', '5 600 ₽']) assert.ok(visitText.includes(value), visitText);
   await visit.evaluate(node => node.closest('[data-modal]').v2Close());
+
+  // The actual booking POST above produced this exact ID. Model Professional
+  // payment, transfer, reversal and deletion in the shared synthetic API state.
+  // Never create a live record or touch customer data.
+  linkedRecordId=bookedFixture.id;
+  const linkedDate=bookedFixture.date;
+  secondContactCards=true;
+  bookedFixture={...bookedFixture,workplaceId:'space',completed:true,attendance:'arrived',payment:{state:'paid',paid:5600,due:0}};
+  depositBalance=69400;
+  depositHistory=[{operationId:linkedRecordId,kind:'payment',direction:'OUT',amount:5600,balanceAfter:69400,occurredAt:'2026-12-22T10:00:00Z'}];
+  await bottomMenu.getByRole('button', {name:'Контакты',exact:true}).click();
+  await h.getByRole('button',{name:'Открыть Свой специалист'}).click();
+  await contactDetail.locator('[data-global-contact-deposit="deposit-h"]').waitFor();
+  // Keep the old DOM/card reference, then change source presentation.
+  const depositButton=contactDetail.locator('[data-global-contact-deposit="deposit-h"]');
+  depositTitle='Депозит · 69 400 ₽';
+  await depositButton.click();
+  const linkedDeposit=page.locator('[data-contact-deposit-q]');
+  await linkedDeposit.getByText(depositTitle,{exact:true}).waitFor();
+  await linkedDeposit.getByText('Списание',{exact:true}).waitFor();
+  assert.equal(await linkedDeposit.getByText('Вторая программа H',{exact:true}).count(),0);
+  await linkedDeposit.evaluate(node=>node.closest('[data-v2-layer]').v2Close());
+  await contactDetail.locator('[data-global-contact-workplace="space"]').click();
+  const linkedWorkplace=page.locator('[data-contact-workplace-q]');
+  await linkedWorkplace.locator('[data-global-contact-history]').waitFor();
+  await page.waitForFunction(id=>document.querySelector('#user-content').userRelationshipState.accountRecords.some(r=>r.id===id&&r.tenantId==='own-pro'&&r.workplaceId==='space'&&r.payment?.state==='paid'),linkedRecordId);
+  await linkedWorkplace.locator('[data-global-contact-history]').click();
+  const linkedReceipt=page.locator('[data-history-receipt]');
+  await linkedReceipt.getByText(/5\s*600\s*₽/).first().waitFor();
+  assert.match(await linkedReceipt.textContent(),/Оплачен/);
+  await linkedReceipt.evaluate(node=>node.closest('[data-v2-layer]').v2Close());
+  await linkedWorkplace.evaluate(node=>node.closest('[data-v2-layer]').v2Close());
+
+  // Source reversal and transfer happen while the contact screen stays mounted.
+  // A stale scoped response with this ID must not reintroduce the old workplace.
+  linkedScopedOverride=[bookedFixture];
+  bookedFixture={...bookedFixture,workplaceId:'studio',date:linkedDate,payment:{state:'due',paid:0,due:5600},completed:false,attendance:''};
+  depositBalance=75000;
+  depositHistory=[];
+  depositTitle='Депозит · 75 000 ₽';
+  await depositButton.click();
+  await linkedDeposit.getByText(depositTitle,{exact:true}).waitFor();
+  await linkedDeposit.locator('[data-contact-finance-summary]').waitFor();
+  assert.equal(await linkedDeposit.getByText('Списание',{exact:true}).count(),0);
+  await linkedDeposit.evaluate(node=>node.closest('[data-v2-layer]').v2Close());
+  await contactDetail.locator('[data-global-contact-workplace="space"]').click();
+  await linkedWorkplace.locator('[data-workplace-history]:not([aria-busy])').waitFor();
+  assert.equal(await linkedWorkplace.locator('[data-global-contact-history]').count(),0);
+  await page.waitForFunction(id=>document.querySelector('#user-content').userRelationshipState.accountRecords.some(r=>r.id===id&&r.workplaceId==='studio'&&r.payment?.state==='due'),linkedRecordId);
+  await linkedWorkplace.evaluate(node=>node.closest('[data-v2-layer]').v2Close());
+
+  // A newly hidden Professional program cannot open from its old card.
+  depositVisible=false;
+  await depositButton.click();
+  await linkedDeposit.getByText('Депозит не открыт',{exact:true}).waitFor();
+  assert.equal(await linkedDeposit.getByText(depositTitle,{exact:true}).count(),0);
+  assert.equal(await linkedDeposit.locator('[data-contact-finance-summary]').count(),0);
+  await linkedDeposit.evaluate(node=>node.closest('[data-v2-layer]').v2Close());
+  depositVisible=true;depositTitle='Вторая программа H';
+
+  // A valid active visit has no completed-only detail. A current global
+  // projection must still open its receipt; absence after deletion must not.
+  await bottomMenu.getByRole('button',{name:'Журнал',exact:true}).click();
+  await journal.getByRole('tab',{name:/^Список/}).click();
+  const linkedJournalRow=journalBody.locator('[data-user-journal-record='+JSON.stringify(JSON.stringify(['own-pro',linkedRecordId]))+']');
+  await linkedJournalRow.waitFor();
+  await linkedJournalRow.click();
+  await visit.getByRole('button',{name:'Открыть чек',exact:true}).click();
+  await linkedReceipt.getByText('Стрижка',{exact:true}).waitFor();
+  assert.equal(await linkedReceipt.getByText('Запись недоступна',{exact:true}).count(),0);
+  await linkedReceipt.evaluate(node=>node.closest('[data-v2-layer]').v2Close());
+  if(!(await visit.isVisible()))await linkedJournalRow.click();
+  // Professional deletion occurs while old preview remains visible.
+  bookedFixture=null;linkedScopedOverride=[];
+  await visit.getByRole('button',{name:'Открыть чек',exact:true}).click();
+  await linkedReceipt.getByText('Запись недоступна',{exact:true}).waitFor();
+  assert.doesNotMatch(await linkedReceipt.textContent(),/5\s*600/);
+  await linkedReceipt.evaluate(node=>node.closest('[data-v2-layer]').v2Close());
+  if(await visit.isVisible())await visit.evaluate(node=>node.closest('[data-modal]').v2Close());
+  await linkedJournalRow.waitFor({state:'detached'});
+  // Both projections are now empty for that exact ID.
+  await bottomMenu.getByRole('button',{name:'Контакты',exact:true}).click();
+  await h.getByRole('button',{name:'Открыть Свой специалист'}).click();
+  await contactDetail.locator('[data-global-contact-workplace="space"]').click();
+  await linkedWorkplace.locator('[data-workplace-history]:not([aria-busy])').waitFor();
+  assert.equal(await linkedWorkplace.locator('[data-global-contact-history]').count(),0);
+  await page.waitForFunction(id=>!document.querySelector('#user-content').userRelationshipState.accountRecords.some(r=>r.id===id&&r.tenantId==='own-pro'),linkedRecordId);
+  await linkedWorkplace.evaluate(node=>node.closest('[data-v2-layer]').v2Close());
+  await bottomMenu.getByRole('button',{name:'Журнал',exact:true}).click();
+  await journal.getByRole('tab',{name:/^Список/}).click();
+  assert.equal(await journalBody.locator('[data-user-journal-record='+JSON.stringify(JSON.stringify(['own-pro',linkedRecordId]))+']').count(),0);
+  console.log('PASS linked self booking → paid receipt → deposit reversal → transfer → hidden program → deletion across workplace/Journal');
+
   await bottomMenu.getByRole('button', { name: 'Контакты', exact: true }).click();
   await h.getByRole('button', { name: 'Открыть Свой специалист' }).click();
   await contactHeader.getByRole('button', { name: 'Записаться', exact: true }).click();
@@ -1368,6 +1523,14 @@ try {
   assert.deepEqual(participantWrites.map(({ mode, participants }) => [mode, participants.map(({ name, procedureIds }) => [name, procedureIds])]),
     [['other', [['Маша', ['cut']]]]]);
   await journal.waitFor();
+  await journal.getByRole('tab',{name:/^Список/}).click();
+  const participantRow=record=>journalBody.locator('[data-user-journal-record='+JSON.stringify(JSON.stringify([record.tenantId,record.id]))+']');
+  await participantRow(participantRecords[0]).waitFor();
+  assert.equal(await participantRow(participantRecords[0]).count(),1);
+  await participantRow(participantRecords[0]).click();
+  await visit.waitFor();
+  assert.match(await visit.textContent(),/Стрижка-Женская/);
+  await visit.evaluate(node=>node.closest('[data-modal]').v2Close());
   await bottomMenu.getByRole('button', { name: 'Контакты', exact: true }).click();
   await h.getByRole('button', { name: 'Открыть Свой специалист' }).click();
   await contactHeader.getByRole('button', { name: 'Записаться', exact: true }).click();
@@ -1383,11 +1546,100 @@ try {
   assert.deepEqual(participantWrites.at(-1).participants.map(({ name, procedureIds }) => [name, procedureIds]),
     [['Тест Скорость', ['style']], ['Маша', ['cut']]]);
   assert.equal(participantWrites.at(-1).mode, 'joint');
+  await journal.getByRole('tab',{name:/^Список/}).click();
+  assert.equal(participantRecords.length,3);
+  for(const record of participantRecords){await participantRow(record).waitFor();assert.equal(await participantRow(record).count(),1);await participantRow(record).click();await visit.waitFor();assert.ok((await visit.textContent()).includes(record.procedures[0].name));await visit.evaluate(node=>node.closest('[data-modal]').v2Close());}
+  console.log('PASS actual other/joint POST participants persisted and visible by unique IDs in Journal');
+  // Hide only the selected tenant+recordId (as if another device did so).
+  // Same raw ID in another tenant remains intact.
+  const hiddenParticipant=participantRecords[0];
+  Object.assign(hiddenParticipant,{workplaceId:'space',completed:true,attendance:'arrived',payment:{state:'paid',paid:7000,due:0}});
+  linkedScopedOverride=[hiddenParticipant];
+  const foreignTwin={...hiddenParticipant,tenantId:'perf-tenant'};
+  participantRecords.push(foreignTwin);
+  hiddenRecords.push({tenantId:'own-pro',recordId:hiddenParticipant.id});
+  await bottomMenu.getByRole('button',{name:'Контакты',exact:true}).click();
+  await h.getByRole('button',{name:'Открыть Свой специалист'}).click();
+  await contactDetail.locator('[data-global-contact-workplace="space"]').click();
+  await linkedWorkplace.locator('[data-workplace-history]:not([aria-busy])').waitFor();
+  assert.equal(await linkedWorkplace.locator('[data-global-contact-history]').count(),0);
+  await linkedWorkplace.evaluate(node=>node.closest('[data-v2-layer]').v2Close());
+  await bottomMenu.getByRole('button',{name:'Журнал',exact:true}).click();
+  await journal.getByRole('tab',{name:/^Список/}).click();
+  await participantRow(foreignTwin).waitFor();
+  assert.equal(await participantRow(hiddenParticipant).count(),0);
+  console.log('PASS permanent User hide excludes same linked record from workplace/Journal without hiding matching raw ID in another tenant');
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
   await page.close();
+
+  // A fresh authenticated surface must never paint a hidden record while its
+  // account-scoped exclusions are still in flight, even when records arrive first.
+  hiddenRecords.push({tenantId:'perf-tenant',recordId:'perf-record'});
+  const delayedPage = await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+  let releaseExclusions, signalExclusions;
+  const exclusionGate=new Promise(resolve=>{releaseExclusions=resolve;});
+  const exclusionStarted=new Promise(resolve=>{signalExclusions=resolve;});
+  try {
+    await delayedPage.addInitScript(()=>{
+      window.__USER_API_BASE__=location.origin;
+      localStorage.setItem('user.account.token','perf-only-token');
+    });
+    await delayedPage.route('**/account/journal-hidden-records',async route=>{
+      if(route.request().method()==='GET'){signalExclusions();await exclusionGate;}
+      await route.continue();
+    });
+    const recordsReady=delayedPage.waitForResponse(r=>new URL(r.url()).pathname==='/account/records'&&r.ok());
+    await delayedPage.goto(pageUrl,{waitUntil:'load'});
+    await delayedPage.evaluate(()=>{window.__perfRender=import('/user/app.js').then(({renderUser})=>renderUser(document.querySelector('#user-content')));});
+    const shell=delayedPage.locator('[data-user-h-shell]');
+    await shell.waitFor({state:'attached',timeout:12000});
+    await shell.getByRole('navigation',{name:'Меню'}).getByRole('button',{name:'История',exact:true}).click();
+    await Promise.all([exclusionStarted,recordsReady]);
+    const history= shell.locator('.user-h-history');
+    await history.waitFor({state:'visible'});
+    await delayedPage.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const row=id=>history.locator('[data-user-history-record='+JSON.stringify(JSON.stringify(['perf-tenant',id]))+']');
+    assert.equal(await row('perf-record').count(),0,'Hidden record is not painted before exclusions arrive');
+    assert.equal(await row('perf-paid').count(),0,'No unverified record subset is presented as current');
+    releaseExclusions();
+    await row('perf-paid').waitFor({state:'visible',timeout:12000});
+    assert.equal(await row('perf-record').count(),0,'Hidden record stays absent after actual exclusion response');
+    console.log('PASS: fresh History keeps hidden records absent before and after delayed exclusions');
+  } finally {
+    releaseExclusions();
+    await delayedPage.close();
+  }
+
+  const authPage=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+  let releaseLogin; const heldLogin=new Promise(resolve=>{releaseLogin=resolve;}); let loginPosts=0;
+  try {
+    await authPage.addInitScript(()=>{window.__USER_API_BASE__=location.origin;localStorage.removeItem('user.account.token');});
+    await authPage.route('**/account/login',async route=>{
+      loginPosts++;
+      if(loginPosts===1){await heldLogin;await route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({message:'Неверные данные'})});}
+      else await route.fulfill({json:{accessToken:'perf-only-token',account:{id:'perf-account',name:'Тест',surname:'Скорость',email:'fixture@example.com',phone:'+79951112222'}}});
+    });
+    await authPage.goto(pageUrl,{waitUntil:'load'});
+    await authPage.evaluate(()=>{window.__perfRender=import('/user/app.js').then(({renderUser})=>renderUser(document.querySelector('#user-content')));});
+    const loginButton=authPage.getByRole('button',{name:'Войти',exact:true});await loginButton.waitFor();
+    const fillLogin=async()=>{await authPage.locator('[name="identifier"]').fill('fixture@example.com');await authPage.locator('[name="password"]').fill('secret-password');};
+    await fillLogin();
+    const loginRequest=authPage.waitForRequest(req=>req.url().endsWith('/account/login')&&req.method()==='POST');
+    await loginButton.click();await loginRequest;
+    assert.equal(await loginButton.isDisabled(),true,'Actual external form submit disabled while authenticating');
+    assert.equal(await authPage.locator('[data-global-account-register]').isDisabled(),true);
+    await authPage.evaluate(()=>document.querySelector('[data-global-account-entry]').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+    releaseLogin();
+    await authPage.waitForFunction(()=>document.querySelector('[form="global-account-entry"]')?.disabled===false);
+    assert.equal(loginPosts,1,'Duplicate submit ignored and failure restores retry control');
+    await fillLogin();await loginButton.click();await authPage.locator('[data-user-h-shell]').waitFor();
+    assert.equal(loginPosts,2,'Retry reaches actual authenticated shell');
+    console.log('PASS: actual login form blocks duplicate submit and retries with fresh controls');
+  } finally {releaseLogin();await authPage.close();}
 } finally {
   releaseHistory();
+  releaseBooking();
   server.closeAllConnections();
   await browser.close();
   await new Promise((resolve) => server.close(resolve));

@@ -372,6 +372,30 @@ try {
   const response = await page.goto(base, { waitUntil: 'load', timeout: 25_000 });
   assert.equal(response?.status(), 200, 'Local checked-out User fixture must load');
 
+  const photoSource=accountShell.slice(accountShell.indexOf('const ACCOUNT_PHOTO_LIMIT'),accountShell.indexOf('function accountPhotoOptions'));
+  const photoResult=await page.evaluate(async code=>{
+    const state={account:{profileData:{photo:'old'}}};let writes=[],receiptMode='ok';
+    const funcs=new Function('accountSession','assertAccountSession','accountProfileData','updateGlobalAccount',code+'\nreturn {prepareAccountPhoto,saveAccountPhoto};')(()=>1,()=>{},s=>s.account.profileData,async input=>{writes.push(input.profileData.photo);return{id:'p',profileData:{photo:receiptMode==='ok'?input.profileData.photo:'wrong'}}});
+    const canvas=document.createElement('canvas');canvas.width=1800;canvas.height=1200;
+    const ctx=canvas.getContext('2d'),pixels=ctx.createImageData(1800,1200);
+    let seed=1234567;
+    for(let i=0;i<pixels.data.length;i+=4){for(let c=0;c<3;c++){seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;pixels.data[i+c]=seed&255;}pixels.data[i+3]=255;}
+    ctx.putImageData(pixels,0,0);
+    const large=canvas.toDataURL('image/png'),prepared=await funcs.prepareAccountPhoto(large),decoded=new Image();
+    await new Promise((resolve,reject)=>{decoded.onload=resolve;decoded.onerror=reject;decoded.src=prepared});
+    const small='data:image/png;base64,abc';const unchanged=(await funcs.prepareAccountPhoto(small))===small;
+    receiptMode='bad';let failed=false;try{await funcs.saveAccountPhoto(state,small)}catch{failed=true}
+    const preserved=state.account.profileData.photo==='old';
+    receiptMode='ok';await funcs.saveAccountPhoto(state,small);const uploaded=state.account.profileData.photo===small;
+    await funcs.saveAccountPhoto(state,'');
+    return{largeLen:large.length,preparedLen:prepared.length,ratio:decoded.naturalWidth/decoded.naturalHeight,unchanged,failed,preserved,uploaded,removed:state.account.profileData.photo===''};
+  },photoSource);
+  assert.ok(photoResult.largeLen>5_000_000&&photoResult.preparedLen<=5_000_000);
+  assert.ok(Math.abs(photoResult.ratio-1.5)<.01);
+  for(const field of ['unchanged','failed','preserved','uploaded','removed'])assert.equal(photoResult[field],true,field);
+  console.log('PASS actual image downscale preserves aspect ratio, exact photo receipt and removal');
+
+
   const result = await Promise.race([
     page.evaluate(async () => {
     const { v2Shell } = await import('/ui/v2/shell.js');

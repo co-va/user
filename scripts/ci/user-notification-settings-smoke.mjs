@@ -51,9 +51,9 @@ try{
     });
     await page.route('**/account/platform-state',route=>route.fulfill({
       status:200,contentType:'application/json',
-      body:'{"accepted":true,"document":{"title":"Условия","version":1}}'}));
+      body:'{"accepted":true,"acceptedVersion":1,"document":{"key":"account-terms","title":"Условия","version":1,"content":"Тестовые условия"}}'}));
     await page.route('**/account/push/config',route=>route.fulfill({
-      status:200,contentType:'application/json',body:'{"enabled":false}'}));
+      status:200,contentType:'application/json',body:'{"enabled":false,"publicKey":""}'}));
     await page.evaluate(async()=>{
       const {renderGlobalAccount}=await import('/user/account-shell.js');
       const state={account:{id:'fixture',name:'Тест',email:'fixture@example.com',
@@ -220,36 +220,37 @@ try{
     const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
     await page.route('**/account/contacts/fixture',route=>json(route,contact));
     await page.route('**/account/record-targets',route=>json(route,[{tenantId:'fixture'}]));
-    await page.route('**/account/contacts/fixture/workplaces/space/history',route=>json(route,[
-      {id:'visit',date:viewport.width===320?'2099-12-19':'2026-12-19',from:'19:15',to:'20:15',
-        procedures:[{name:'Стрижка',price:7000,variable:true}],
-        finance:{serviceTotal:7000,planTotal:5600},
-        payment:viewport.width===320?{state:'unpaid',paid:0,due:5600}:{state:'paid',paid:5600,due:0}},
-    ]));
+    const visit={id:'visit',tenantId:'fixture',workplaceId:'space',date:viewport.width===320?'2099-12-19':'2026-12-19',from:'19:15',to:'20:15',
+      procedures:[{name:'Стрижка',price:7000,variable:true}],
+      finance:{serviceTotal:7000,planTotal:5600},
+      payment:viewport.width===320?{state:'unpaid',paid:0,due:5600}:{state:'paid',paid:5600,due:0}};
+    await page.route('**/account/contacts/fixture/workplaces/space/history',route=>json(route,[visit]));
+    await page.route('**/account/records',route=>json(route,[visit]));
+    await page.route('**/account/journal-hidden-records',route=>json(route,{items:[]}));
     let receiptReads=0;
     await page.route('**/account/contacts/fixture/records/visit',async route=>{
       receiptReads++;
       if (viewport.width===320) {
         return route.fulfill({status:404,contentType:'application/json',body:'{"message":"Запись не найдена"}'});
       }
-      return json(route,{createdBy:{role:'professional',displayName:'Александр Волоковых'},createdAt:'2026-12-18T18:49:00Z'});
+      return json(route,{...visit,createdBy:{role:'professional',displayName:'Александр Волоковых'},createdAt:'2026-12-18T18:49:00Z'});
     });
     const payment={direction:'IN',amount:2000,occurredAt:'2026-12-09T15:40:00Z',balanceAfter:2000,
       walletId:'internal-wallet-id',walletName:'Закрытый кошелёк Professional'};
     await page.route('**/account/contacts/fixture/personal-account',route=>json(route,{
-      balance:2000,movements:[{...payment,kind:'funding',...(viewport.width===320?{}:{paymentMethod:'transfer',paymentDestination:'Мой Сбер'})},
-        {...payment,kind:'withdrawal',amount:500,direction:'OUT',occurredAt:'2026-12-08T15:40:00Z',paymentMethod:'cash'}],
-      debts:[{status:'open',outstandingAmount:1500,occurredAt:'2026-12-10T12:00:00Z'}],
+      balance:2000,debtTotal:1500,spendLimitPercent:100,movements:[{...payment,id:'fund-1',kind:'funding',...(viewport.width===320?{}:{paymentMethod:'transfer',paymentDestination:'Мой Сбер'})},
+        {...payment,id:'withdraw-1',kind:'withdrawal',amount:500,direction:'OUT',occurredAt:'2026-12-08T15:40:00Z',paymentMethod:'cash'}],
+      debts:[{id:'debt-1',originalAmount:1500,status:'open',outstandingAmount:1500,occurredAt:'2026-12-10T12:00:00Z'}],
     }));
     await page.route('**/account/contacts/fixture/deposits/dep',route=>json(route,{
-      programName:'Зима 2026',balance:viewport.width===320?69400:29400,
+      depositId:'dep',programName:'Зима 2026',balance:viewport.width===320?69400:29400,
       fundedAmount:viewport.width===320?75000:35000,fundedAt:'2026-12-09T15:40:00Z',
       status:viewport.width===320?'expired':'active',benefitMode:'discount',discountPercent:viewport.width===320?0:20,
       conditionalBenefit:1400,
       terms:{amount:75000,amountMode:'fixed',benefit:'На обслуживание 20%'},
-      history:[{...payment,kind:'deposit-funding',status:'completed',dueToFund:73000},
-        {...payment,kind:'payment',amount:5600,direction:'OUT',status:'completed',occurredAt:'2026-12-08T15:40:00Z'},
-        {...payment,kind:'deposit-benefit',amount:100,status:'completed',occurredAt:'2026-12-07T15:40:00Z'}],
+      history:[{...payment,operationId:'deposit-fund',kind:'deposit-funding',status:'completed',dueToFund:73000},
+        {...payment,operationId:'deposit-spend',kind:'payment',amount:5600,direction:'OUT',status:'completed',occurredAt:'2026-12-08T15:40:00Z'},
+        {...payment,operationId:'deposit-benefit',kind:'deposit-benefit',amount:100,status:'completed',occurredAt:'2026-12-07T15:40:00Z'}],
     }));
     await page.evaluate(async contact=>{
       const {renderGlobalAccount}=await import('/user/account-shell.js');
