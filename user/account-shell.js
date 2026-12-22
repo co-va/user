@@ -12,6 +12,8 @@ import {
   searchGlobalAccountContacts,
   submitAccountConsents,
   updateGlobalAccount,
+  accountSession,
+  assertAccountSession,
   deleteGlobalAccount,
   deleteGlobalAccountRelationship,
 } from '../core/account/index.js';
@@ -785,15 +787,34 @@ function accountProfileData(state) {
     : {};
 }
 
-async function saveAccountPhoto(state, value) {
-  const account = await updateGlobalAccount({
-    profileData: {
-      ...accountProfileData(state),
-      photo: String(value || ''),
-    },
-  });
-  state.account = account;
-  return account;
+const ACCOUNT_PHOTO_LIMIT = 5_000_000;
+async function prepareAccountPhoto(value) {
+  const photo=String(value||'');
+  if(photo.length<=ACCOUNT_PHOTO_LIMIT)return photo;
+  const image=new Image();
+  await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('Не удалось подготовить фото.'));image.src=photo;});
+  const width=image.naturalWidth,height=image.naturalHeight;
+  if(!width||!height)throw new Error('Не удалось подготовить фото.');
+  const canvas=document.createElement('canvas'),context=canvas.getContext('2d');
+  if(!context)throw new Error('Не удалось подготовить фото.');
+  const type=/^data:image\/jpe?g;/i.test(photo)?'image/jpeg':'image/webp';
+  let scale=Math.min(1,1800/Math.max(width,height));
+  for(let attempt=0;attempt<8;attempt++){
+    canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
+    context.drawImage(image,0,0,canvas.width,canvas.height);
+    const prepared=canvas.toDataURL(type,0.9);
+    if(prepared.startsWith('data:image/')&&prepared.length<=ACCOUNT_PHOTO_LIMIT)return prepared;
+    scale*=0.8;
+  }
+  throw new Error('Фото слишком большое. Не удалось уменьшить размер.');
+}
+async function saveAccountPhoto(state,value,session=accountSession()){
+  const photo=await prepareAccountPhoto(value);
+  assertAccountSession(session);
+  const account=await updateGlobalAccount({profileData:{...accountProfileData(state),photo}});
+  assertAccountSession(session);
+  if(typeof account?.profileData?.photo!=='string'||account.profileData.photo!==photo)throw new Error('Сервер не подтвердил сохранение фото.');
+  state.account=account;return account;
 }
 
 
@@ -827,18 +848,20 @@ function openProfileCardEditor(root, state, handlers) {
   }, true);
   const updatePhoto = async (remove) => {
     if (photoPending || save?.disabled) return;
+    const session=accountSession();
     photoPending = true;
     if (save) save.disabled = true;
     if (trigger) trigger.disabled = true;
     try {
       const file = remove ? '' : await selectPhotoFile();
       if (!editor.isConnected || (!remove && !file)) return;
-      await saveAccountPhoto(state, file);
+      assertAccountSession(session);
+      await saveAccountPhoto(state,file,session);
       changed = true;
       if (panel?.isConnected) panel.innerHTML = accountPhotoOptions(state);
       else void handlers.render?.();
     } catch (error) {
-      openNotice({ title: 'Фото не сохранено', message: accountErrorMessage(error, 'Не удалось изменить фото'), action: 'Закрыть', variant: 'technical' });
+      try{assertAccountSession(session);openNotice({title:'Фото не сохранено',message:accountErrorMessage(error,error instanceof Error?error.message:'Не удалось изменить фото'),action:'Закрыть',variant:'technical'});}catch{}
     } finally {
       photoPending = false;
       if (save) save.disabled = false;
@@ -889,14 +912,15 @@ function personalReminderHistoryMarkup() {
 }
 
 async function openPersonalReminderNotice(notice, state, session) {
+  try{assertAccountSession(session);}catch{return null;}
   if (notice.entityType === 'event') {
     await loadAccountEvents().catch(() => []);
-    if (getAccountToken() !== session) return null;
+    try{assertAccountSession(session);}catch{return null;}
     const event = accountEventActions.read(notice.entityId);
     if (event) return openUserEventPreviewS(event);
   } else if (notice.entityType === 'note') {
     await loadAccountNotes().catch(() => []);
-    if (getAccountToken() !== session) return null;
+    try{assertAccountSession(session);}catch{return null;}
     const note = accountNoteActions.read(notice.entityId);
     if (note) return openUserNoteView(note, {
       noteActions: accountNoteActions, targetSource: targetSourceFor(() => state.accountRecords), fromOverview: true,
@@ -910,7 +934,8 @@ async function openPersonalReminderNotice(notice, state, session) {
 }
 
 async function openGlobalAccountControls(root, state) {
-  const session = getAccountToken();
+  const session=accountSession();
+  const current=()=>{try{assertAccountSession(session);return true;}catch{return false;}};
   const existing = root.querySelector('[data-account-controls-modal]');
   if (existing) return existing;
 
@@ -919,7 +944,7 @@ async function openGlobalAccountControls(root, state) {
     getGlobalAccountPlatformState().catch(() => null),
     refreshPersonalReminders(),
   ]);
-  if (getAccountToken() !== session) return null;
+  try{assertAccountSession(session);}catch{return null;}
   const pushSupported = Boolean(notificationState.pushState?.supported && notificationState.pushState?.enabled);
   const pushSubscribed = Boolean(notificationState.pushState?.subscribed);
   const emailAvailable = notificationState.emailState?.unavailable !== true;
@@ -993,15 +1018,15 @@ async function openGlobalAccountControls(root, state) {
   const reminderHistory = layer?.querySelector('[data-user-personal-reminder-history]');
   reminderHistory?.addEventListener('click', async (event) => {
     const target = event.target.closest('[data-user-reminder-notice]');
-    if (!target || target.disabled || getAccountToken() !== session) return;
+    if (!target || target.disabled || !current()) return;
     const notice = personalReminders().find((item) => item.id === target.dataset.userReminderNotice);
     if (!notice) return;
     target.disabled = true;
     try {
       await openPersonalReminderNotice(notice, state, session);
-      if (getAccountToken() === session) await markPersonalRemindersSeen([notice.id]);
+      if (current()) await markPersonalRemindersSeen([notice.id]);
     } finally {
-      if (getAccountToken() === session && reminderHistory.isConnected) {
+      if (current() && reminderHistory.isConnected) {
         reminderHistory.innerHTML = personalReminderHistoryMarkup();
         syncPersonalReminderDot(document.querySelector('[data-user-h-notifications]'));
       }
@@ -1009,6 +1034,7 @@ async function openGlobalAccountControls(root, state) {
   });
 
   layer?.querySelector('[data-account-notification-push]')?.addEventListener('change', async (event) => {
+    if(!current())return;
     const control = event.currentTarget;
     control.disabled = true;
     const status = layer.querySelector('[data-notification-status]');
@@ -1016,17 +1042,18 @@ async function openGlobalAccountControls(root, state) {
     try {
       if (control.checked) await enableWebPush();
       else await disableWebPush();
-      if (status) status.textContent = 'Сохранено.';
+      if (current()&&status) status.textContent = 'Сохранено.';
     } catch (error) {
+      if(!current())return;
       control.checked = !control.checked;
       if (status) status.textContent = accountErrorMessage(error, 'Не удалось изменить Push');
     } finally {
-      control.disabled = !pushSupported;
+      if(current())control.disabled = !pushSupported;
     }
   });
 
   layer?.querySelector('[data-account-platform-document]')?.addEventListener('click', () => {
-    if (!platformDocument) return;
+    if (!current()||!platformDocument) return;
     openDocumentViewer({
       title: platformDocument.title || 'Условия использования учетной записи',
       version: platformDocument.version || 1,
@@ -1035,7 +1062,7 @@ async function openGlobalAccountControls(root, state) {
   });
 
   layer?.querySelector('[data-account-platform-privacy]')?.addEventListener('click', () => {
-    if (!privacyPolicy) return;
+    if (!current()||!privacyPolicy) return;
     openDocumentViewer({
       title: privacyPolicy.title || 'Политика обработки персональных данных',
       version: privacyPolicy.version || 1,
@@ -1047,6 +1074,7 @@ async function openGlobalAccountControls(root, state) {
 }
 
 function confirmDeleteAccount(state, handlers) {
+  const session=accountSession();
   const content = `<div class="form-grid">
     <div class="muted">Все действующие согласия будут отозваны. Профиль станет недоступен, исторические данные сохранятся.</div>
     <div class="modal-actions">
@@ -1057,12 +1085,15 @@ function confirmDeleteAccount(state, handlers) {
   const layer = mountModal(document.body, modal(content, { variant: 'x', title: 'Удалить профиль' }));
   layer?.querySelector('[data-account-delete-cancel]')?.addEventListener('click', () => layer.v2Close?.());
   layer?.querySelector('[data-account-delete-confirm]')?.addEventListener('click', async (event) => {
+    if(event.currentTarget.disabled)return;
+    try{assertAccountSession(session);}catch{return;}
     event.currentTarget.disabled = true;
     try {
       await deleteGlobalAccount();
       layer.v2Close?.();
       handlers.onLogout?.();
     } catch (error) {
+      try{assertAccountSession(session);}catch{return;}
       event.currentTarget.disabled = false;
       openNotice({
         title: 'Профиль не удалён',

@@ -16,7 +16,7 @@ import {
   v2ListEntry,
   viewNavigation,
 } from '../ui/user-ui.js';
-import { accountRequest, getAccountToken } from '../core/account/index.js';
+import { accountRequest, accountSession, assertAccountSession } from '../core/account/index.js';
 import { markPersonalEntitySeen } from '../core/notifications/personal-reminders.js';
 import { getServiceUnseenState, hideJournalRecord, journalHiddenSnapshot, loadDeletedRecordHistory, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { setViewNotification } from '../ui/view-navigation/view-navigation.js';
@@ -247,7 +247,7 @@ function openUserRecord(record, { openReceipt, appearance, hydrate } = {}) {
     confirmRemoval({
       title: 'Скрыть уведомление?', actionLabel: 'Скрыть', failureTitle: 'Не удалось скрыть уведомление',
       message: 'Оно больше не появится в твоём журнале и истории.',
-      onConfirm: () => hideJournalRecord(tenantId, id),
+      onConfirm: () => {assertAccountSession(session);return hideJournalRecord(tenantId,id);},
       onRemoved: () => {
         layer.v2Close?.();
         window.dispatchEvent(new CustomEvent('cova:user-record-hidden', { detail: { tenantId, recordId: id } }));
@@ -725,18 +725,25 @@ function userRecordReminderPath(record) {
   return `/account/contacts/${encodeURIComponent(String(record.tenantId))}/records/${encodeURIComponent(recordId(record))}/personal-reminder`;
 }
 
+function validReminderOffsets(value){return Array.isArray(value)&&value.length<=10&&new Set(value).size===value.length&&value.every(minutes=>Number.isInteger(minutes)&&minutes>=0&&minutes<=365*24*60);}
+function validRecordReminderState(value){
+  const reminder=value?.reminder,disabled=reminder?.disabledOffsetsMinutes===undefined?[]:reminder.disabledOffsetsMinutes;
+  return typeof value?.canEdit==='boolean'&&typeof reminder?.enabled==='boolean'&&reminder.annual===false&&typeof reminder.timeZone==='string'&&reminder.timeZone.trim()&&validReminderOffsets(reminder.offsetsMinutes)&&validReminderOffsets(disabled)&&disabled.every(minutes=>reminder.offsetsMinutes.includes(minutes));
+}
+function sameReminderOffsets(left,right){const a=left||[],b=right||[];return validReminderOffsets(a)&&validReminderOffsets(b)&&a.length===b.length&&a.every(minutes=>b.includes(minutes));}
 async function openUserRecordReminder(record, pending = null) {
-  const token = getAccountToken();
-  if (!token || !recordId(record) || !record?.tenantId) return;
+  const session=accountSession();
+  if (!session.token || !recordId(record) || !record?.tenantId) return;
   const path = userRecordReminderPath(record);
   try {
     const current = await (pending || accountRequest(path, { auth: true }, 'Не удалось загрузить напоминание.'));
-    if (getAccountToken() !== token) return;
+    assertAccountSession(session);
+    if(!validRecordReminderState(current))throw new Error('Не удалось загрузить напоминание.');
     if (current?.canEdit !== true) return openNotice({ title: 'Напоминание', message: 'Уже поздно менять напоминание об этом визите.' });
     openPersonalReminderEditor({
       kind: 'record', initial: current.reminder, date: String(record.date || '').slice(0, 10), from: record.from,
       save: async (reminder) => {
-        if (getAccountToken() !== token) throw new Error('Войди снова, чтобы сохранить напоминание.');
+        assertAccountSession(session);
         const result = await accountRequest(path, {
           auth: true, method: 'PUT',
           body: JSON.stringify({ reminder: {
@@ -744,11 +751,13 @@ async function openUserRecordReminder(record, pending = null) {
             disabledOffsetsMinutes: reminder.disabledOffsetsMinutes,
           } }),
         }, 'Не удалось сохранить напоминание.');
-        return result?.reminder;
+        assertAccountSession(session);
+        if(!validRecordReminderState(result)||result.reminder.enabled!==reminder.enabled||!sameReminderOffsets(result.reminder.offsetsMinutes,reminder.offsetsMinutes)||!sameReminderOffsets(result.reminder.disabledOffsetsMinutes,reminder.disabledOffsetsMinutes))throw new Error('Сервер не подтвердил сохранение напоминания.');
+        return result.reminder;
       },
     });
   } catch (error) {
-    if (getAccountToken() === token) openNotice({ title: 'Напоминание', message: String(error?.message || 'Не удалось загрузить напоминание.') });
+    try{assertAccountSession(session);openNotice({ title: 'Напоминание', message: String(error?.message || 'Не удалось загрузить напоминание.') });}catch{}
   }
 }
 
@@ -761,19 +770,18 @@ export function openUserRecordActions(control, item, { canRemove = false, canRep
     ${canRemove ? '<button type="button" class="user-h-option is-danger" data-history-action="delete">Убрать из списка</button>' : ''}
   `, { minWidth: 188, list: true, clipRoot });
   if (!panel) return;
-  const token = getAccountToken();
-  const pending = token && canRemind
+  const session=accountSession();
+  const pending = session.token && canRemind
     ? accountRequest(userRecordReminderPath(item), { auth: true }, 'Не удалось загрузить напоминание.') : null;
   pending?.then((current) => {
-    if (getAccountToken() === token && panel.isConnected) {
-      paintReminderIndicator(panel.querySelector('[data-history-action="remind"]'), current?.reminder?.enabled ?? null);
-    }
+    try{assertAccountSession(session);if(panel.isConnected&&validRecordReminderState(current))paintReminderIndicator(panel.querySelector('[data-history-action="remind"]'),current.reminder.enabled);}catch{}
   }, () => {});
   panel.querySelector('button')?.focus({ preventScroll: true });
   panel.addEventListener('click', (click) => {
     const action = click.target.closest('[data-history-action]')?.dataset.historyAction;
     if (!action) return;
     panel.closePicker();
+    try{assertAccountSession(session);}catch{return;}
     if (action === 'repeat' && canRepeat) {
       beforeRepeat?.();
       return repeatUserRecord(item);

@@ -1,9 +1,10 @@
-import { getAccountToken } from './index.js';
+import { accountSession } from './index.js';
 
 // One session boundary for every account-scoped in-memory collection.
 // A stale response may complete, but it cannot repopulate another account.
 export function createAccountCacheScope(onReset) {
   let token = null;
+  let revision = null;
   let epoch = 0;
 
   const reset = () => {
@@ -13,22 +14,20 @@ export function createAccountCacheScope(onReset) {
 
   if (typeof window !== 'undefined') {
     window.addEventListener('user:auth-logout', () => {
-      token = null;
+      token = null;revision=null;
       reset();
     });
   }
 
   return {
     current() {
-      const nextToken = getAccountToken();
-      if (nextToken !== token) {
-        token = nextToken;
-        reset();
-      }
-      return { token, epoch };
+      const next=accountSession();
+      if(next.token!==token||next.revision!==revision){token=next.token;revision=next.revision;reset();}
+      return {token,revision,epoch};
     },
     matches(snapshot) {
-      return snapshot?.token === getAccountToken() && snapshot?.epoch === epoch;
+      const next=accountSession();
+      return snapshot?.token===next.token&&snapshot?.revision===next.revision&&snapshot?.epoch===epoch;
     },
   };
 }

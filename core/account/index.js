@@ -250,6 +250,8 @@ export async function updateGlobalAccount(data) {
   );
   assertAccountSession(session);
   requireAccountPayload(account,value=>validAccountIdentity(value)&&(globalAccountCacheToken!==session.token||!globalAccountCache?.id||value.id===globalAccountCache.id),'Сервер не подтвердил обновление аккаунта');
+  if(accountObject(data?.profileData)&&Object.hasOwn(data.profileData,'photo')&&typeof data.profileData.photo==='string')
+    requireAccountPayload(account,value=>value?.profileData?.photo===data.profileData.photo,'Сервер не подтвердил сохранение фото.');
   globalAccountCacheToken = session.token;
   globalAccountCache = account;
   return account;

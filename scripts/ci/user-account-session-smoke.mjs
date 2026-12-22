@@ -19,6 +19,8 @@ let invalidSeenReceipt=false;
 let invalidHideReceipt=false;
 let ownerReceiptMode='ok', bookingReceipt=null;
 let financeReceipt={},authReceiptMode=false,authReceipt={};
+let personalReminderPayload={},personalSeenReceipt={},recordReminderReceipt={},recordWrites=0;
+let calendarTest=false,calendarReceipt={},calendarSyncs=0;const calendarHeld=[];
 let pushMode='ok',pushSubscribed=true,pushDeleteCalls=0,pushSaveCalls=0; const pushEndpoint='https://push.invalid/test';
 const response = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type':'application/json' },
@@ -29,6 +31,10 @@ globalThis.fetch = async (url, options = {}) => {
   const method = options.method || 'GET';
   const key = [token, method, path].join(':');
   counts.set(key, (counts.get(key) || 0) + 1);
+  if(path==='/account/contacts/t/records/r/reminder'){if(method==='PUT')recordWrites++;return response(recordReminderReceipt);}
+  if(path==='/account/personal-reminders'&&method==='GET')return response(personalReminderPayload);
+  if(path==='/account/personal-reminders/seen'&&method==='POST')return response(personalSeenReceipt);
+  if(calendarTest&&path.startsWith('/account/calendar')){if(path==='/account/calendar/sync'){calendarSyncs++;return await new Promise(resolve=>calendarHeld.push(resolve));}return response(calendarReceipt);}
   if(path==='/account/push/config')return response({enabled:true,publicKey:'dGVzdA'});
   if(path==='/account/push/subscription'&&method==='GET')return response({subscribed:pushSubscribed,enabled:true});
   if(path==='/account/push/subscription'&&method==='PUT'){pushSaveCalls++;if(pushMode==='malformed-save')return response({});if(pushMode==='wrong-save')return response({subscribed:true,endpoint:'https://other.invalid'});pushSubscribed=true;return response({subscribed:true,endpoint:pushEndpoint});}
@@ -357,3 +363,42 @@ holdRegistration=false;await webPush.disableWebPush();assert.equal(unsubscribeCa
 pushMode='malformed-save';await assert.rejects(webPush.enableWebPush(),/не подтвердил Push/);assert.equal(webPush.webPushOptedOut(),true,'prior manual opt-out restored after failed enable');pushMode='ok';await webPush.enableWebPush();assert.equal(webPush.webPushOptedOut(),false);assert.equal(pushSubscribed,true);
 Notification.permission='denied';pushMode='delete-fail';await assert.rejects(webPush.syncWebPush(),/server offline/);assert.equal(unsubscribeCalls,1);assert.equal(pushSubscribed,true);pushMode='ok';const denied=await webPush.syncWebPush();assert.equal(denied.subscribed,false);assert.equal(unsubscribeCalls,2);assert.equal(pushSubscribed,false);
 console.log('PASS Push receipts, failed disable preserves actual state, prior manual opt-out, same-token logout, denied cleanup');
+
+calendarTest=true;use('calendar-A');const calendars=await import('../../core/calendar-sync/account.js');let navigated='';window.location={assign:url=>{navigated=url;}};
+calendarReceipt={};await assert.rejects(calendars.getAccountCalendarStatus(),/Не удалось/);
+calendarReceipt={url:'https://evil.invalid/o/oauth2/v2/auth'};await assert.rejects(calendars.beginGoogleCalendarConnection(),/не вернул/);assert.equal(navigated,'');
+calendarReceipt={url:'https://accounts.google.com/o/oauth2/v2/auth?fixture=true'};await calendars.beginGoogleCalendarConnection();assert.equal(navigated,calendarReceipt.url);
+const google={provider:'google',available:true,connected:false,exportCalendarId:'',calendars:[],platformEnabled:true};const yandex={provider:'yandex',available:true,connected:false,exportCalendarId:'',calendars:[],platformEnabled:true};
+calendarReceipt={google,yandex};assert.deepEqual(await calendars.getAccountCalendarStatus(),calendarReceipt);await assert.rejects(calendars.connectYandexCalendar({login:'fixture',password:'fake'}),/не подтвердил/);
+calendarReceipt={google,yandex:{...yandex,connected:true,exportCalendarId:'cal',calendars:[{id:'cal',name:'Календарь',enabled:true,writable:true,primary:true,export:true}]}};
+assert.deepEqual(await calendars.connectYandexCalendar({login:'fixture',password:'fake'}),calendarReceipt);assert.deepEqual(await calendars.setAccountCalendarExport('yandex','cal'),calendarReceipt);await assert.rejects(calendars.setAccountCalendarExport('yandex','other'),/не подтвердил/);await assert.rejects(calendars.disconnectAccountCalendar('yandex'),/не подтвердил/);calendarReceipt={google,yandex};assert.deepEqual(await calendars.disconnectAccountCalendar('yandex'),calendarReceipt);
+let oldCalendar=calendars.syncAccountCalendars();const rejectedCalendar=assert.rejects(oldCalendar,/Сеанс изменился/);assert.equal(calendarSyncs,1);account.clearAccount();await loginAs('calendar-A');let freshCalendar=calendars.syncAccountCalendars();assert.equal(calendarSyncs,2);calendarHeld[1](response({connected:1,synced:1,errors:[]}));await freshCalendar;calendarHeld[0](response({connected:1,synced:1,errors:[]}));await rejectedCalendar;assert.equal((await calendars.syncAccountCalendars()).skipped,true);
+await loginAs('calendar-B');let nextCalendar=calendars.syncAccountCalendars();calendarHeld[2](response({}));await assert.rejects(nextCalendar,/не подтвердил/);nextCalendar=calendars.syncAccountCalendars();calendarHeld[3](response({connected:1,synced:0,errors:[{provider:'google',message:'failed'}]}));await nextCalendar;nextCalendar=calendars.syncAccountCalendars();calendarHeld[4](response({connected:1,synced:1,errors:[]}));await nextCalendar;assert.equal(calendarSyncs,5);
+console.log('PASS calendar status and exact mutation acknowledgement, OAuth origin, independent session sync and partial failure retry');
+
+await loginAs('reminder-same-token');const reminders=await import('../../core/notifications/personal-reminders.js');
+const reminderNotice={id:'11111111-1111-1111-1111-111111111111',entityType:'event',entityId:'e',title:'Тест',createdAt:'2026-12-22'};personalReminderPayload={items:[reminderNotice]};await reminders.refreshPersonalReminders();assert.equal(reminders.personalReminders().length,1);await reminders.markPersonalRemindersSeen([reminderNotice.id]);assert.equal(reminders.personalReminders()[0].readAt,'');personalSeenReceipt={ok:true};await reminders.markPersonalRemindersSeen([reminderNotice.id]);assert.ok(reminders.personalReminders()[0].readAt);
+const realNow=Date.now;try{Date.now=()=>realNow()+60_000;personalReminderPayload={};await reminders.refreshPersonalReminders();assert.equal(reminders.personalReminders().length,1);}finally{Date.now=realNow;}
+account.clearAccount();await loginAs('reminder-same-token');assert.deepEqual(reminders.personalReminders(),[]);
+console.log('PASS personal reminder malformed read and seen receipt, same-token logout');
+await loginAs('user-seen-same-token');const sameSeenKey='user-seen-same-token:GET:/account/service-unseen';const staleSeen=hidden.refreshServiceUnseen();const staleResolve=held.get(sameSeenKey);account.clearAccount();await loginAs('user-seen-same-token');assert.equal(hidden.getServiceUnseenState().total,0);const freshSeen=hidden.refreshServiceUnseen();const freshResolve=held.get(sameSeenKey);assert.notEqual(staleResolve,freshResolve);freshResolve(response({items:[notice]}));await freshSeen;staleResolve(response({items:[other]}));await staleSeen;assert.deepEqual(hidden.getServiceUnseenState().items.map(i=>i.id),[notice.id]);
+console.log('PASS same-token service unseen requests isolate old session');
+authReceiptMode=true;use('photo-receipt');authReceipt={id:'photo-A',profileData:{photo:'old'}};await account.getGlobalAccount();authReceipt={id:'photo-A',profileData:{photo:'bad-truncated'}};await assert.rejects(account.updateGlobalAccount({profileData:{photo:'new'}}),/не подтвердил сохранение фото/);assert.equal((await account.getGlobalAccount()).profileData.photo,'old');authReceipt={id:'photo-A',profileData:{photo:''}};assert.deepEqual(await account.updateGlobalAccount({profileData:{photo:''}}),authReceipt);
+console.log('PASS mismatched photo receipt preserves prior known cache; explicit removal confirmed');
+
+authReceiptMode=false;await loginAs('record-reminder-token');
+const {readFile:readReminderSource}=await import('node:fs/promises');
+const journalSource=await readReminderSource(new URL('../../user/journal.js',import.meta.url),'utf8');
+const reminderSource=journalSource.slice(journalSource.indexOf('function validReminderOffsets'),journalSource.indexOf('export function openUserRecordActions'));
+let reminderEditor=null,reminderNotices=[];
+const openReminder=new Function('accountSession','assertAccountSession','recordId','userRecordReminderPath','accountRequest','openNotice','openPersonalReminderEditor',reminderSource+'\nreturn openUserRecordReminder;')(account.accountSession,account.assertAccountSession,r=>r.id,()=>'/account/contacts/t/records/r/reminder',account.accountRequest,n=>reminderNotices.push(n),opts=>{reminderEditor=opts;});
+const reminderRecord={id:'r',tenantId:'t',date:'2027-01-01',from:'12:00'};
+const reminderValid={enabled:true,offsetsMinutes:[1440,60],disabledOffsetsMinutes:[60],annual:false,timeZone:'Europe/Moscow'};
+recordReminderReceipt={};await openReminder(reminderRecord);assert.equal(reminderEditor,null);assert.match(reminderNotices.at(-1).message,/Не удалось загрузить/);
+recordReminderReceipt={canEdit:false,reminder:reminderValid};await openReminder(reminderRecord);assert.equal(reminderEditor,null);assert.match(reminderNotices.at(-1).message,/Уже поздно/);
+recordReminderReceipt={canEdit:true,reminder:reminderValid};await openReminder(reminderRecord);assert.ok(reminderEditor);
+recordReminderReceipt={reminder:{}};await assert.rejects(reminderEditor.save(reminderValid),/не подтвердил/);
+recordReminderReceipt={canEdit:true,reminder:{...reminderValid,offsetsMinutes:[60,1440]}};assert.deepEqual(await reminderEditor.save(reminderValid),recordReminderReceipt.reminder);
+recordReminderReceipt={canEdit:true,reminder:{...reminderValid,disabledOffsetsMinutes:[]}};await assert.rejects(reminderEditor.save(reminderValid),/не подтвердил/);
+const beforeReminderWrites=recordWrites;account.clearAccount();await loginAs('record-reminder-token');await assert.rejects(reminderEditor.save(reminderValid),/Сеанс изменился/);assert.equal(recordWrites,beforeReminderWrites);
+console.log('PASS actual record reminder editor validates state, exact offsets and account session');

@@ -1,4 +1,4 @@
-import { accountRequest, getAccountToken } from '../account/index.js';
+import { accountRequest, accountSession, assertAccountSession } from '../account/index.js';
 import { createAccountCacheScope } from '../account/session-cache.js';
 import { publishServiceUnseen } from './app-badge.js';
 
@@ -160,7 +160,7 @@ function removeSeenLocally(ids, tenantId) {
 }
 
 export async function markRecordsSeen(ids, { force = false, tenantId = '' } = {}) {
-  const token = getAccountToken();
+  const session=accountSession();const token=session.token;
   if (!token) return false;
   const tenant = text(tenantId), requested = recordIds(ids);
   if (!requested.length) return true;
@@ -176,21 +176,21 @@ export async function markRecordsSeen(ids, { force = false, tenantId = '' } = {}
     const results = await Promise.all([...groups].map(([key, group]) => markRecordsSeen(group, { force, tenantId: key })));
     return handled === requested.length && results.every(Boolean);
   }
-  const values = requested.filter(id => !seenInFlight.has(JSON.stringify([token, tenant, id])));
+  const values = requested.filter(id => !seenInFlight.has(JSON.stringify([token, session.revision, tenant, id])));
   if (!values.length) return true;
   const items = getServiceUnseenState().items.filter(item => text(item.tenantId) === tenant && item.recordIds.some(id => values.includes(id)));
   if (!items.length && !force) return true;
-  const keys = values.map(id => JSON.stringify([token, tenant, id]));
+  const keys = values.map(id => JSON.stringify([token, session.revision, tenant, id]));
   keys.forEach(key => seenInFlight.add(key));
   try {
     const acknowledgement = await accountRequest('/account/service-unseen/seen', {
       auth: true, method: 'POST', body: JSON.stringify({ tenantId: tenant, recordIds: values }),
     }, 'Не удалось отметить уведомления прочитанными');
-    if (getAccountToken() !== token) return false;
+    assertAccountSession(session);
     if (acknowledgement?.tenantId!==tenant || !Number.isInteger(acknowledgement?.seen) || acknowledgement.seen<0
       || !Array.isArray(acknowledgement.recordIds) || acknowledgement.recordIds.length!==values.length
       || new Set(acknowledgement.recordIds).size!==values.length || !values.every(id=>acknowledgement.recordIds.includes(id))) return false;
-    if (refreshAcknowledged?.token === token) values.forEach(id => refreshAcknowledged.ids.add(seenKey(tenant, id)));
+    if (refreshAcknowledged?.token===token&&refreshAcknowledged.revision===session.revision) values.forEach(id => refreshAcknowledged.ids.add(seenKey(tenant, id)));
     removeSeenLocally(values, tenant);
     return true;
   } catch { return false; }
@@ -207,25 +207,28 @@ function publish(items) {
 }
 
 export async function refreshServiceUnseen() {
-  const token = getAccountToken();
+  const session=accountSession();const token=session.token;
   if (!token) {
     if (getServiceUnseenState().total) publish([]);
     return;
   }
-  if (refreshBusy) {
+  if (refreshBusy&&refreshAcknowledged?.token===token&&refreshAcknowledged.revision===session.revision) {
     refreshQueued = true;
     return;
   }
-  refreshBusy = true;
-  const acknowledged = new Set();
-  refreshAcknowledged = { token, ids: acknowledged };
+  refreshBusy=true;refreshQueued=false;
+  const acknowledged=new Set();
+  const active={token,revision:session.revision,ids:acknowledged};
+  refreshAcknowledged=active;
   try {
     const payload = await accountRequest('/account/service-unseen', { auth: true }, 'Не удалось обновить сервисные уведомления');
-    if (payload && Array.isArray(payload.items) && getAccountToken() === token)
+    assertAccountSession(session);
+    if (payload && Array.isArray(payload.items))
       publish(normalizeAccountItems(payload).filter(item=>!item.recordIds.some(id=>acknowledged.has(seenKey(item.tenantId,id)))));
   } catch {
     // Notifications must never block the User application.
   } finally {
+    if(refreshAcknowledged!==active)return;
     refreshAcknowledged = null;
     refreshBusy = false;
     if (refreshQueued) {
