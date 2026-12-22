@@ -134,12 +134,13 @@ const server = createServer(async (req, res) => {
       date: input.date, from: input.from, to: '10:00',
       finance: { planTotal: 5600, discountTotal: 1400, serviceTotal: 7000 },
       procedures: [{ name: 'Стрижка', duration: 60, cost: 7000 }] };
-    return send(res, { ...bookedFixture, recordId: bookedFixture.id });
+    return send(res, { ...bookedFixture, recordId: bookedFixture.id, recordIds:[bookedFixture.id] });
   }
   if (path === '/account/professionals/own-pro/records' && req.method === 'POST') {
     let body = ''; for await (const chunk of req) body += chunk;
     participantWrites.push(JSON.parse(body));
-    return send(res, { recordIds: participantWrites.at(-1).participants.map((_, i) => 'fixture-participant-' + i) });
+    const recordIds=participantWrites.at(-1).participants.map((_, i) => 'fixture-participant-' + i);
+    return send(res, {recordId:recordIds[0],recordIds});
   }
   if (path === '/account/contacts/own-pro/record-context') return send(res, {
     workplaces: [{ key: 'studio', name: 'Бьюти тория' }, ...(multipleBookingWorkplaces ? [{ key: 'other-studio', name: 'Фея' }] : [])],
@@ -167,7 +168,7 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/account/events/perf-event' && req.method === 'DELETE') {
     eventDeleted = true;
-    return send(res, {});
+    return send(res, {ok:true});
   }
   if (path === '/account/events') return send(res, eventDeleted ? [] : [
     { id: 'perf-event', date: '2026-10-27', from: '09:30', to: '10:00', title: 'Консультация', color: '#FFFF00' },

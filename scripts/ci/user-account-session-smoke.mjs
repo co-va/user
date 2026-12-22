@@ -17,6 +17,7 @@ const held = new Map();
 const seenCalls=[];
 let invalidSeenReceipt=false;
 let invalidHideReceipt=false;
+let ownerReceiptMode='ok', bookingReceipt=null;
 const response = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type':'application/json' },
 });
@@ -55,18 +56,21 @@ globalThis.fetch = async (url, options = {}) => {
   if (token === 'user-C' && method === 'GET' && ['/account/events','/account/notes'].includes(path)) {
     return await new Promise((resolve) => held.set(path, resolve));
   }
+  if(token.startsWith('owner-receipt-')&&method==='GET'&&['/account/events','/account/notes'].includes(path))return response(ownerReceiptMode==='bad'?{}:[]);
   if (method === 'GET' && path === '/account/events')
     return response([{id:token+'-event',date:'2026-11-13',from:'12:00',to:'13:00',title:'Событие '+token}]);
   if (method === 'GET' && path === '/account/notes')
     return response([{id:token+'-note',date:'2026-11-13',title:'Заметка '+token}]);
   if (method === 'PUT' && path.startsWith('/account/events/')) {
     const body=JSON.parse(options.body);
-    return response(body.event);
+    return response(token.startsWith('owner-receipt-')&&ownerReceiptMode==='bad'?{}:token.startsWith('owner-receipt-')&&ownerReceiptMode==='wrong'?{...body.event,id:'foreign'}:body.event);
   }
   if (method === 'PUT' && path.startsWith('/account/notes/')) {
     const body=JSON.parse(options.body);
-    return response(body.note);
+    return response(token.startsWith('owner-receipt-')&&ownerReceiptMode==='bad'?{}:token.startsWith('owner-receipt-')&&ownerReceiptMode==='wrong'?{...body.note,id:'foreign'}:body.note);
   }
+  if(method==='DELETE'&&(path.startsWith('/account/events/')||path.startsWith('/account/notes/')))return response(token.startsWith('owner-receipt-')&&ownerReceiptMode==='bad'?{}:{ok:true});
+  if(method==='POST'&&['/account/contacts/test/records','/account/professionals/test/records'].includes(path))return response(bookingReceipt);
   return response({});
 };
 
@@ -278,3 +282,17 @@ let partial;let merged=account.getGlobalContactWorkplaceHistory('tenant','place'
 assert.deepEqual(partial.map(x=>x.id),['future','completed']);assert.equal(partial.find(x=>x.id==='completed').payment.state,'paid');
 merged=account.getGlobalContactWorkplaceHistory('tenant','place');held.get(historyKey)(response([{id:'fresh',tenantId:'tenant',workplaceId:'place',date:'2027-02-01'}]));assert.deepEqual((await merged).map(x=>x.id),['fresh','completed']);
 console.log('PASS history malformed/transient failure explicit, scoped fresh data retained, successful retry complete');
+
+for(const [kind,owner,suffix] of [['event',events,'Event'],['note',notes,'Note']]){
+ use('owner-receipt-'+kind); const actions=owner['account'+suffix+'Actions'];const id=actions.newId();const get=owner['getAccount'+suffix+'s'],load=owner['loadAccount'+suffix+'s'];
+ ownerReceiptMode='bad';await assert.rejects(actions.create({id,title:'Тест'}),/Сервер не подтвердил/);assert.equal(get().length,0);
+ ownerReceiptMode='ok';assert.equal((await actions.create({id,title:'Тест'})).id,id);assert.equal(get().length,1);
+ ownerReceiptMode='wrong';await assert.rejects(actions.update(id,{title:'Changed'}),/Сервер не подтвердил/);assert.equal(get()[0].title,'Тест');
+ ownerReceiptMode='bad';await assert.rejects(actions.remove(id),/Сервер не подтвердил/);assert.equal(get().length,1);await assert.rejects(load({force:true}),/Не удалось загрузить/);assert.equal(get().length,1);
+ ownerReceiptMode='ok';await actions.remove(id);assert.equal(get().length,0);
+}
+const bookingApi=await import('../../core/record/platform-api.js');use('booking-receipt');bookingReceipt={};await assert.rejects(bookingApi.createContactRecord('test',{}),bookingApi.UnconfirmedRecordCreation);await assert.rejects(bookingApi.createParticipantRecord('test',{}),bookingApi.UnconfirmedRecordCreation);
+bookingReceipt={recordId:'r',recordIds:['other']};await assert.rejects(bookingApi.createContactRecord('test',{}),bookingApi.UnconfirmedRecordCreation);
+bookingReceipt={recordId:'r',recordIds:['r','r']};await assert.rejects(bookingApi.createParticipantRecord('test',{}),bookingApi.UnconfirmedRecordCreation);
+bookingReceipt={recordId:'r',recordIds:['r']};assert.deepEqual(await bookingApi.createContactRecord('test',{}),bookingReceipt);bookingReceipt={recordId:'r',recordIds:['r','s']};assert.deepEqual(await bookingApi.createParticipantRecord('test',{}),bookingReceipt);
+console.log('PASS event/note write/delete receipts and record-list validation; valid self/group receipts unchanged');

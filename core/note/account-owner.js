@@ -83,7 +83,8 @@ export async function loadAccountNotes({ force = false } = {}) {
     .then((payload) => {
       if (!sessionScope.matches(scope)) return [];
       if (changesWhileLoading !== changes) return getAccountNotes();
-      const fresh = new Map((Array.isArray(payload) ? payload : []).map(normalize).filter((item) => item.id).map((item) => [item.id, item]));
+      if (!Array.isArray(payload)) throw new Error('Не удалось загрузить заметки.');
+      const fresh = new Map(payload.map(normalize).filter((item) => item.id).map((item) => [item.id, item]));
       for (const [id, note] of changes) {
         if (note) fresh.set(id, note);
         else fresh.delete(id);
@@ -121,6 +122,7 @@ export async function createAccountNote(input = {}) {
     'Сервер не подтвердил сохранение заметки.',
   );
   if (!sessionScope.matches(scope)) throw new Error('Сессия изменилась.');
+  if(saved?.id!==note.id)throw new Error('Сервер не подтвердил сохранение заметки.');
   loaded = true;
   return replaceRow(saved);
 }
@@ -148,6 +150,7 @@ export async function updateAccountNote(id, patch = {}) {
     'Сервер не подтвердил сохранение заметки.',
   );
   if (!sessionScope.matches(scope)) throw new Error('Сессия изменилась.');
+  if(saved?.id!==note.id)throw new Error('Сервер не подтвердил сохранение заметки.');
   loaded = true;
   return replaceRow(saved);
 }
@@ -156,12 +159,13 @@ export async function removeAccountNote(id) {
   const scope = sessionScope.current();
   const key = String(id || '');
   if (!key) return false;
-  await accountRequest(
+  const receipt=await accountRequest(
     `/account/notes/${encodeURIComponent(key)}`,
     { auth: true, method: 'DELETE' },
     'Не удалось удалить заметку.',
   );
   if (!sessionScope.matches(scope)) throw new Error('Сессия изменилась.');
+  if(receipt?.ok!==true)throw new Error('Сервер не подтвердил удаление заметки.');
   rows = rows.filter((item) => item.id !== key);
   changesWhileLoading?.set(key, null);
   loaded = true;
@@ -169,6 +173,7 @@ export async function removeAccountNote(id) {
 }
 
 export const accountNoteActions = {
+  newId:noteId,
   read: getAccountNote,
   create: createAccountNote,
   update: updateAccountNote,

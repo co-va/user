@@ -464,9 +464,9 @@ try {
   for (const [kind,module,fn,actions] of [['event','/user/event-create.js','createUserEventFlow','eventActions'],['note','/user/note-create.js','createUserNoteFlow','noteActions']]) {
     await page.evaluate(async ({module,fn,actions})=>{
       const m=await import(module);
-      window.__createWrites=0;
+      window.__createWrites=0;window.__createInput=null;
       const held=new Promise(resolve=>{window.__releaseCreate=resolve;});
-      window.__creationOwner=m[fn]({date:'2026-11-07',timeHint:'10:00',[actions]:{create:async()=>{window.__createWrites++;await held;return {id:'test'};}}});
+      window.__creationOwner=m[fn]({date:'2026-11-07',timeHint:'10:00',[actions]:{newId:()=>fn+'-draft',create:async(input)=>{window.__createWrites++;window.__createInput=input;await held;return {id:input.id};}}});
     },{module,fn,actions});
     const editor=page.locator('[data-user-'+kind+'-create]');
     await editor.locator('[name="title"]').fill('Тест');
@@ -477,6 +477,7 @@ try {
     assert.equal(await page.evaluate(()=>window.__creationOwner.isOpen()),true);
     await button.evaluate(node=>node.dispatchEvent(new MouseEvent('click',{bubbles:true})));
     assert.equal(await page.evaluate(()=>window.__createWrites),1);
+    assert.equal(await page.evaluate(()=>window.__createInput.id),fn+'-draft');
     await page.evaluate(()=>window.__releaseCreate());
     await editor.waitFor({state:'detached'});
   }

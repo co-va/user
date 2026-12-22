@@ -78,7 +78,8 @@ export async function loadAccountEvents({ force = false } = {}) {
     .then((payload) => {
       if (!sessionScope.matches(scope)) return [];
       if (changesWhileLoading !== changes) return getAccountEvents();
-      const fresh = new Map((Array.isArray(payload) ? payload : []).map(normalize).filter((item) => item.id).map((item) => [item.id, item]));
+      if (!Array.isArray(payload)) throw new Error('Не удалось загрузить события.');
+      const fresh = new Map(payload.map(normalize).filter((item) => item.id).map((item) => [item.id, item]));
       for (const [id, event] of changes) {
         if (event) fresh.set(id, event);
         else fresh.delete(id);
@@ -116,6 +117,7 @@ export async function createAccountEvent(input = {}) {
     'Сервер не подтвердил сохранение события.',
   );
   if (!sessionScope.matches(scope)) throw new Error('Сессия изменилась.');
+  if(saved?.id!==event.id)throw new Error('Сервер не подтвердил сохранение события.');
   loaded = true;
   const result = replaceRow(saved);
   syncCalendars();
@@ -137,6 +139,7 @@ export async function updateAccountEvent(id, patch = {}) {
     'Сервер не подтвердил сохранение события.',
   );
   if (!sessionScope.matches(scope)) throw new Error('Сессия изменилась.');
+  if(saved?.id!==event.id)throw new Error('Сервер не подтвердил сохранение события.');
   loaded = true;
   const result = replaceRow(saved);
   syncCalendars();
@@ -147,12 +150,13 @@ export async function removeAccountEvent(id) {
   const scope = sessionScope.current();
   const key = String(id || '');
   if (!key) return false;
-  await accountRequest(
+  const receipt=await accountRequest(
     `/account/events/${encodeURIComponent(key)}`,
     { auth: true, method: 'DELETE' },
     'Не удалось удалить событие.',
   );
   if (!sessionScope.matches(scope)) throw new Error('Сессия изменилась.');
+  if(receipt?.ok!==true)throw new Error('Сервер не подтвердил удаление события.');
   rows = rows.filter((item) => item.id !== key);
   changesWhileLoading?.set(key, null);
   loaded = true;
@@ -161,6 +165,7 @@ export async function removeAccountEvent(id) {
 }
 
 export const accountEventActions = {
+  newId:eventId,
   read: getAccountEvent,
   create: createAccountEvent,
   update: updateAccountEvent,

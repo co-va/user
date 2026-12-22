@@ -18,6 +18,7 @@ export function createUserEventFlow({ date, timeHint = '', eventActions, onCreat
   if (typeof eventActions?.create !== 'function') return null;
   const owner = openRecordCreationOwner({ variant: 'x', bottomTitle: 'Событие', headingInForm: true, journalLayout, onCancel });
   if (!owner) return null;
+  const draftId=eventActions.newId?.();
   const state = {
     date: String(date || '').slice(0, 10),
     from: String(timeHint || '09:00').slice(0, 5),
@@ -58,8 +59,9 @@ export function createUserEventFlow({ date, timeHint = '', eventActions, onCreat
       owner.setBusy?.(true);
       submit.disabled=true;
       try {
-        const created = await eventActions.create({ ...input, reminder: readReminder() });
+        const created = await eventActions.create({ ...input, ...(draftId?{id:draftId}:{}), reminder: readReminder() });
         if (!created) throw new Error('Не удалось создать событие.');
+        owner.setBusy?.(false);
         owner.commit?.();
         onCreated(created);
       } catch (error) {

@@ -16,6 +16,7 @@ export function createUserNoteFlow({
     variant: 'x', bottomTitle: 'Заметка', headingInForm: true, journalLayout, surfaceRoot, bodyRoot, onCancel,
   });
   if (!owner) return null;
+  const draftId=noteActions.newId?.();
   const state = {
     date: String(date || '').slice(0, 10),
     targetType: '',
@@ -52,8 +53,9 @@ export function createUserNoteFlow({
       owner.setBusy?.(true);
       submit.disabled=true;
       try {
-        const created = await noteActions.create(input);
+        const created = await noteActions.create({...input,...(draftId?{id:draftId}:{})});
         if (!created) throw new Error('Не удалось создать заметку.');
+        owner.setBusy?.(false);
         owner.commit?.();
         onCreated(created);
       } catch (error) {
