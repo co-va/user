@@ -320,22 +320,18 @@ export function getGlobalAccountContact(tenantId) {
   return sharedContactRead(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}`, 'Не удалось открыть контакт').then(value=>requireAccountPayload(value,item=>accountObject(item)&&item.tenantId===String(tenantId||'').trim()&&accountObject(item.profile)&&Array.isArray(item.workplaces)&&Array.isArray(item.programs),'Не удалось открыть контакт'));
 }
 
-export async function getGlobalContactWorkplaceHistory(tenantId, workplaceKey, knownAccountRecords = null, { onScopedHistory, fallbackAccountRecords = [] } = {}) {
+export async function getGlobalContactWorkplaceHistory(tenantId, workplaceKey, _knownAccountRecords = null, { onScopedHistory, onAccountRecords } = {}) {
   const tenant = String(tenantId || '').trim();
   const workplace = String(workplaceKey || '').trim();
-  const records = Array.isArray(knownAccountRecords)
-    ? Promise.resolve({ rows: knownAccountRecords })
-    : getGlobalAccountRecords().then(rows => ({ rows }), error => ({ error }));
+  // Only an in-flight authorized account read can be shared. A previously
+  // completed snapshot may contain visits that another device changed/deleted.
+  const records = getGlobalAccountRecords().then(rows => { onAccountRecords?.(rows); return { rows }; }, error => ({ error }));
   const scoped = sharedContactRead(
     `/account/contacts/${encodeURIComponent(tenant)}/workplaces/${encodeURIComponent(workplace)}/history`,
     'Не удалось загрузить историю пространства',
-  ).then((history) => {
+  ).then(history => {
     if (!Array.isArray(history)) throw new AccountRequestError('Не удалось загрузить историю пространства');
-    if (!Array.isArray(knownAccountRecords)) {
-      const scopedIds = new Set(history.map(record => String(record?.id || '').trim()).filter(Boolean));
-      const fallback = (Array.isArray(fallbackAccountRecords) ? fallbackAccountRecords : []).filter(record => !scopedIds.has(String(record?.id || record?.sourceId || '').trim()));
-      onScopedHistory?.(mergeWorkplaceHistory(history, fallback, tenant, workplace));
-    }
+    onScopedHistory?.(mergeWorkplaceHistory(history, [], tenant, workplace));
     return history;
   });
   const [history, result] = await Promise.all([scoped, records]);
@@ -344,7 +340,6 @@ export async function getGlobalContactWorkplaceHistory(tenantId, workplaceKey, k
 }
 
 function mergeWorkplaceHistory(history, accountRecords, tenant, workplace) {
-
   const merged = new Map();
   for (const record of Array.isArray(history) ? history : []) {
     const id = String(record?.id || '').trim();
@@ -352,13 +347,13 @@ function mergeWorkplaceHistory(history, accountRecords, tenant, workplace) {
   }
   for (const record of Array.isArray(accountRecords) ? accountRecords : []) {
     const id = String(record?.id || record?.sourceId || '').trim();
-    if (!id) continue;
-    if (String(record?.tenantId || '').trim() !== tenant) continue;
-    if (String(record?.workplaceId || record?.workplaceKey || '').trim() !== workplace) continue;
-    if (String(record?.status || '').trim().toLowerCase() === 'cancelled') continue;
+    if (!id || String(record?.tenantId || '').trim() !== tenant) continue;
+    if (String(record?.workplaceId || record?.workplaceKey || '').trim() !== workplace ||
+        record.deleted === true || ['cancelled','canceled','deleted'].includes(String(record?.status || '').trim().toLowerCase())) {
+      merged.delete(id); continue;
+    }
     merged.set(id, record);
   }
-
   return [...merged.values()].sort((left, right) => {
     const a = `${String(left?.date || '').slice(0, 10)}T${String(left?.from || '')}`;
     const b = `${String(right?.date || '').slice(0, 10)}T${String(right?.from || '')}`;

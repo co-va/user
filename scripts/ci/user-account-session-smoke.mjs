@@ -12,6 +12,7 @@ globalThis.window = new EventTarget();
 globalThis.location = { hostname: '127.0.0.1' };
 globalThis.__USER_API_BASE__ = 'https://user-session-test.invalid';
 
+let workplaceFixture=[{id:'completed',date:'2026-12-01',payment:{state:'paid'}}];
 const counts = new Map();
 const held = new Map();
 const seenCalls=[];
@@ -62,7 +63,7 @@ globalThis.fetch = async (url, options = {}) => {
     return response(invalidSeenReceipt?{}:{seen:0,...body});
   }
   if(token==='history-test'&&method==='GET'&&path==='/account/records')return await new Promise(resolve=>held.set(key,resolve));
-  if(token==='history-test'&&method==='GET'&&path.endsWith('/workplaces/place/history'))return response([{id:'completed',date:'2026-12-01',payment:{state:'paid'}}]);
+  if(token==='history-test'&&method==='GET'&&path.endsWith('/workplaces/place/history'))return response(workplaceFixture);
   if (method === 'GET' && path === '/account/me') return response({ id: token });
   if (token === 'user-note-race' && method === 'GET' && path === '/account/notes') {
     return await new Promise(resolve => held.set(key, resolve));
@@ -293,9 +294,18 @@ use('history-test');const historyKey='history-test:GET:/account/records';
 let global=account.getGlobalAccountRecords();let malformedHistory=assert.rejects(global,/Не удалось загрузить историю/);held.get(historyKey)(response({}));await malformedHistory;
 const fallback=[{id:'completed',tenantId:'tenant',workplaceId:'place',date:'2026-12-01',payment:{state:'due'}},{id:'future',tenantId:'tenant',workplaceId:'place',date:'2027-01-01'},{id:'foreign',tenantId:'other',workplaceId:'place',date:'2027-01-01'}];
 let partial;let merged=account.getGlobalContactWorkplaceHistory('tenant','place',null,{fallbackAccountRecords:fallback,onScopedHistory:rows=>partial=rows});let failedHistory=assert.rejects(merged);held.get(historyKey)(response({message:'Temporary'},503));await failedHistory;
-assert.deepEqual(partial.map(x=>x.id),['future','completed']);assert.equal(partial.find(x=>x.id==='completed').payment.state,'paid');
+assert.deepEqual(partial.map(x=>x.id),['completed'],'Only verified scoped rows are visible while global snapshot failed');assert.equal(partial.find(x=>x.id==='completed').payment.state,'paid');
 merged=account.getGlobalContactWorkplaceHistory('tenant','place');held.get(historyKey)(response([{id:'fresh',tenantId:'tenant',workplaceId:'place',date:'2027-02-01'}]));assert.deepEqual((await merged).map(x=>x.id),['fresh','completed']);
-console.log('PASS history malformed/transient failure explicit, scoped fresh data retained, successful retry complete');
+const oldRows=[{id:'completed',tenantId:'tenant',workplaceId:'place',date:'2026-12-01',payment:{state:'due'}},{id:'deleted-old',tenantId:'tenant',workplaceId:'place',date:'2026-12-01'},{id:'moved',tenantId:'tenant',workplaceId:'place',date:'2026-12-01'}];
+workplaceFixture=[{id:'completed',date:'2026-12-01',payment:{state:'paid'}},{id:'moved',date:'2026-12-01'},{id:'scoped-only',date:'2026-11-01'}];
+let latestAccount;
+merged=account.getGlobalContactWorkplaceHistory('tenant','place',oldRows,{onAccountRecords:rows=>latestAccount=rows});
+held.get(historyKey)(response([{id:'completed',tenantId:'tenant',workplaceId:'place',date:'2026-12-01',payment:{state:'paid'}},{id:'moved',tenantId:'tenant',workplaceId:'other',date:'2026-12-01'},{id:'new-future',tenantId:'tenant',workplaceId:'place',date:'2027-01-01'},{id:'completed',tenantId:'foreign',workplaceId:'other',date:'2027-01-01'}]));
+const renewed=await merged;
+assert.deepEqual(renewed.map(x=>x.id),['new-future','completed','scoped-only']);
+assert.equal(renewed.find(x=>x.id==='completed').payment.state,'paid');
+assert.equal(latestAccount.length,4);assert.ok(!renewed.some(x=>x.id==='deleted-old'||x.id==='moved'));
+console.log('PASS history fresh account snapshot after external paid/moved/deleted operation, exact tenant and scoped-only retained, transient preserves only verified scoped rows');
 
 for(const [kind,owner,suffix] of [['event',events,'Event'],['note',notes,'Note']]){
  use('owner-receipt-'+kind); const actions=owner['account'+suffix+'Actions'];const id=actions.newId();const get=owner['getAccount'+suffix+'s'],load=owner['loadAccount'+suffix+'s'];
@@ -402,3 +412,19 @@ recordReminderReceipt={canEdit:true,reminder:{...reminderValid,offsetsMinutes:[6
 recordReminderReceipt={canEdit:true,reminder:{...reminderValid,disabledOffsetsMinutes:[]}};await assert.rejects(reminderEditor.save(reminderValid),/не подтвердил/);
 const beforeReminderWrites=recordWrites;account.clearAccount();await loginAs('record-reminder-token');await assert.rejects(reminderEditor.save(reminderValid),/Сеанс изменился/);assert.equal(recordWrites,beforeReminderWrites);
 console.log('PASS actual record reminder editor validates state, exact offsets and account session');
+
+const shellSource=await readReminderSource(new URL('../../user/account-shell.js',import.meta.url),'utf8');
+const financeSource=shellSource.slice(shellSource.indexOf('function currentVisibleProgram'),shellSource.indexOf('async function openGlobalContactPersonalAccountQ'));
+let freshContact={programs:[]};
+const loadFinance=new Function('hasClientDepositCardContent','accountSession','assertAccountSession','getGlobalAccountContact',financeSource+'\nreturn loadVisibleFinanceProgram;')(p=>Boolean(p.card),account.accountSession,account.assertAccountSession,async()=>freshContact);
+await loginAs('finance-refresh');
+let verified=[];
+const staleDeposit={type:'deposit',depositId:'d',card:{fields:[{text:'old'}]}};
+const freshDeposit={...staleDeposit,card:{fields:[{text:'new 69400'}]}};
+freshContact={programs:[freshDeposit]};
+let linked=await loadFinance('t',staleDeposit,async()=>({balance:69400,history:[{operationId:'visit',amount:5600}]}),value=>verified.push(value));
+assert.equal(linked.program.card.fields[0].text,'new 69400');assert.equal(linked.ledger.balance,69400);assert.equal(linked.ledger.history[0].operationId,'visit');
+freshContact={programs:[]};await assert.rejects(loadFinance('t',staleDeposit,async()=>({balance:75000,history:[]}),value=>verified.push(value)),/недоступна/);assert.equal(verified.length,1);
+freshContact={programs:[{type:'personal-account',card:{fields:[{text:'fresh 0'}]}}]};
+linked=await loadFinance('t',{type:'personal-account',card:{fields:[{text:'old debt'}]}},async()=>({balance:0,debtTotal:0}));assert.equal(linked.program.card.fields[0].text,'fresh 0');assert.equal(linked.ledger.debtTotal,0);
+console.log('PASS stale finance program reference resolves exact current authorized projection and ledger; hidden denies; PA true zero');

@@ -5,6 +5,7 @@ import {
   getGlobalAccountContact,
   getGlobalAccountPlatformState,
   getGlobalAccountRelationships,
+  getGlobalAccountRecords,
   getGlobalContactWorkplaceHistory,
   getGlobalContactRecord,
   getGlobalContactPersonalAccount,
@@ -2069,41 +2070,64 @@ function historyReceiptContent(record, state, { showVenue = false, venue = null 
 }
 
 async function openHistoryReceiptS(record, state, { overview = false, venue = null } = {}) {
+  const session = accountSession();
   const showVenue = overview || Boolean(venue);
+  const id = String(record.id || record.sourceId || record.recordId || '');
+  const tenantId = String(record.tenantId || '');
+  const verify = !record.deleted && Boolean(tenantId && id);
   const layer = mountModal(document.body, modal(
-    `<div data-history-receipt>${historyReceiptContent(record, state, { showVenue, venue })}</div>`,
+    `<div data-history-receipt${verify ? ' aria-busy="true"' : ''}>${verify ? '<div class="muted" role="status">Загрузка…</div>' : historyReceiptContent(record, state, { showVenue, venue })}</div>`,
     { variant: 's', surface: 'app', title: 'Запись' },
   ));
   const host = layer?.querySelector('[data-history-receipt]');
-  let activeRecord = record;
+  const alive = () => { try { assertAccountSession(session); return Boolean(host?.isConnected); } catch { return false; } };
+  let activeRecord = verify ? null : record;
   let activeVenue = venue;
   const refresh = () => {
-    if (host?.isConnected) host.innerHTML = historyReceiptContent(activeRecord, state, { showVenue, venue: activeVenue });
-  };
-  const initialCreation = bookingCreationEvent(record);
-  if (host && journalReceiptProfileTenant(record, initialCreation) && !historyReceiptCreator(record, state, initialCreation)) {
-    void refreshRelationships(state).then(refresh).catch(() => {});
-  }
-  const id = record.id || record.sourceId || record.recordId;
-  if (!host || record.deleted || !record.tenantId || !id) return layer;
-  const venueReady = showVenue && !visitPlace(record, venue).address
-    ? loadVisitPlace(record).then(place => {
-      if (place) { activeVenue = place; refresh(); }
-    }).catch(() => {})
-    : null;
-  if (overview) {
-    await venueReady;
-    return layer;
-  }
-  try {
-    const detail = await getGlobalContactRecord(record.tenantId, id);
-    if (host.isConnected && detail && typeof detail === 'object' && !Array.isArray(detail)) {
-      activeRecord = { ...record, ...detail };
-      refresh();
+    if (alive() && activeRecord) {
+      host.removeAttribute('aria-busy');
+      host.innerHTML = historyReceiptContent(activeRecord, state, { showVenue, venue: activeVenue });
     }
-  } catch {
-    // The contact receipt endpoint exposes only completed bookings. The authorized
-    // History response is still a valid read-only source for the open booking.
+  };
+  const enrich = () => {
+    if (!activeRecord || !alive()) return;
+    const initialCreation = bookingCreationEvent(activeRecord);
+    if (journalReceiptProfileTenant(activeRecord, initialCreation) && !historyReceiptCreator(activeRecord, state, initialCreation)) {
+      void refreshRelationships(state).then(refresh).catch(() => {});
+    }
+    if (showVenue && !visitPlace(activeRecord, activeVenue).address) {
+      void loadVisitPlace(activeRecord).then(place => {
+        if (alive() && place) { activeVenue = place; refresh(); }
+      }).catch(() => {});
+    }
+  };
+  if (!host) return layer;
+  if (!verify) { enrich(); return layer; }
+  try {
+    try {
+      const detail = await getGlobalContactRecord(tenantId, id);
+      if (!alive()) return layer;
+      activeRecord = { ...detail, tenantId };
+    } catch (detailError) {
+      // The completed-only detail route can legitimately reject a future
+      // visit. Verify its exact identity in a fresh authorized global read.
+      const rows = await getGlobalAccountRecords();
+      if (!alive()) return layer;
+      state.accountRecords = rows;
+      state.accountRecordsLoaded = true;
+      document.querySelector('[data-account-journal-root]')?.userJournalRefresh?.();
+      document.querySelector('[data-user-overview-bookings]')?.userOverviewRefresh?.();
+      activeRecord = rows.find(item => String(item.tenantId || '') === tenantId &&
+        String(item.id || item.sourceId || item.recordId || '') === id && item.deleted !== true) || null;
+      if (!activeRecord) throw new Error('Запись недоступна.');
+    }
+    refresh();
+    enrich();
+  } catch (error) {
+    if (alive()) {
+      host.removeAttribute('aria-busy');
+      host.innerHTML = emptyState('Запись недоступна', 'Не удалось подтвердить актуальные данные записи. Откройте раздел повторно.');
+    }
   }
   return layer;
 }
@@ -2123,11 +2147,13 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, state, handl
   const host = layer?.querySelector('[data-contact-workplace-q]');
   if (!host) return null;
   const historyHost = host.querySelector('[data-workplace-history]');
-  const token = getAccountToken();
-  const alive = () => host.isConnected && getAccountToken() === token;
+  const session = accountSession();
+  const alive = () => { try { assertAccountSession(session); return host.isConnected; } catch { return false; } };
   const profile = relationshipProfile(relationship);
   const professionalName = [profile.name, profile.surname].filter(Boolean).join(' ');
   let records = [];
+  let unfiltered = [];
+  let hidden = null;
   let canRecord = false;
   let loaded = false;
   let markup = '';
@@ -2135,7 +2161,9 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, state, handl
   const drawHistory = (rows, complete = false) => {
     if (!alive()) return;
     if (complete) { loaded = true; historyHost.removeAttribute('aria-busy'); }
-    records = Array.isArray(rows) ? rows : [];
+    unfiltered = Array.isArray(rows) ? rows : [];
+    records = hidden === null ? [] : unfiltered.filter(record => !hidden.some(item => String(item.tenantId || '') === tenantId && String(item.recordId || '') === String(record.id || record.recordId || record.sourceId || '')));
+    if (hidden === null && !historyError) return;
     if (!records.length && !loaded) return;
     const currentIndex = preferredHistoryIndex(records);
     const cards = records.length
@@ -2194,16 +2222,33 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, state, handl
       layer.v2Close?.();
       handlers?.onStartRecord?.(tenantId, { workplaceKey });
     });
-    drawHistory(records);
+    drawHistory(unfiltered);
+  });
+  const hiddenReady = loadJournalHiddenRecords().then(items => {
+    if (!alive()) return;
+    hidden = items;
+    drawHistory(unfiltered, loaded);
+  }).catch(() => {
+    if (!alive()) return;
+    historyError = 'Не удалось проверить скрытые записи. Откройте раздел повторно.';
+    drawHistory(unfiltered, true);
   });
   try {
-    const rows = await getGlobalContactWorkplaceHistory(tenantId, workplaceKey, state.accountRecordsLoaded ? state.accountRecords : null,
-      { onScopedHistory: drawHistory, fallbackAccountRecords: state.accountRecords });
+    const rows = await getGlobalContactWorkplaceHistory(tenantId, workplaceKey, null, {
+      onScopedHistory: drawHistory,
+      onAccountRecords: accountRows => {
+        if (!alive()) return;
+        state.accountRecords = accountRows;
+        state.accountRecordsLoaded = true;
+      },
+    });
+    await hiddenReady;
     drawHistory(rows, true);
   } catch (error) {
-    if (alive()) {
+    await hiddenReady;
+    if (alive() && hidden !== null) {
       historyError = accountErrorMessage(error, 'Не удалось загрузить историю пространства').replace(/[.!?]+$/, '') + '. Откройте раздел повторно.';
-      drawHistory(records, true);
+      drawHistory(unfiltered, true);
     }
   }
   return layer;
@@ -2292,26 +2337,53 @@ function bindFinanceViewer(host, kind, movements, title, summary) {
   }));
 }
 
+function currentVisibleProgram(relationship, expected) {
+  const personal = expected?.type === 'personal-account';
+  const id = String(expected?.depositId || '').trim();
+  const programs = Array.isArray(relationship?.programs) ? relationship.programs : [];
+  const found = programs.filter(program => personal ? program?.type === 'personal-account'
+    : program?.type === 'deposit' && id && String(program.depositId || '').trim() === id);
+  if (found.length !== 1 || !hasClientDepositCardContent(found[0])) throw new Error('Программа больше недоступна.');
+  return found[0];
+}
+
+async function loadVisibleFinanceProgram(tenantId, program, loadLedger, onVerified) {
+  const session = accountSession();
+  const ledger = Promise.resolve().then(loadLedger).then(value => ({ value }), error => ({ error }));
+  const detail = await getGlobalAccountContact(tenantId);
+  assertAccountSession(session);
+  const current = currentVisibleProgram(detail, program);
+  onVerified?.(current);
+  const result = await ledger;
+  assertAccountSession(session);
+  if (result.error) throw result.error;
+  return { program: current, ledger: result.value };
+}
+
 async function openGlobalContactPersonalAccountQ(relationship, program) {
   const tenantId = String(relationship?.tenantId || '');
   if (!tenantId || !program) return null;
   const title = 'Личный счёт';
   const layer = mountModal(document.body, modal(`<div data-contact-personal-account-q aria-busy="true">${page([
-    contactProgramCard(program, { interactive: false }),
     v2Section('История', '<div class="muted" role="status">Загрузка…</div>'),
   ])}</div>`, {
     variant: 'q', title, className: 'modal--contact-title-row',
   }));
   const host = layer?.querySelector('[data-contact-personal-account-q]');
   try {
-    const account = await getGlobalContactPersonalAccount(tenantId);
+    const { program: currentProgram, ledger: account } = await loadVisibleFinanceProgram(tenantId, program, () => getGlobalContactPersonalAccount(tenantId), current => {
+      if (host?.isConnected) host.innerHTML = page([
+        contactProgramCard(current, { interactive: false }),
+        v2Section('История', '<div class="muted" role="status">Загрузка…</div>'),
+      ]);
+    });
     if (!host?.isConnected) return layer;
     host.removeAttribute('aria-busy');
     const movements = Array.isArray(account?.movements) ? account.movements : [];
     const debts = (Array.isArray(account?.debts) ? account.debts : [])
       .filter(debt => String(debt?.status || '') !== 'closed' && Number(debt?.outstandingAmount || 0) > 0.009);
     host.innerHTML = page([
-      contactProgramCard(program, { actionData: 'data-contact-finance-summary' }),
+      contactProgramCard(currentProgram, { actionData: 'data-contact-finance-summary' }),
       debts.length ? v2Section('Задолженности', v2ListEntries(debts.map((debt, index) => v2ListEntry({
         title: 'Задолженность', subtitle: shortDateTime(debt.occurredAt, '—'),
         rightTop: money(debt.outstandingAmount), interactive: true, className: 'finance-amount--debit',
@@ -2410,23 +2482,27 @@ async function openGlobalContactDepositQ(relationship, program) {
   if (!tenantId || !depositId) return null;
   const title = 'Депозит';
   const layer = mountModal(document.body, modal(`<div data-contact-deposit-q aria-busy="true">${page([
-    contactProgramCard(program, { interactive: false }),
     v2Section('История', '<div class="muted" role="status">Загрузка…</div>'),
   ])}</div>`, {
     variant: 'q', title, className: 'modal--contact-title-row',
   }));
   const host = layer?.querySelector('[data-contact-deposit-q]');
   try {
-    const deposit = await getGlobalContactDeposit(tenantId, depositId);
+    const { program: currentProgram, ledger: deposit } = await loadVisibleFinanceProgram(tenantId, program, () => getGlobalContactDeposit(tenantId, depositId), current => {
+      if (host?.isConnected) host.innerHTML = page([
+        contactProgramCard(current, { interactive: false }),
+        v2Section('История', '<div class="muted" role="status">Загрузка…</div>'),
+      ]);
+    });
     if (!host?.isConnected) return layer;
     host.removeAttribute('aria-busy');
     const movements = (Array.isArray(deposit.history) ? deposit.history : []).slice()
       .sort((a, b) => String(b?.occurredAt || '').localeCompare(String(a?.occurredAt || '')));
     host.innerHTML = page([
-      contactProgramCard(program, { actionData: 'data-contact-finance-summary' }),
+      contactProgramCard(currentProgram, { actionData: 'data-contact-finance-summary' }),
       v2Section('История', financeHistoryMarkup('deposit', movements)),
     ]);
-    bindFinanceViewer(host, 'deposit', movements, 'Оформление депозита', contactDepositDetails(deposit, program.title));
+    bindFinanceViewer(host, 'deposit', movements, 'Оформление депозита', contactDepositDetails(deposit, currentProgram.title));
   } catch (error) {
     if (host?.isConnected) {
       host.removeAttribute('aria-busy');
