@@ -15,6 +15,9 @@ let releaseHistory;
 let recordsRequested = 0;
 const directoryQueries = [];
 let bookedFixture = null;
+let bookingWrites = 0;
+let releaseBooking;
+const pendingBooking = new Promise(resolve => { releaseBooking = resolve; });
 const participantWrites = [];
 let multipleBookingWorkplaces = false;
 const contactDelivery = { push:true, email:true };
@@ -125,6 +128,8 @@ const server = createServer(async (req, res) => {
   if (path === '/account/contacts/own-pro/records' && req.method === 'POST') {
     let body = ''; for await (const chunk of req) body += chunk;
     const input = JSON.parse(body);
+    bookingWrites++;
+    await pendingBooking;
     bookedFixture = { tenantId: 'own-pro', id: 'fixture-booked-in-journal', workplaceId: input.workplaceKey,
       date: input.date, from: input.from, to: '10:00',
       finance: { planTotal: 5600, discountTotal: 1400, serviceTotal: 7000 },
@@ -1328,7 +1333,19 @@ try {
   const recordsBeforeConfirmation = recordsRequested;
   await page.evaluate(() => { window.__authorizedBookingState = document.querySelector('#user-content').userRelationshipState; });
   await confirm.click();
+  await page.waitForFunction(() => document.querySelector('[data-records-confirm]')?.getAttribute('aria-busy') === 'true');
+  assert.equal(await back.isEnabled(), false, 'Back is disabled during an outstanding booking write');
+  const bookingClose = booking.locator('[data-modal-close]');
+  assert.equal(await bookingClose.isEnabled(), false, 'Close is disabled during an outstanding booking write');
+  await back.evaluate(node => node.click());
+  await bookingClose.evaluate(node => node.click());
+  await page.keyboard.press('Escape');
+  await booking.evaluate(node => node.closest('[data-modal]').v2Close());
+  assert.equal(await booking.getByRole('heading', { name: 'Подтверждение записи' }).count(), 1);
+  assert.equal(await confirm.isEnabled(), false);
+  releaseBooking();
   await booking.waitFor({ state: 'hidden' });
+  assert.equal(bookingWrites, 1, 'Only the originally confirmed booking was sent');
   await journal.getByRole('tab', { name: /^Список/ }).click();
   await journalBody.locator('[data-user-journal-record=' + JSON.stringify(JSON.stringify(['own-pro', 'fixture-booked-in-journal'])) + ']').click();
   const visit = page.locator('[data-user-journal-record-preview]');
@@ -1388,6 +1405,7 @@ try {
   await page.close();
 } finally {
   releaseHistory();
+  releaseBooking();
   server.closeAllConnections();
   await browser.close();
   await new Promise((resolve) => server.close(resolve));

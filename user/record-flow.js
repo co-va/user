@@ -58,6 +58,7 @@ export function openRecords({
   let restoringHistory = false;
   let currentRenderer = null;
   let procedureController = null;
+  let creating = false;
 
   const stateSnapshot = () => ({
     ...state,
@@ -201,33 +202,38 @@ export function openRecords({
       action: { label: 'Подтвердить', data: 'data-records-confirm', disabled: pending },
     });
     const bindSave = (view) => {
-    view?.action?.addEventListener('click', async (event) => {
-      const submit = event.currentTarget;
-      if (!submit || submit.dataset.recordsBusy === 'true') return;
-      submit.dataset.recordsBusy = 'true';
-      submit.disabled = true;
-      submit.setAttribute('aria-busy', 'true');
-      const release = () => {
-        if (!submit.isConnected) return;
-        delete submit.dataset.recordsBusy;
-        submit.disabled = false;
-        submit.removeAttribute('aria-busy');
-      };
-      try {
-        const saved = await source.create(state);
-        if (!saved) {
+      view?.action?.addEventListener('click', async (event) => {
+        const submit = event.currentTarget;
+        if (!submit || !submit.isConnected || creating) return;
+        const submitted = stateSnapshot();
+        creating = true;
+        owner.setBusy?.(true);
+        submit.dataset.recordsBusy = 'true';
+        submit.disabled = true;
+        submit.setAttribute('aria-busy', 'true');
+        const release = () => {
+          creating = false;
+          owner.setBusy?.(false);
+          if (!submit.isConnected) return;
+          delete submit.dataset.recordsBusy;
+          submit.disabled = false;
+          submit.removeAttribute('aria-busy');
+        };
+        try {
+          const saved = await source.create(submitted);
+          if (!saved) return;
+          procedureController?.destroy?.();
           release();
-          return;
+          owner.commit();
+          onCreated(saved, submitted);
+        } catch (error) {
+          if (!owner.isOpen()) return;
+          if (source.onCreateError) await source.onCreateError(error, submitted, { renderTimes, renderConfirmation });
+          else openNotice({ title: 'Запись недоступна', message: 'Не удалось создать.' });
+        } finally {
+          release();
         }
-        procedureController?.destroy?.();
-        owner.commit();
-        onCreated(saved, stateSnapshot());
-      } catch (error) {
-        if (source.onCreateError) source.onCreateError(error, state, { renderTimes, renderConfirmation });
-        else openNotice({ title: 'Запись недоступна', message: 'Не удалось создать.' });
-        release();
-      }
-    });
+      });
     };
     if (!source.loadQuote) { bindSave(draw(null)); return; }
     const pending = draw(null, true);
@@ -238,6 +244,7 @@ export function openRecords({
   };
 
   const backFromCurrentStep = () => {
+    if (creating) return true;
     if (!backEnabled) return false;
     if (stepHistory.length > 1) {
       stepHistory.pop();
@@ -266,6 +273,7 @@ export function openRecords({
   };
 
   owner.resumeRecord = () => {
+    if (creating) return;
     owner.setBackHandler?.(backEnabled ? backFromCurrentStep : null);
     currentRenderer?.();
   };
