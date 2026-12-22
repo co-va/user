@@ -87,6 +87,10 @@ export async function loadAccountEvents({ force = false } = {}) {
       loaded = true;
       return getAccountEvents();
     })
+    .catch((error) => {
+      if (!sessionScope.matches(scope)) return [];
+      throw error;
+    })
     .finally(() => {
       if (loading === pending) { loading = null; changesWhileLoading = null; }
     });

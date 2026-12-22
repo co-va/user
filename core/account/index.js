@@ -9,6 +9,14 @@ let globalAccountCache = null;
 // In-flight only: never cache stale records across saves, push or navigation.
 let accountRecordsInFlight = null;
 let accountRecordsInFlightToken = '';
+let accountSessionRevision = 0;
+const responseSessions = new WeakMap();
+function accountSession() { return { token: getAccountToken(), revision: accountSessionRevision }; }
+function assertAccountSession(session) {
+  if (session && (session.token !== getAccountToken() || session.revision !== accountSessionRevision)) {
+    throw new AccountRequestError('Сеанс изменился. Повторите действие.');
+  }
+}
 
 export function getAccountToken() {
   return localStorage.getItem(ACCOUNT_TOKEN_KEY) || '';
@@ -24,26 +32,34 @@ export function getRememberedAccountIdentifier() {
   return legacyEmail;
 }
 
-export function clearAccount() {
-  localStorage.removeItem(ACCOUNT_TOKEN_KEY);
+function resetAccountSessionCaches() {
+  accountSessionRevision += 1;
   globalAccountCacheToken = '';
   globalAccountCache = null;
   accountRecordsInFlight = null;
   accountRecordsInFlightToken = '';
+  contactReadsInFlight.clear();
+  contactReadToken = '';
+}
+
+export function clearAccount() {
+  localStorage.removeItem(ACCOUNT_TOKEN_KEY);
+  resetAccountSessionCaches();
 }
 
 async function request(path, { auth = false, ...options } = {}) {
   const headers = new Headers(options.headers || {});
-  if (auth) {
-    const token = getAccountToken();
-    if (token) headers.set('Authorization', `Bearer ${token}`);
-  }
+  const session = auth ? accountSession() : null;
+  if (session?.token) headers.set('Authorization', `Bearer ${session.token}`);
   if (options.body != null && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
   const controller = new AbortController();
   const timeout = globalThis.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    return await fetch(`${API_BASE}${path}`, { ...options, headers, signal: controller.signal });
+    const response = await fetch(`${API_BASE}${path}`, { ...options, headers, signal: controller.signal });
+    assertAccountSession(session);
+    if (session) responseSessions.set(response, session);
+    return response;
   } finally {
     globalThis.clearTimeout(timeout);
   }
@@ -82,7 +98,10 @@ export function isAccountSystemError(error) {
 }
 
 async function jsonResponse(response, fallbackMessage) {
+  const session = responseSessions.get(response);
+  assertAccountSession(session);
   const payload = await response.json().catch(() => ({}));
+  assertAccountSession(session);
   if (!response.ok) {
     const safe = safeAccountApiMessage(payload?.message, fallbackMessage);
     throw new AccountRequestError(safe.message, { system: safe.system });
@@ -95,7 +114,10 @@ export async function accountRequest(path, options = {}, fallbackMessage = 'Не
 }
 
 function storeSession(payload, identifier = '') {
-  if (payload?.accessToken) localStorage.setItem(ACCOUNT_TOKEN_KEY, payload.accessToken);
+  if (payload?.accessToken) {
+    resetAccountSessionCaches();
+    localStorage.setItem(ACCOUNT_TOKEN_KEY, payload.accessToken);
+  }
   const remembered = String(identifier || payload?.account?.email || payload?.account?.phone || '').trim();
   if (remembered) localStorage.setItem(ACCOUNT_IDENTIFIER_KEY, remembered);
   localStorage.removeItem(LEGACY_ACCOUNT_EMAIL_KEY);
@@ -147,6 +169,7 @@ export async function prepareGlobalAccount(input) {
 }
 
 export async function registerGlobalAccount(data) {
+  const session = accountSession();
   const payload = await jsonResponse(
     await request('/account/register', {
       method: 'POST',
@@ -154,10 +177,12 @@ export async function registerGlobalAccount(data) {
     }),
     'Не удалось создать аккаунт',
   );
+  assertAccountSession(session);
   return storeSession(payload, data?.email || data?.phone || '');
 }
 
 export async function loginGlobalAccount(identifier, password) {
+  const session = accountSession();
   const payload = await jsonResponse(
     await request('/account/login', {
       method: 'POST',
@@ -165,27 +190,32 @@ export async function loginGlobalAccount(identifier, password) {
     }),
     'Не удалось войти',
   );
+  assertAccountSession(session);
   return storeSession(payload, identifier);
 }
 
 export async function getGlobalAccount() {
-  const token = getAccountToken();
+  const session = accountSession();
+  const token = session.token;
   if (!token) return null;
   if (globalAccountCache && globalAccountCacheToken === token) return globalAccountCache;
 
   const response = await request('/account/me', { auth: true });
+  assertAccountSession(session);
   if (response.status === 401) {
     clearAccount();
     return null;
   }
 
   const account = await jsonResponse(response, 'Не удалось открыть аккаунт');
+  assertAccountSession(session);
   globalAccountCacheToken = token;
   globalAccountCache = account;
   return account;
 }
 
 export async function updateGlobalAccount(data) {
+  const session = accountSession();
   const account = await jsonResponse(
     await request('/account/me', {
       auth: true,
@@ -194,12 +224,14 @@ export async function updateGlobalAccount(data) {
     }),
     'Не удалось обновить аккаунт',
   );
-  globalAccountCacheToken = getAccountToken();
+  assertAccountSession(session);
+  globalAccountCacheToken = session.token;
   globalAccountCache = account;
   return account;
 }
 
 export async function deleteGlobalAccount() {
+  const session = accountSession();
   const result = await jsonResponse(
     await request('/account/me', {
       auth: true,
@@ -207,6 +239,7 @@ export async function deleteGlobalAccount() {
     }),
     'Не удалось удалить профиль',
   );
+  assertAccountSession(session);
   clearAccount();
   return result;
 }

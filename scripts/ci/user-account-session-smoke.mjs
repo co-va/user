@@ -14,8 +14,8 @@ globalThis.__USER_API_BASE__ = 'https://user-session-test.invalid';
 
 const counts = new Map();
 const held = new Map();
-const response = (body) => new Response(JSON.stringify(body), {
-  status: 200, headers: { 'content-type':'application/json' },
+const response = (body, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { 'content-type':'application/json' },
 });
 globalThis.fetch = async (url, options = {}) => {
   const path = new URL(url).pathname;
@@ -23,6 +23,20 @@ globalThis.fetch = async (url, options = {}) => {
   const method = options.method || 'GET';
   const key = [token, method, path].join(':');
   counts.set(key, (counts.get(key) || 0) + 1);
+  if (method === 'POST' && path === '/account/login') {
+    const {identifier} = JSON.parse(options.body);
+    return response({ accessToken: identifier, account: { id: identifier } });
+  }
+  if (token === 'profile-old-body' && method === 'GET' && path === '/account/me') {
+    return { status: 200, ok: true, json: () => new Promise(resolve => held.set('profile-old-body:json', resolve)) };
+  }
+  if (token.startsWith('profile-old-') && (path === '/account/me' || path === '/account/contacts/test/personal-account')) {
+    return await new Promise(resolve => held.set(key, resolve));
+  }
+  if (method === 'GET' && path === '/account/me') return response({ id: token });
+  if (token === 'user-note-race' && method === 'GET' && path === '/account/notes') {
+    return await new Promise(resolve => held.set(key, resolve));
+  }
   if (token === 'user-C' && method === 'GET' && ['/account/events','/account/notes'].includes(path)) {
     return await new Promise((resolve) => held.set(path, resolve));
   }
@@ -43,6 +57,7 @@ globalThis.fetch = async (url, options = {}) => {
 
 const events = await import('../../core/event/account-owner.js');
 const notes = await import('../../core/note/account-owner.js');
+const account = await import('../../core/account/index.js');
 
 const use = (token) => storage.set('user.account.token', token);
 const eventIds = () => events.getAccountEvents().map(x => x.id);
@@ -102,3 +117,71 @@ use('user-E');
 assert.deepEqual(eventIds(), []);
 assert.deepEqual(noteIds(), []);
 console.log('PASS: User events/notes cache isolation across logins and logout, coalesced GETs, late replies, unique saved rows');
+
+// Delayed responses from a previous account cannot affect the current login.
+const loginAs = (id) => account.loginGlobalAccount(id, 'synthetic');
+const checkNewAccount = async (id) => {
+  assert.equal(account.getAccountToken(), id);
+  assert.equal((await account.getGlobalAccount()).id, id, 'New account cache remains authoritative');
+};
+const exerciseOldResponse = async ({ token, run, key, reply, newId }) => {
+  use(token);
+  const old = run();
+  const rejected = assert.rejects(old, /Сеанс изменился/);
+  assert.equal(typeof held.get(key), 'function', 'Old-session request has started');
+  await loginAs(newId);
+  held.get(key)(reply);
+  await rejected;
+  await checkNewAccount(newId);
+};
+await exerciseOldResponse({
+  token:'profile-old-update', run:() => account.updateGlobalAccount({name:'Other account'}),
+  key:'profile-old-update:PUT:/account/me', reply:response({id:'profile-old-update'}), newId:'profile-new-update',
+});
+await exerciseOldResponse({
+  token:'profile-old-401', run:() => account.getGlobalAccount(),
+  key:'profile-old-401:GET:/account/me', reply:response({message:'Истёк сеанс'},401), newId:'profile-new-401',
+});
+await exerciseOldResponse({
+  token:'profile-old-delete', run:() => account.deleteGlobalAccount(),
+  key:'profile-old-delete:DELETE:/account/me', reply:response({deleted:true}), newId:'profile-new-delete',
+});
+await exerciseOldResponse({
+  token:'profile-old-ledger', run:() => account.getGlobalContactPersonalAccount('test'),
+  key:'profile-old-ledger:GET:/account/contacts/test/personal-account', reply:response({balance:999}), newId:'profile-new-ledger',
+});
+use('profile-old-body');
+const oldBody = account.getGlobalAccount();
+const rejectedBody = assert.rejects(oldBody, /Сеанс изменился/);
+for (let tick = 0; tick < 30 && !held.has('profile-old-body:json'); tick++) await Promise.resolve();
+assert.equal(typeof held.get('profile-old-body:json'), 'function');
+await loginAs('profile-new-body');
+held.get('profile-old-body:json')({id:'profile-old-body'});
+await rejectedBody;
+await checkNewAccount('profile-new-body');
+use('profile-old-same-token');
+const oldSameToken = account.updateGlobalAccount({name:'Before logout'});
+const rejectedSameToken = assert.rejects(oldSameToken, /Сеанс изменился/);
+account.clearAccount();
+await loginAs('profile-old-same-token');
+held.get('profile-old-same-token:PUT:/account/me')(response({id:'stale-same-token'}));
+await rejectedSameToken;
+await checkNewAccount('profile-old-same-token');
+console.log('PASS: User rejects stale account profile, 401, deletion, ledger and delayed JSON after a new session, including reused token');
+
+// A confirmed save must not disappear or reappear from an older GET.
+use('user-note-race');
+const noteLoad = notes.loadAccountNotes();
+const createdNote = await notes.createAccountNote({id:'new-note', title:'Новая заметка'});
+const snapshotNote = {id:'snapshot-note',title:'Прежняя заметка',date:'2026-11-13'};
+held.get('user-note-race:GET:/account/notes')(response([snapshotNote]));
+await noteLoad;
+assert.deepEqual(new Set(noteIds()), new Set([snapshotNote.id, createdNote.id]), 'New note survives an old history GET');
+const refreshNotes = notes.loadAccountNotes({force:true});
+await notes.updateAccountNote(snapshotNote.id, {title:'Исправленная заметка'});
+await notes.removeAccountNote(createdNote.id);
+held.get('user-note-race:GET:/account/notes')(response([snapshotNote,createdNote]));
+await refreshNotes;
+assert.equal(notes.getAccountNote(snapshotNote.id)?.title, 'Исправленная заметка');
+assert.equal(notes.getAccountNote(createdNote.id), null, 'Deleted note does not return from stale GET');
+console.log('PASS: confirmed note creation, edit and deletion survive older in-flight history snapshots');

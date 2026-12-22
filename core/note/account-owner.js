@@ -5,10 +5,12 @@ const NOTE_DEFAULT_COLOR = '#CFC3FF';
 let rows = [];
 let loaded = false;
 let loading = null;
+let changesWhileLoading = null;
 const sessionScope = createAccountCacheScope(() => {
   rows = [];
   loaded = false;
   loading = null;
+  changesWhileLoading = null;
 });
 
 const clone = (value) => value == null ? value : JSON.parse(JSON.stringify(value));
@@ -55,6 +57,7 @@ function replaceRow(value) {
   const index = rows.findIndex((item) => item.id === note.id);
   if (index >= 0) rows[index] = note;
   else rows.push(note);
+  changesWhileLoading?.set(note.id, note);
   return clone(note);
 }
 
@@ -74,14 +77,28 @@ export async function loadAccountNotes({ force = false } = {}) {
   const scope = sessionScope.current();
   if (loaded && !force) return getAccountNotes();
   if (loading && !force) return loading;
+  const changes = new Map();
+  changesWhileLoading = changes;
   const pending = accountRequest('/account/notes', { auth: true }, 'Не удалось загрузить заметки.')
     .then((payload) => {
       if (!sessionScope.matches(scope)) return [];
-      rows = (Array.isArray(payload) ? payload : []).map(normalize).filter((item) => item.id);
+      if (changesWhileLoading !== changes) return getAccountNotes();
+      const fresh = new Map((Array.isArray(payload) ? payload : []).map(normalize).filter((item) => item.id).map((item) => [item.id, item]));
+      for (const [id, note] of changes) {
+        if (note) fresh.set(id, note);
+        else fresh.delete(id);
+      }
+      rows = [...fresh.values()];
       loaded = true;
       return getAccountNotes();
     })
-    .finally(() => { if (loading === pending) loading = null; });
+    .catch((error) => {
+      if (!sessionScope.matches(scope)) return [];
+      throw error;
+    })
+    .finally(() => {
+      if (loading === pending) { loading = null; changesWhileLoading = null; }
+    });
   loading = pending;
   return pending;
 }
@@ -146,6 +163,7 @@ export async function removeAccountNote(id) {
   );
   if (!sessionScope.matches(scope)) throw new Error('Сессия изменилась.');
   rows = rows.filter((item) => item.id !== key);
+  changesWhileLoading?.set(key, null);
   loaded = true;
   return true;
 }
