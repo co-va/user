@@ -59,7 +59,7 @@ const server = createServer(async (req, res) => {
   if (path === '/account/email-verification/status') return send(res, { verified: true, email: 'fixture@example.com' });
   if (path === '/account/platform-state') {
     platformChecks++;
-    return send(res, { accepted: true, document: {} });
+    return send(res, {accepted:true,document:{key:'account-terms',title:'Условия',version:1,content:'Тестовые условия'},acceptedVersion:1});
   }
   if (path === '/account/push/config') return send(res, { enabled: true, publicKey: 'fixture-key' });
   if (path === '/account/push/subscription' && req.method === 'GET') return send(res, { subscribed: platformPushSubscribed });
@@ -431,7 +431,7 @@ try {
   const historyRoute = (url) => url.pathname === '/account/contacts/own-pro/workplaces/space/history';
   await page.route(ledgerRoute, async (route) => {
     await ledgerGate;
-    await route.fulfill({ json: { balance: 1200, movements: [], debts: [] } });
+    await route.fulfill({ json: { balance: 1200, debtTotal:0,spendLimitPercent:100,movements: [], debts: [] } });
   });
   await page.route(permissionRoute, async (route) => {
     await permissionGate;

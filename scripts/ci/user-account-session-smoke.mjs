@@ -18,6 +18,7 @@ const seenCalls=[];
 let invalidSeenReceipt=false;
 let invalidHideReceipt=false;
 let ownerReceiptMode='ok', bookingReceipt=null;
+let financeReceipt={},authReceiptMode=false,authReceipt={};
 const response = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type':'application/json' },
 });
@@ -27,6 +28,8 @@ globalThis.fetch = async (url, options = {}) => {
   const method = options.method || 'GET';
   const key = [token, method, path].join(':');
   counts.set(key, (counts.get(key) || 0) + 1);
+  if(authReceiptMode)return response(authReceipt);
+  if(token==='finance-receipt')return response(financeReceipt);
   if (method === 'POST' && path === '/account/login') {
     const {identifier} = JSON.parse(options.body);
     return response({ accessToken: identifier, account: { id: identifier } });
@@ -296,3 +299,31 @@ bookingReceipt={recordId:'r',recordIds:['other']};await assert.rejects(bookingAp
 bookingReceipt={recordId:'r',recordIds:['r','r']};await assert.rejects(bookingApi.createParticipantRecord('test',{}),bookingApi.UnconfirmedRecordCreation);
 bookingReceipt={recordId:'r',recordIds:['r']};assert.deepEqual(await bookingApi.createContactRecord('test',{}),bookingReceipt);bookingReceipt={recordId:'r',recordIds:['r','s']};assert.deepEqual(await bookingApi.createParticipantRecord('test',{}),bookingReceipt);
 console.log('PASS event/note write/delete receipts and record-list validation; valid self/group receipts unchanged');
+
+use('finance-receipt');
+await assert.rejects(account.getGlobalContactPersonalAccount('t'),/Личный счёт/);await assert.rejects(account.getGlobalContactDeposit('t','d'),/депозит/);await assert.rejects(account.getGlobalContactRecord('t','r'),/чек/);await assert.rejects(account.getGlobalAccountContact('t'),/контакт/);await assert.rejects(account.deleteGlobalAccountRelationship('t'),/подтвердил/);await assert.rejects(account.deleteGlobalAccount(),/подтвердил/);assert.equal(account.getAccountToken(),'finance-receipt');await assert.rejects(account.changeGlobalAccountPassword('a','b'),/подтвердил/);await assert.rejects(account.setContactNotificationChannel('t','PUSH',false),/подтвердил/);
+financeReceipt={balance:0,debtTotal:0,spendLimitPercent:100,movements:[],debts:[]};assert.deepEqual(await account.getGlobalContactPersonalAccount('t'),financeReceipt);
+financeReceipt={...financeReceipt,movements:[{id:'m',kind:'funding',direction:'IN',amount:1200,balanceAfter:1200,occurredAt:'2026-12-22T10:00:00Z'}],balance:1200};assert.deepEqual(await account.getGlobalContactPersonalAccount('t'),financeReceipt);
+financeReceipt={...financeReceipt,movements:[{id:'m',kind:'funding',direction:'IN',amount:null,balanceAfter:1200,occurredAt:'2026-12-22T10:00:00Z'}]};await assert.rejects(account.getGlobalContactPersonalAccount('t'),/Личный счёт/);
+financeReceipt={depositId:'wrong',terms:{},fundedAmount:0,balance:0,status:'pending',history:[]};await assert.rejects(account.getGlobalContactDeposit('t','d'),/депозит/);financeReceipt={...financeReceipt,depositId:'d'};assert.deepEqual(await account.getGlobalContactDeposit('t','d'),financeReceipt);
+financeReceipt={...financeReceipt,history:[{operationId:'op',kind:'deposit-funding',direction:'IN',amount:500,balanceAfter:500,occurredAt:'2026-12-22T10:00:00Z'}],fundedAmount:500,balance:500,status:'active'};assert.deepEqual(await account.getGlobalContactDeposit('t','d'),financeReceipt);
+financeReceipt={id:'wrong',procedures:[]};await assert.rejects(account.getGlobalContactRecord('t','r'),/чек/);financeReceipt={id:'r',tenantId:'wrong',procedures:[]};await assert.rejects(account.getGlobalContactRecord('t','r'),/чек/);financeReceipt={id:'r',procedures:[],finance:null,payment:{state:'due'}};assert.deepEqual(await account.getGlobalContactRecord('t','r'),financeReceipt);
+financeReceipt={tenantId:'wrong',profile:{},programs:[],workplaces:[]};await assert.rejects(account.getGlobalAccountContact('t'),/контакт/);financeReceipt={tenantId:'t',profile:{},programs:[],workplaces:[]};assert.deepEqual(await account.getGlobalAccountContact('t'),financeReceipt);
+financeReceipt={enabled:false};assert.deepEqual(await account.setContactNotificationChannel('t','PUSH',false),financeReceipt);financeReceipt={changed:true};assert.deepEqual(await account.changeGlobalAccountPassword('a','b'),financeReceipt);financeReceipt={deleted:true};assert.deepEqual(await account.deleteGlobalAccountRelationship('t'),financeReceipt);assert.deepEqual(await account.deleteGlobalAccount(),financeReceipt);assert.equal(account.getAccountToken(),'');
+console.log('PASS financial details preserve real zero/paid values and reject malformed identities/amounts; mutations require exact receipts');
+
+authReceiptMode=true;use('auth-receipt');authReceipt={};await assert.rejects(account.getGlobalAccount(),/Не удалось открыть аккаунт/);assert.equal(account.getAccountToken(),'auth-receipt');authReceipt={id:'A',name:'Old'};assert.deepEqual(await account.getGlobalAccount(),authReceipt);
+authReceipt={};await assert.rejects(account.updateGlobalAccount({name:'New'}),/подтвердил/);assert.equal((await account.getGlobalAccount()).name,'Old');authReceipt={id:'B',name:'Wrong'};await assert.rejects(account.updateGlobalAccount({name:'New'}),/подтвердил/);assert.equal((await account.getGlobalAccount()).id,'A');authReceipt={id:'A',name:'New'};assert.deepEqual(await account.updateGlobalAccount({name:'New'}),authReceipt);
+authReceipt={accessToken:'B-token'};await assert.rejects(account.loginGlobalAccount('B','secret'),/подтвердил/);assert.equal(account.getAccountToken(),'auth-receipt');authReceipt={accessToken:'B-token',account:{id:'B'}};assert.deepEqual(await account.loginGlobalAccount('B','secret'),authReceipt);
+authReceipt={};await assert.rejects(account.registerGlobalAccount({}),/подтвердил/);assert.equal(account.getAccountToken(),'B-token');authReceipt={accessToken:'C-token',account:{id:'C'}};assert.deepEqual(await account.registerGlobalAccount({}),authReceipt);assert.equal(account.getAccountToken(),'C-token');
+authReceipt={};await assert.rejects(account.getAccountTerms(),/Не удалось/);await assert.rejects(account.getGlobalAccountPlatformState(),/Не удалось/);const doc={key:'account-terms',title:'Условия',version:2,content:'Текст действующих условий'};authReceipt=doc;assert.deepEqual(await account.getAccountTerms(),doc);
+authReceipt={accepted:false,document:doc,acceptedVersion:1};assert.equal((await account.getGlobalAccountPlatformState()).accepted,false);await assert.rejects(account.acceptGlobalAccountTerms({key:doc.key,version:2}),/подтвердил/);authReceipt={accepted:true,document:doc,acceptedVersion:1};await assert.rejects(account.acceptGlobalAccountTerms({key:doc.key,version:2}),/подтвердил/);authReceipt={accepted:true,document:doc,acceptedVersion:2};assert.deepEqual(await account.acceptGlobalAccountTerms({key:doc.key,version:2}),authReceipt);authReceipt={accepted:true,document:{...doc,version:3},acceptedVersion:2};assert.deepEqual(await account.acceptGlobalAccountTerms({key:doc.key,version:2}),authReceipt);
+console.log('PASS auth profile and legal receipts preserve current session, reject false success');
+
+const resetApi=await import('../../core/account/password-reset.js'),emailApi=await import('../../core/account/email.js');
+authReceipt={};await assert.rejects(resetApi.requestAccountPasswordReset('fixture@example.org'));await assert.rejects(resetApi.confirmAccountPasswordReset('fixture-token','fixture-password'));await assert.rejects(emailApi.getAccountEmailVerification());await assert.rejects(emailApi.confirmAccountEmailVerification('fixture-token'));
+authReceipt={accepted:true};assert.deepEqual(await resetApi.requestAccountPasswordReset('fixture@example.org'),authReceipt);
+authReceipt={changed:true};assert.deepEqual(await resetApi.confirmAccountPasswordReset('fixture-token','fixture-password'),authReceipt);
+authReceipt={verified:false,email:''};assert.deepEqual(await emailApi.getAccountEmailVerification(),authReceipt);
+authReceipt={verified:true,email:'fixture@example.org'};assert.deepEqual(await emailApi.confirmAccountEmailVerification('fixture-token'),authReceipt);
+console.log('PASS recovery and email adapters require actual confirmation');

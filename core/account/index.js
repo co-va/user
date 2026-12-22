@@ -111,11 +111,26 @@ async function jsonResponse(response, fallbackMessage) {
   return payload;
 }
 
+function accountObject(value){return value!==null&&typeof value==='object'&&!Array.isArray(value);}
+function finiteAccountMoney(value){return typeof value==='number'&&Number.isFinite(value)&&value>=0;}
+function accountText(value){return typeof value==='string'&&value.trim().length>0;}
+function validAccountMovement(value,idField='id'){
+  return accountObject(value)&&accountText(value[idField])&&accountText(value.kind)
+    &&['IN','OUT'].includes(String(value.direction||'').trim().toUpperCase())
+    &&finiteAccountMoney(value.amount)&&finiteAccountMoney(value.balanceAfter)
+    &&accountText(value.occurredAt)&&Number.isFinite(Date.parse(value.occurredAt));
+}
+function validAccountIdentity(value){return accountObject(value)&&accountText(value.id);}
+function validAccountTermsDocument(value){return accountObject(value)&&accountText(value.key)&&accountText(value.title)&&Number.isInteger(value.version)&&value.version>0&&accountText(value.content);}
+function validAccountTermsState(value){return accountObject(value)&&typeof value.accepted==='boolean'&&validAccountTermsDocument(value.document);}
+function requireAccountPayload(value,valid,message){if(!valid(value))throw new AccountRequestError(message);return value;}
+
 export async function accountRequest(path, options = {}, fallbackMessage = 'Не удалось выполнить запрос') {
   return jsonResponse(await request(path, options), fallbackMessage);
 }
 
 function storeSession(payload, identifier = '') {
+  requireAccountPayload(payload,value=>accountObject(value)&&accountText(value.accessToken)&&validAccountIdentity(value.account),'Сервер не подтвердил вход в аккаунт');
   if (payload?.accessToken) {
     resetAccountSessionCaches();
     localStorage.setItem(ACCOUNT_TOKEN_KEY, payload.accessToken);
@@ -131,10 +146,11 @@ function storeSession(payload, identifier = '') {
 }
 
 export async function getAccountTerms() {
-  return jsonResponse(
+  const terms=await jsonResponse(
     await request('/account/terms'),
     'Не удалось загрузить Условия использования учетной записи',
   );
+  return requireAccountPayload(terms,validAccountTermsDocument,'Не удалось загрузить Условия использования учетной записи');
 }
 
 export async function getGlobalAccountPlatformState() {
@@ -143,11 +159,11 @@ export async function getGlobalAccountPlatformState() {
     'Не удалось проверить Условия использования учетной записи',
   );
   // All platform legal documents are returned by core; no local text copies.
-  return state;
+  return requireAccountPayload(state,validAccountTermsState,'Не удалось проверить Условия использования учетной записи');
 }
 
 export async function acceptGlobalAccountTerms(accountTerms) {
-  return jsonResponse(
+  const result=await jsonResponse(
     await request('/account/platform-terms', {
       auth: true,
       method: 'POST',
@@ -155,6 +171,7 @@ export async function acceptGlobalAccountTerms(accountTerms) {
     }),
     'Не удалось сохранить принятие Условий использования учетной записи',
   );
+  return requireAccountPayload(result,value=>validAccountTermsState(value)&&value.accepted===true&&value.document.key===accountTerms?.key&&Number.isInteger(value.acceptedVersion)&&value.acceptedVersion>=Number(accountTerms?.version),'Сервер не подтвердил принятие Условий использования учетной записи');
 }
 
 export async function prepareGlobalAccount(input) {
@@ -211,6 +228,7 @@ export async function getGlobalAccount() {
 
   const account = await jsonResponse(response, 'Не удалось открыть аккаунт');
   assertAccountSession(session);
+  requireAccountPayload(account,validAccountIdentity,'Не удалось открыть аккаунт');
   globalAccountCacheToken = token;
   globalAccountCache = account;
   return account;
@@ -227,6 +245,7 @@ export async function updateGlobalAccount(data) {
     'Не удалось обновить аккаунт',
   );
   assertAccountSession(session);
+  requireAccountPayload(account,value=>validAccountIdentity(value)&&(globalAccountCacheToken!==session.token||!globalAccountCache?.id||value.id===globalAccountCache.id),'Сервер не подтвердил обновление аккаунта');
   globalAccountCacheToken = session.token;
   globalAccountCache = account;
   return account;
@@ -242,12 +261,13 @@ export async function deleteGlobalAccount() {
     'Не удалось удалить профиль',
   );
   assertAccountSession(session);
+  requireAccountPayload(result,value=>value?.deleted===true,'Сервер не подтвердил удаление профиля');
   clearAccount();
   return result;
 }
 
 export async function changeGlobalAccountPassword(currentPassword, newPassword) {
-  return jsonResponse(
+  const result=await jsonResponse(
     await request('/account/password', {
       auth: true,
       method: 'PUT',
@@ -255,13 +275,15 @@ export async function changeGlobalAccountPassword(currentPassword, newPassword) 
     }),
     'Не удалось изменить пароль',
   );
+  return requireAccountPayload(result,value=>value?.changed===true,'Сервер не подтвердил изменение пароля');
 }
 
 export async function getGlobalAccountRelationships() {
-  return jsonResponse(
+  const relationships=await jsonResponse(
     await request('/account/contacts', { auth: true }),
     'Не удалось загрузить контакты',
   );
+  return requireAccountPayload(relationships,value=>Array.isArray(value)&&value.every(item=>accountObject(item)&&accountText(item.tenantId)),'Не удалось загрузить контакты');
 }
 
 export async function searchGlobalAccountContacts(phone) {
@@ -289,7 +311,7 @@ function sharedContactRead(path, fallback) {
 }
 
 export function getGlobalAccountContact(tenantId) {
-  return sharedContactRead(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}`, 'Не удалось открыть контакт');
+  return sharedContactRead(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}`, 'Не удалось открыть контакт').then(value=>requireAccountPayload(value,item=>accountObject(item)&&item.tenantId===String(tenantId||'').trim()&&accountObject(item.profile)&&Array.isArray(item.workplaces)&&Array.isArray(item.programs),'Не удалось открыть контакт'));
 }
 
 export async function getGlobalContactWorkplaceHistory(tenantId, workplaceKey, knownAccountRecords = null, { onScopedHistory, fallbackAccountRecords = [] } = {}) {
@@ -339,34 +361,38 @@ function mergeWorkplaceHistory(history, accountRecords, tenant, workplace) {
 }
 
 export async function getGlobalContactRecord(tenantId, recordId) {
-  return jsonResponse(
+  const detail=await jsonResponse(
     await request(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}/records/${encodeURIComponent(String(recordId || ''))}`, { auth: true }),
     'Не удалось открыть чек',
   );
+  return requireAccountPayload(detail,value=>accountObject(value)&&value.id===String(recordId||'').trim()&&(!value.tenantId||value.tenantId===String(tenantId||'').trim())&&(!('procedures' in value)||Array.isArray(value.procedures))&&(!('finance' in value)||value.finance===null||accountObject(value.finance))&&(!('payment' in value)||value.payment===null||accountObject(value.payment)),'Не удалось открыть чек');
 }
 
 export async function getGlobalContactPersonalAccount(tenantId) {
-  return jsonResponse(
+  const detail=await jsonResponse(
     await request(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}/personal-account`, { auth: true }),
     'Не удалось открыть Личный счёт',
   );
+  return requireAccountPayload(detail,value=>accountObject(value)&&[value.balance,value.debtTotal,value.spendLimitPercent].every(finiteAccountMoney)&&value.spendLimitPercent<=100&&Array.isArray(value.movements)&&value.movements.every(row=>validAccountMovement(row))&&Array.isArray(value.debts)&&value.debts.every(row=>accountObject(row)&&accountText(row.id)&&finiteAccountMoney(row.originalAmount)&&finiteAccountMoney(row.outstandingAmount)&&['open','closed'].includes(row.status)&&accountText(row.occurredAt)&&Number.isFinite(Date.parse(row.occurredAt))),'Не удалось открыть Личный счёт');
 }
 
 export async function getGlobalContactDeposit(tenantId, depositId) {
-  return jsonResponse(
+  const detail=await jsonResponse(
     await request(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}/deposits/${encodeURIComponent(String(depositId || ''))}`, { auth: true }),
     'Не удалось открыть депозит',
   );
+  return requireAccountPayload(detail,value=>accountObject(value)&&value.depositId===String(depositId||'').trim()&&accountObject(value.terms)&&finiteAccountMoney(value.fundedAmount)&&finiteAccountMoney(value.balance)&&accountText(value.status)&&Array.isArray(value.history)&&value.history.every(row=>validAccountMovement(row,'operationId')),'Не удалось открыть депозит');
 }
 
 export async function deleteGlobalAccountRelationship(tenantId) {
-  return jsonResponse(
+  const result=await jsonResponse(
     await request(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}`, {
       auth: true,
       method: 'DELETE',
     }),
     'Не удалось удалить контакт',
   );
+  return requireAccountPayload(result,value=>value?.deleted===true,'Сервер не подтвердил удаление контакта');
 }
 
 export async function getGlobalAccountRecords() {
@@ -396,7 +422,7 @@ export async function getContactNotificationChannels(tenantId) {
 }
 
 export async function setContactNotificationChannel(tenantId, channel, enabled) {
-  return jsonResponse(
+  const result=await jsonResponse(
     await request(`/account/contacts/${encodeURIComponent(tenantId)}/notification-channels/${encodeURIComponent(channel)}`, {
       auth: true,
       method: 'PUT',
@@ -404,6 +430,7 @@ export async function setContactNotificationChannel(tenantId, channel, enabled) 
     }),
     'Не удалось сохранить настройку уведомлений',
   );
+  return requireAccountPayload(result,value=>typeof enabled==='boolean'&&value?.enabled===enabled,'Сервер не подтвердил сохранение настройки уведомлений');
 }
 
 export async function getAccountConsentState(tenantId) {

@@ -2315,7 +2315,8 @@ function depositStatus(status = '') {
   if (status === 'pending') return 'Ожидает оплаты';
   if (status === 'expired' || status === 'inactive') return 'Неактивен';
   if (status === 'closed') return 'Закрыт';
-  return 'Активен';
+  if (status === 'active') return 'Активен';
+  return 'Состояние не определено';
 }
 
 // Render the original program terms once, including for expired deposits.
