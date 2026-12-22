@@ -292,19 +292,27 @@ export function getGlobalAccountContact(tenantId) {
   return sharedContactRead(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}`, 'Не удалось открыть контакт');
 }
 
-export async function getGlobalContactWorkplaceHistory(tenantId, workplaceKey, knownAccountRecords = null, { onScopedHistory } = {}) {
+export async function getGlobalContactWorkplaceHistory(tenantId, workplaceKey, knownAccountRecords = null, { onScopedHistory, fallbackAccountRecords = [] } = {}) {
   const tenant = String(tenantId || '').trim();
   const workplace = String(workplaceKey || '').trim();
-  const records = Array.isArray(knownAccountRecords) ? knownAccountRecords : getGlobalAccountRecords().catch(() => []);
+  const records = Array.isArray(knownAccountRecords)
+    ? Promise.resolve({ rows: knownAccountRecords })
+    : getGlobalAccountRecords().then(rows => ({ rows }), error => ({ error }));
   const scoped = sharedContactRead(
     `/account/contacts/${encodeURIComponent(tenant)}/workplaces/${encodeURIComponent(workplace)}/history`,
     'Не удалось загрузить историю пространства',
   ).then((history) => {
-    if (!Array.isArray(knownAccountRecords)) onScopedHistory?.(mergeWorkplaceHistory(history, [], tenant, workplace));
+    if (!Array.isArray(history)) throw new AccountRequestError('Не удалось загрузить историю пространства');
+    if (!Array.isArray(knownAccountRecords)) {
+      const scopedIds = new Set(history.map(record => String(record?.id || '').trim()).filter(Boolean));
+      const fallback = (Array.isArray(fallbackAccountRecords) ? fallbackAccountRecords : []).filter(record => !scopedIds.has(String(record?.id || record?.sourceId || '').trim()));
+      onScopedHistory?.(mergeWorkplaceHistory(history, fallback, tenant, workplace));
+    }
     return history;
   });
-  const [history, accountRecords] = await Promise.all([scoped, records]);
-  return mergeWorkplaceHistory(history, accountRecords, tenant, workplace);
+  const [history, result] = await Promise.all([scoped, records]);
+  if (result.error) throw result.error;
+  return mergeWorkplaceHistory(history, result.rows, tenant, workplace);
 }
 
 function mergeWorkplaceHistory(history, accountRecords, tenant, workplace) {
@@ -365,7 +373,10 @@ export async function getGlobalAccountRecords() {
   const token = getAccountToken();
   if (accountRecordsInFlight && accountRecordsInFlightToken === token) return accountRecordsInFlight;
   accountRecordsInFlightToken = token;
-  const current = accountRequest('/account/records', { auth: true }, 'Не удалось загрузить историю аккаунта');
+  const current = accountRequest('/account/records', { auth: true }, 'Не удалось загрузить историю аккаунта').then((rows) => {
+    if (!Array.isArray(rows)) throw new AccountRequestError('Не удалось загрузить историю аккаунта');
+    return rows;
+  });
   accountRecordsInFlight = current;
   try {
     return await current;

@@ -47,15 +47,16 @@ const server = createServer(async (req, res) => {
   if (path === '/account/service-unseen/seen' && req.method === 'POST') {
     let payload = '';
     for await (const chunk of req) payload += chunk;
-    seenRequests.push(JSON.parse(payload));
-    return sendJson(res, { ok: true });
+    const body=JSON.parse(payload);
+    seenRequests.push(body);
+    return sendJson(res, { seen:body.recordIds.length,...body });
   }
   if (path === '/account/journal-hidden-records' && req.method === 'POST') {
     let payload = '';
     for await (const chunk of req) payload += chunk;
     const { tenantId, recordId } = JSON.parse(payload);
     hidden.add(JSON.stringify([tenantId, recordId]));
-    return sendJson(res, { hidden: true });
+    return sendJson(res, { hidden:true,tenantId,recordId });
   }
   if (path === '/account/journal-hidden-records' && req.method === 'GET') {
     return sendJson(res, { items: [...hidden].map((key) => {
@@ -457,10 +458,29 @@ try {
   await freshRow.click();
   await page.waitForFunction(() => window.__VA_TOOLS_SERVICE_UNSEEN__?.total === 0, null, { timeout: 5_000 });
   assert.deepEqual(seenRequests.filter((r) => r.recordIds?.includes('future-1')),
-    [{ recordIds:['future-1'] }], 'One record open must create one seen API request with raw recordId');
+    [{ tenantId:'tenant-one', recordIds:['future-1'] }], 'One record open must acknowledge exactly its tenant and recordId');
   console.log('PASS: opening a composite-key User Journal record clears its unread marker once');
 
-  console.log('PASS: Journal X uses shared mini-card; only archived notices may be dismissed');
+  for (const [kind,module,fn,actions] of [['event','/user/event-create.js','createUserEventFlow','eventActions'],['note','/user/note-create.js','createUserNoteFlow','noteActions']]) {
+    await page.evaluate(async ({module,fn,actions})=>{
+      const m=await import(module);
+      window.__createWrites=0;
+      const held=new Promise(resolve=>{window.__releaseCreate=resolve;});
+      window.__creationOwner=m[fn]({date:'2026-11-07',timeHint:'10:00',[actions]:{create:async()=>{window.__createWrites++;await held;return {id:'test'};}}});
+    },{module,fn,actions});
+    const editor=page.locator('[data-user-'+kind+'-create]');
+    await editor.locator('[name="title"]').fill('Тест');
+    const button=page.locator('[data-user-'+kind+'-create-submit]');
+    await button.click();
+    assert.equal(await button.isDisabled(),true);
+    await page.evaluate(()=>window.__creationOwner.close());
+    assert.equal(await page.evaluate(()=>window.__creationOwner.isOpen()),true);
+    await button.evaluate(node=>node.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+    assert.equal(await page.evaluate(()=>window.__createWrites),1);
+    await page.evaluate(()=>window.__releaseCreate());
+    await editor.waitFor({state:'detached'});
+  }
+  console.log('PASS: Journal X uses shared mini-card; only archived notices may be dismissed; note and event save cannot be repeated while pending');
 
 } finally {
   console.log('JOURNAL FIXTURE: closing browser and local server');

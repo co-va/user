@@ -46,6 +46,8 @@ globalThis.fetch = async (url, options = {}) => {
     const body=JSON.parse(options.body); seenCalls.push(body);
     return response(invalidSeenReceipt?{}:{seen:0,...body});
   }
+  if(token==='history-test'&&method==='GET'&&path==='/account/records')return await new Promise(resolve=>held.set(key,resolve));
+  if(token==='history-test'&&method==='GET'&&path.endsWith('/workplaces/place/history'))return response([{id:'completed',date:'2026-12-01',payment:{state:'paid'}}]);
   if (method === 'GET' && path === '/account/me') return response({ id: token });
   if (token === 'user-note-race' && method === 'GET' && path === '/account/notes') {
     return await new Promise(resolve => held.set(key, resolve));
@@ -268,3 +270,11 @@ assert.equal(hidden.getServiceUnseenState().total,0);
 assert.deepEqual(hidden.getServiceUnseenState().items,[]);
 assert.equal(appBadge.getApplicationBadgeCount(),0);
 console.log('PASS: confirmed service acknowledgement survives old GET; tenant isolation, malformed receipts and login reset');
+
+use('history-test');const historyKey='history-test:GET:/account/records';
+let global=account.getGlobalAccountRecords();let malformedHistory=assert.rejects(global,/Не удалось загрузить историю/);held.get(historyKey)(response({}));await malformedHistory;
+const fallback=[{id:'completed',tenantId:'tenant',workplaceId:'place',date:'2026-12-01',payment:{state:'due'}},{id:'future',tenantId:'tenant',workplaceId:'place',date:'2027-01-01'},{id:'foreign',tenantId:'other',workplaceId:'place',date:'2027-01-01'}];
+let partial;let merged=account.getGlobalContactWorkplaceHistory('tenant','place',null,{fallbackAccountRecords:fallback,onScopedHistory:rows=>partial=rows});let failedHistory=assert.rejects(merged);held.get(historyKey)(response({message:'Temporary'},503));await failedHistory;
+assert.deepEqual(partial.map(x=>x.id),['future','completed']);assert.equal(partial.find(x=>x.id==='completed').payment.state,'paid');
+merged=account.getGlobalContactWorkplaceHistory('tenant','place');held.get(historyKey)(response([{id:'fresh',tenantId:'tenant',workplaceId:'place',date:'2027-02-01'}]));assert.deepEqual((await merged).map(x=>x.id),['fresh','completed']);
+console.log('PASS history malformed/transient failure explicit, scoped fresh data retained, successful retry complete');

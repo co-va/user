@@ -2100,17 +2100,21 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, state, handl
   let canRecord = false;
   let loaded = false;
   let markup = '';
+  let historyError = '';
   const drawHistory = (rows, complete = false) => {
     if (!alive()) return;
     if (complete) { loaded = true; historyHost.removeAttribute('aria-busy'); }
     records = Array.isArray(rows) ? rows : [];
     if (!records.length && !loaded) return;
     const currentIndex = preferredHistoryIndex(records);
-    const next = records.length
+    const cards = records.length
       ? miniCardRail(records.map((record, index) => contactHistoryMiniCard(workplace, record, index, {
         professionalName, canRepeat: canRecord, current: index === currentIndex,
       })), { affordanceMinItems: 3 })
-      : emptyState('История пока пустая', 'Обслуживание в этом пространстве появится здесь.');
+      : '';
+    const next = historyError
+      ? (cards ? `<p class="muted" role="status">${escapeHtml(historyError)}</p>${cards}` : emptyState('История не открылась', historyError))
+      : cards || emptyState('История пока пустая', 'Обслуживание в этом пространстве появится здесь.');
     if (markup === next) return;
     const offset = historyHost.querySelector('[data-v2-horizontal-rail]')?.scrollLeft;
     markup = next;
@@ -2163,12 +2167,12 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, state, handl
   });
   try {
     const rows = await getGlobalContactWorkplaceHistory(tenantId, workplaceKey, state.accountRecordsLoaded ? state.accountRecords : null,
-      { onScopedHistory: drawHistory });
+      { onScopedHistory: drawHistory, fallbackAccountRecords: state.accountRecords });
     drawHistory(rows, true);
   } catch (error) {
     if (alive()) {
-      historyHost.removeAttribute('aria-busy');
-      historyHost.innerHTML = emptyState('История не открылась', accountErrorMessage(error, 'Не удалось загрузить историю пространства'));
+      historyError = accountErrorMessage(error, 'Не удалось загрузить историю пространства').replace(/[.!?]+$/, '') + '. Откройте раздел повторно.';
+      drawHistory(records, true);
     }
   }
   return layer;

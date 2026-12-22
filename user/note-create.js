@@ -25,6 +25,7 @@ export function createUserNoteFlow({
     color: NOTE_DEFAULT_COLOR,
   };
 
+  let creating=false;
   const render = () => {
     const view = owner.render({
       step: 'note',
@@ -37,6 +38,7 @@ export function createUserNoteFlow({
     if (!view) return;
     initUserNoteEditor(view.body);
     view.action?.addEventListener('click', async (event) => {
+      if (creating) return;
       const form = view.body.querySelector('[data-user-note-create]');
       const input = readUserNoteEditor(form, {
         currentContext: { scope: 'account' },
@@ -46,13 +48,17 @@ export function createUserNoteFlow({
       if (input.error) return openNotice({ title: 'Напоминание', message: input.error });
       if (!input.title && !input.text) return openNotice({ title: 'Заметка', message: 'Укажите наименование или текст заметки.' });
       const submit = event.currentTarget;
-      submit.disabled = true;
+      creating=true;
+      owner.setBusy?.(true);
+      submit.disabled=true;
       try {
         const created = await noteActions.create(input);
         if (!created) throw new Error('Не удалось создать заметку.');
         owner.commit?.();
         onCreated(created);
       } catch (error) {
+        creating=false;
+        owner.setBusy?.(false);
         openNotice({ title: 'Не удалось создать заметку', message: String(error?.message || 'Сервер не подтвердил сохранение.') });
         if (submit.isConnected) submit.disabled = false;
       }
