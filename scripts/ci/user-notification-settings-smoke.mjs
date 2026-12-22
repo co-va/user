@@ -220,19 +220,20 @@ try{
     const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
     await page.route('**/account/contacts/fixture',route=>json(route,contact));
     await page.route('**/account/record-targets',route=>json(route,[{tenantId:'fixture'}]));
-    await page.route('**/account/contacts/fixture/workplaces/space/history',route=>json(route,[
-      {id:'visit',date:viewport.width===320?'2099-12-19':'2026-12-19',from:'19:15',to:'20:15',
-        procedures:[{name:'Стрижка',price:7000,variable:true}],
-        finance:{serviceTotal:7000,planTotal:5600},
-        payment:viewport.width===320?{state:'unpaid',paid:0,due:5600}:{state:'paid',paid:5600,due:0}},
-    ]));
+    const visit={id:'visit',tenantId:'fixture',workplaceId:'space',date:viewport.width===320?'2099-12-19':'2026-12-19',from:'19:15',to:'20:15',
+      procedures:[{name:'Стрижка',price:7000,variable:true}],
+      finance:{serviceTotal:7000,planTotal:5600},
+      payment:viewport.width===320?{state:'unpaid',paid:0,due:5600}:{state:'paid',paid:5600,due:0}};
+    await page.route('**/account/contacts/fixture/workplaces/space/history',route=>json(route,[visit]));
+    await page.route('**/account/records',route=>json(route,[visit]));
+    await page.route('**/account/journal-hidden-records',route=>json(route,{items:[]}));
     let receiptReads=0;
     await page.route('**/account/contacts/fixture/records/visit',async route=>{
       receiptReads++;
       if (viewport.width===320) {
         return route.fulfill({status:404,contentType:'application/json',body:'{"message":"Запись не найдена"}'});
       }
-      return json(route,{id:'visit',createdBy:{role:'professional',displayName:'Александр Волоковых'},createdAt:'2026-12-18T18:49:00Z'});
+      return json(route,{...visit,createdBy:{role:'professional',displayName:'Александр Волоковых'},createdAt:'2026-12-18T18:49:00Z'});
     });
     const payment={direction:'IN',amount:2000,occurredAt:'2026-12-09T15:40:00Z',balanceAfter:2000,
       walletId:'internal-wallet-id',walletName:'Закрытый кошелёк Professional'};
