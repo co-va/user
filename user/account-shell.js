@@ -1260,18 +1260,19 @@ function renderGlobalJournal(root, state, handlers, { history = false } = {}) {
       void markPersonalEntitySeen('record', record.id || record.recordId || record.sourceId, record.tenantId);
       return openHistoryReceiptS(record, state);
     },
-    recordPreviewAppearance: history ? null : async (record) => {
+    recordPreviewAppearance: history ? null : (record) => {
       const key = bookingVenueKey(record);
       const cache = state.overviewVenues ||= new Map();
       const past = !overviewBookingRows([record]).some((entry) => activeOverviewBooking(entry, Date.now()));
-      let display = bookingMiniCardAppearance(record, state, cache.get(key), past);
-      if (display.place !== 'Место не указано' || !record.tenantId || !(record.workplaceId || record.workplaceKey)) return display;
-      const place = await loadVisitPlace(record).catch(() => null);
-      if (place && getAccountToken() === historyToken) {
-        cache.set(key, place);
-        display = bookingMiniCardAppearance(record, state, place, past);
-      }
-      return display;
+      const appearance = bookingMiniCardAppearance(record, state, cache.get(key), past);
+      const hydrate = appearance.place === 'Место не указано' && record.tenantId && (record.workplaceId || record.workplaceKey)
+        ? () => loadVisitPlace(record).then((place) => {
+          if (!place || getAccountToken() !== historyToken) return null;
+          cache.set(key, place);
+          return bookingMiniCardAppearance(record, state, place, past);
+        })
+        : null;
+      return { appearance, hydrate };
     },
     historySelectionToolbar: history ? root.querySelector('[data-history-selection-toolbar]') : null,
     historyRecordAppearance: history ? historyRecordAppearance : null,
@@ -1711,17 +1712,17 @@ function contactWorkplaceCard(relationship, workplace, { interactive = true } = 
   });
 }
 
-function contactProgramCard(program = {}, { actionData = '' } = {}) {
+function contactProgramCard(program = {}, { actionData = '', interactive = true } = {}) {
   const personal = String(program.type || '') === 'personal-account';
   const title = String(program.title || (personal ? 'Личный счёт' : 'Программа'));
   const view = professionalContactCard(program.card);
   return entityVisualCard({
     ...view,
-    interactive: true,
-    data: actionData || (personal
+    interactive,
+    data: interactive ? actionData || (personal
       ? 'data-global-contact-personal-account'
-      : `data-global-contact-deposit="${escapeHtml(String(program.depositId || ''))}"`),
-    aria: `Открыть ${title}`,
+      : `data-global-contact-deposit="${escapeHtml(String(program.depositId || ''))}"`) : '',
+    aria: interactive ? `Открыть ${title}` : title,
   });
 }
 
@@ -2064,78 +2065,95 @@ async function openGlobalContactWorkplaceQ(relationship, workplace, state, handl
   const tenantId = String(relationship?.tenantId || '');
   const workplaceKey = String(workplace?.key || '');
   if (!tenantId || !workplaceKey) return null;
-  const layer = mountModal(document.body, modal('<div data-contact-workplace-q><div class="muted">Загрузка…</div></div>', {
-    variant: 'q',
-    title: String(workplace?.name || 'Пространство'),
-    className: 'modal--contact-title-row',
-  }));
+  const scopedPrograms = contactWorkplacePrograms(relationship?.programs, workplaceKey);
+  const programRail = scopedPrograms.length
+    ? v2Section('Программы', entityCardRail(scopedPrograms.map(contactProgramCard)))
+    : '';
+  const layer = mountModal(document.body, modal(
+    `<div data-contact-workplace-q>${v2Section('История', '<div data-workplace-history aria-busy="true"><div class="muted" role="status">Загрузка…</div></div>')}${programRail}</div>`,
+    { variant: 'q', title: String(workplace?.name || 'Пространство'), className: 'modal--contact-title-row' },
+  ));
   const host = layer?.querySelector('[data-contact-workplace-q]');
-  try {
-    const [rows, recordAllowed] = await Promise.all([
-      getGlobalContactWorkplaceHistory(tenantId, workplaceKey, state.accountRecordsLoaded ? state.accountRecords : null),
-      getContactRecordAllowed(tenantId),
-    ]);
-    const records = Array.isArray(rows) ? rows : [];
-    const canRecord = recordAllowed === true;
+  if (!host) return null;
+  const historyHost = host.querySelector('[data-workplace-history]');
+  const token = getAccountToken();
+  const alive = () => host.isConnected && getAccountToken() === token;
+  const profile = relationshipProfile(relationship);
+  const professionalName = [profile.name, profile.surname].filter(Boolean).join(' ');
+  let records = [];
+  let canRecord = false;
+  let loaded = false;
+  let markup = '';
+  const drawHistory = (rows, complete = false) => {
+    if (!alive()) return;
+    if (complete) { loaded = true; historyHost.removeAttribute('aria-busy'); }
+    records = Array.isArray(rows) ? rows : [];
+    if (!records.length && !loaded) return;
     const currentIndex = preferredHistoryIndex(records);
-    const scopedPrograms = contactWorkplacePrograms(relationship?.programs, workplaceKey);
-    const profile = relationshipProfile(relationship);
-    const professionalName = [profile.name, profile.surname].filter(Boolean).join(' ');
-    if (host) {
-      const history = records.length
-        ? miniCardRail(
-          records.map((request, index) => contactHistoryMiniCard(workplace, request, index, {
-            professionalName,
-            canRepeat: canRecord,
-            current: index === currentIndex,
-          })),
-          { affordanceMinItems: 3 },
-        )
-        : emptyState('История пока пустая', 'Обслуживание в этом пространстве появится здесь.');
-      const programRail = scopedPrograms.length
-        ? v2Section('Программы', entityCardRail(scopedPrograms.map(contactProgramCard)))
-        : '';
-      const actions = setSurfaceHeaderActions(layer, canRecord ? button('Записаться', {
-        className: 'ui-button--header-action',
-        data: 'data-contact-workplace-record',
-      }) : '');
-      host.innerHTML = `${v2Section('История', history)}${programRail}`;
-      actions?.querySelector('[data-contact-workplace-record]')?.addEventListener('click', () => {
+    const next = records.length
+      ? miniCardRail(records.map((record, index) => contactHistoryMiniCard(workplace, record, index, {
+        professionalName, canRepeat: canRecord, current: index === currentIndex,
+      })), { affordanceMinItems: 3 })
+      : emptyState('История пока пустая', 'Обслуживание в этом пространстве появится здесь.');
+    if (markup === next) return;
+    const offset = historyHost.querySelector('[data-v2-horizontal-rail]')?.scrollLeft;
+    markup = next;
+    historyHost.innerHTML = next;
+    syncV2HorizontalAffordances(historyHost);
+    const rail = historyHost.querySelector('[data-v2-horizontal-rail]');
+    if (rail && offset != null) rail.scrollLeft = offset;
+  };
+  const open = (node) => {
+    const request = records[Number(node.dataset.globalContactHistory)];
+    if (request && alive()) void openHistoryReceiptS({ ...request, tenantId, workplaceKey }, state, { venue: workplace });
+  };
+  historyHost.addEventListener('click', (event) => {
+    const repeat = event.target.closest('[data-global-contact-repeat]');
+    if (repeat) {
+      event.stopPropagation();
+      const record = records[Number(repeat.dataset.globalContactRepeat)];
+      if (record && canRecord && alive()) {
         layer.v2Close?.();
-        handlers?.onStartRecord?.(tenantId, { workplaceKey });
-      });
-      host.querySelectorAll('[data-global-contact-history]').forEach((node) => {
-        const open = () => {
-          const request = records[Number(node.dataset.globalContactHistory)];
-          if (request) void openHistoryReceiptS({ ...request, tenantId, workplaceKey }, state, { venue: workplace });
-        };
-        node.addEventListener('click', (event) => {
-          if (event.target.closest?.('[data-global-contact-repeat]')) return;
-          open();
-        });
-        node.addEventListener('keydown', (event) => {
-          if (event.target !== node || (event.key !== 'Enter' && event.key !== ' ')) return;
-          event.preventDefault();
-          open();
-        });
-      });
-      host.querySelectorAll('[data-global-contact-repeat]').forEach((node) => node.addEventListener('click', (event) => {
-        event.stopPropagation();
-        const request = records[Number(node.dataset.globalContactRepeat)];
-        if (!request) return;
-        layer.v2Close?.();
-        handlers?.onStartRecord?.(tenantId, { workplaceKey, repeatRequest: request });
-      }));
-      host.querySelector('[data-global-contact-personal-account]')?.addEventListener('click', () => {
-        void openGlobalContactPersonalAccountQ(relationship, scopedPrograms.find(program => program.type === 'personal-account'));
-      });
-      host.querySelectorAll('[data-global-contact-deposit]').forEach((node) => node.addEventListener('click', () => {
-        const program = scopedPrograms.find((item) => String(item?.depositId || '') === String(node.dataset.globalContactDeposit || ''));
-        if (program) void openGlobalContactDepositQ(relationship, program);
-      }));
+        handlers?.onStartRecord?.(tenantId, { workplaceKey, repeatRequest: record });
+      }
+      return;
     }
+    const card = event.target.closest('[data-global-contact-history]');
+    if (card) open(card);
+  });
+  historyHost.addEventListener('keydown', (event) => {
+    if (!event.target.matches('[data-global-contact-history]') || !['Enter', ' '].includes(event.key)) return;
+    event.preventDefault();
+    open(event.target);
+  });
+  host.querySelector('[data-global-contact-personal-account]')?.addEventListener('click', () => {
+    void openGlobalContactPersonalAccountQ(relationship, scopedPrograms.find(program => program.type === 'personal-account'));
+  });
+  host.querySelectorAll('[data-global-contact-deposit]').forEach((node) => node.addEventListener('click', () => {
+    const program = scopedPrograms.find((item) => String(item?.depositId || '') === String(node.dataset.globalContactDeposit || ''));
+    if (program) void openGlobalContactDepositQ(relationship, program);
+  }));
+  void getContactRecordAllowed(tenantId).then((allowed) => {
+    if (!alive() || allowed !== true) return;
+    canRecord = true;
+    const actions = setSurfaceHeaderActions(layer, button('Записаться', {
+      className: 'ui-button--header-action', data: 'data-contact-workplace-record',
+    }));
+    actions?.querySelector('[data-contact-workplace-record]')?.addEventListener('click', () => {
+      layer.v2Close?.();
+      handlers?.onStartRecord?.(tenantId, { workplaceKey });
+    });
+    drawHistory(records);
+  });
+  try {
+    const rows = await getGlobalContactWorkplaceHistory(tenantId, workplaceKey, state.accountRecordsLoaded ? state.accountRecords : null,
+      { onScopedHistory: drawHistory });
+    drawHistory(rows, true);
   } catch (error) {
-    if (host) host.innerHTML = emptyState('Пространство не открыто', accountErrorMessage(error, 'Не удалось загрузить данные пространства'));
+    if (alive()) {
+      historyHost.removeAttribute('aria-busy');
+      historyHost.innerHTML = emptyState('История не открылась', accountErrorMessage(error, 'Не удалось загрузить историю пространства'));
+    }
   }
   return layer;
 }
@@ -2227,13 +2245,17 @@ async function openGlobalContactPersonalAccountQ(relationship, program) {
   const tenantId = String(relationship?.tenantId || '');
   if (!tenantId || !program) return null;
   const title = 'Личный счёт';
-  const layer = mountModal(document.body, modal('<div data-contact-personal-account-q><div class="muted">Загрузка…</div></div>', {
+  const layer = mountModal(document.body, modal(`<div data-contact-personal-account-q aria-busy="true">${page([
+    contactProgramCard(program, { interactive: false }),
+    v2Section('История', '<div class="muted" role="status">Загрузка…</div>'),
+  ])}</div>`, {
     variant: 'q', title, className: 'modal--contact-title-row',
   }));
   const host = layer?.querySelector('[data-contact-personal-account-q]');
   try {
     const account = await getGlobalContactPersonalAccount(tenantId);
     if (!host?.isConnected) return layer;
+    host.removeAttribute('aria-busy');
     const movements = Array.isArray(account?.movements) ? account.movements : [];
     const debts = (Array.isArray(account?.debts) ? account.debts : [])
       .filter(debt => String(debt?.status || '') !== 'closed' && Number(debt?.outstandingAmount || 0) > 0.009);
@@ -2261,7 +2283,10 @@ async function openGlobalContactPersonalAccountQ(relationship, program) {
       { label: 'Долг за обслуживание', value: money(account?.debtTotal) },
     ]);
   } catch (error) {
-    if (host?.isConnected) host.innerHTML = emptyState('Личный счёт не открыт', accountErrorMessage(error, 'Не удалось открыть Личный счёт'));
+    if (host?.isConnected) {
+      host.removeAttribute('aria-busy');
+      host.innerHTML = emptyState('Личный счёт не открыт', accountErrorMessage(error, 'Не удалось открыть Личный счёт'));
+    }
   }
   return layer;
 }
@@ -2332,13 +2357,17 @@ async function openGlobalContactDepositQ(relationship, program) {
   const depositId = String(program?.depositId || '');
   if (!tenantId || !depositId) return null;
   const title = 'Депозит';
-  const layer = mountModal(document.body, modal('<div data-contact-deposit-q><div class="muted">Загрузка…</div></div>', {
+  const layer = mountModal(document.body, modal(`<div data-contact-deposit-q aria-busy="true">${page([
+    contactProgramCard(program, { interactive: false }),
+    v2Section('История', '<div class="muted" role="status">Загрузка…</div>'),
+  ])}</div>`, {
     variant: 'q', title, className: 'modal--contact-title-row',
   }));
   const host = layer?.querySelector('[data-contact-deposit-q]');
   try {
     const deposit = await getGlobalContactDeposit(tenantId, depositId);
     if (!host?.isConnected) return layer;
+    host.removeAttribute('aria-busy');
     const movements = (Array.isArray(deposit.history) ? deposit.history : []).slice()
       .sort((a, b) => String(b?.occurredAt || '').localeCompare(String(a?.occurredAt || '')));
     host.innerHTML = page([
@@ -2347,7 +2376,10 @@ async function openGlobalContactDepositQ(relationship, program) {
     ]);
     bindFinanceViewer(host, 'deposit', movements, 'Оформление депозита', contactDepositDetails(deposit, program.title));
   } catch (error) {
-    if (host?.isConnected) host.innerHTML = emptyState('Депозит не открыт', accountErrorMessage(error, 'Не удалось открыть депозит'));
+    if (host?.isConnected) {
+      host.removeAttribute('aria-busy');
+      host.innerHTML = emptyState('Депозит не открыт', accountErrorMessage(error, 'Не удалось открыть депозит'));
+    }
   }
   return layer;
 }
