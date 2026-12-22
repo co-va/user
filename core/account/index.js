@@ -1,4 +1,5 @@
 import { API_BASE } from '../environment.js';
+import { resetApplicationBadge } from '../notifications/app-badge.js';
 
 const ACCOUNT_TOKEN_KEY = 'user.account.token';
 const ACCOUNT_IDENTIFIER_KEY = 'user.account.identifier';
@@ -40,6 +41,7 @@ function resetAccountSessionCaches() {
   accountRecordsInFlightToken = '';
   contactReadsInFlight.clear();
   contactReadToken = '';
+  resetApplicationBadge();
 }
 
 export function clearAccount() {

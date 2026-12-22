@@ -49,3 +49,12 @@ export function getServiceUnseenState() {
     ? { total: count(state.total), items: Array.isArray(state.items) ? state.items : [] }
     : { total: 0, items: [] };
 }
+
+export function resetApplicationBadge() {
+  if(typeof globalThis!=='undefined'){
+    delete globalThis[CHAT_UNREAD_KEY];
+    delete globalThis[ACCOUNT_UNREAD_KEY];
+    delete globalThis[SERVICE_UNSEEN_KEY];
+  }
+  syncApplicationBadge();
+}

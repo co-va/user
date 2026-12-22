@@ -14,6 +14,9 @@ globalThis.__USER_API_BASE__ = 'https://user-session-test.invalid';
 
 const counts = new Map();
 const held = new Map();
+const seenCalls=[];
+let invalidSeenReceipt=false;
+let invalidHideReceipt=false;
 const response = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type':'application/json' },
 });
@@ -32,6 +35,16 @@ globalThis.fetch = async (url, options = {}) => {
   }
   if (token.startsWith('profile-old-') && (path === '/account/me' || path === '/account/contacts/test/personal-account')) {
     return await new Promise(resolve => held.set(key, resolve));
+  }
+  if (method === 'POST' && path === '/account/journal-hidden-records') {
+    const body=JSON.parse(options.body);
+    return response(invalidHideReceipt?{hidden:true}:{hidden:true,...body});
+  }
+  if (method === 'GET' && path === '/account/journal-hidden-records') return await new Promise(resolve => held.set(key, resolve));
+  if (method === 'GET' && path === '/account/service-unseen') return await new Promise(resolve => held.set(key, resolve));
+  if (method === 'POST' && path === '/account/service-unseen/seen') {
+    const body=JSON.parse(options.body); seenCalls.push(body);
+    return response(invalidSeenReceipt?{}:{seen:0,...body});
   }
   if (method === 'GET' && path === '/account/me') return response({ id: token });
   if (token === 'user-note-race' && method === 'GET' && path === '/account/notes') {
@@ -185,3 +198,73 @@ await refreshNotes;
 assert.equal(notes.getAccountNote(snapshotNote.id)?.title, 'Исправленная заметка');
 assert.equal(notes.getAccountNote(createdNote.id), null, 'Deleted note does not return from stale GET');
 console.log('PASS: confirmed note creation, edit and deletion survive older in-flight history snapshots');
+
+const hidden = await import('../../core/notifications/service-unseen.js');
+const appBadge = await import('../../core/notifications/app-badge.js');
+use('user-hidden-A');
+assert.equal(hidden.journalHiddenSnapshot(), null);
+const hideLoad = hidden.loadJournalHiddenRecords();
+const sameHideLoad = hidden.loadJournalHiddenRecords();
+assert.equal(counts.get('user-hidden-A:GET:/account/journal-hidden-records'), 1);
+invalidHideReceipt=true;
+await assert.rejects(hidden.hideJournalRecord('t','unconfirmed'),/Сервер не подтвердил/);
+invalidHideReceipt=false;
+await hidden.hideJournalRecord('t','new-hidden');
+held.get('user-hidden-A:GET:/account/journal-hidden-records')(response({items:[{tenantId:'t',recordId:'saved-hidden'}]}));
+const exclusions = [{tenantId:'t',recordId:'new-hidden'},{tenantId:'t',recordId:'saved-hidden'}];
+assert.deepEqual(await hideLoad, exclusions);
+assert.deepEqual(await sameHideLoad, exclusions);
+assert.deepEqual(hidden.journalHiddenSnapshot(), exclusions);
+const malformed = hidden.loadJournalHiddenRecords();
+const malformedRejected = assert.rejects(malformed, /Не удалось проверить скрытые записи/);
+held.get('user-hidden-A:GET:/account/journal-hidden-records')(response({})); await malformedRejected;
+assert.deepEqual(hidden.journalHiddenSnapshot(), exclusions);
+use('user-hidden-B');
+assert.equal(hidden.journalHiddenSnapshot(), null);
+const initialFailure = hidden.loadJournalHiddenRecords();
+const failed = assert.rejects(initialFailure, /Не удалось/);
+held.get('user-hidden-B:GET:/account/journal-hidden-records')(response({})); await failed;
+assert.equal(hidden.journalHiddenSnapshot(), null);
+const b = hidden.loadJournalHiddenRecords();
+held.get('user-hidden-B:GET:/account/journal-hidden-records')(response({items:[]}));
+assert.deepEqual(await b, []);
+console.log('PASS: hidden record exclusions coalesce, survive stale snapshots, preserve on invalid result and isolate accounts');
+
+use('user-seen');
+const notice = {id:'notice',recordIds:['r'],entityType:'record',entityId:'r',tenantId:'tenant-A',createdAt:'2026-12-20'};
+const seenKey = 'user-seen:GET:/account/service-unseen';
+let seenRefresh = hidden.refreshServiceUnseen();
+held.get(seenKey)(response({items:[notice]})); await seenRefresh;
+assert.equal(hidden.getServiceUnseenState().total,1);
+seenRefresh = hidden.refreshServiceUnseen();
+assert.equal(await hidden.markRecordsSeen(['r'],{tenantId:'tenant-A'}),true);
+assert.equal(hidden.getServiceUnseenState().total,0);
+held.get(seenKey)(response({items:[notice]})); await seenRefresh;
+assert.equal(hidden.getServiceUnseenState().total,0,'Old notification list cannot undo acknowledged read');
+seenRefresh = hidden.refreshServiceUnseen();
+held.get(seenKey)(response({items:[{...notice,id:'future-reminder'}]})); await seenRefresh;
+assert.equal(hidden.getServiceUnseenState().total,1,'A later reminder is independent');
+const other={...notice,tenantId:'tenant-B',id:'notice-B'};
+seenRefresh=hidden.refreshServiceUnseen();
+held.get(seenKey)(response({items:[notice,other]})); await seenRefresh;
+assert.equal(await hidden.markRecordsSeen(['r']),false);
+assert.equal(hidden.getServiceUnseenState().total,2);
+invalidSeenReceipt = true;
+assert.equal(await hidden.markRecordsSeen(['r'],{tenantId:'tenant-A'}),false);
+assert.equal(hidden.getServiceUnseenState().total,2);
+invalidSeenReceipt = false;
+seenRefresh=hidden.refreshServiceUnseen();
+assert.equal(await hidden.markRecordsSeen(['r'],{tenantId:'tenant-A'}),true);
+assert.deepEqual(seenCalls.at(-1),{tenantId:'tenant-A',recordIds:['r']});
+assert.deepEqual(hidden.getServiceUnseenState().items.map(i=>i.id),['notice-B']);
+held.get(seenKey)(response({items:[notice,other]})); await seenRefresh;
+assert.deepEqual(hidden.getServiceUnseenState().items.map(i=>i.id),['notice-B']);
+seenRefresh=hidden.refreshServiceUnseen(); held.get(seenKey)(response({})); await seenRefresh;
+assert.deepEqual(hidden.getServiceUnseenState().items.map(i=>i.id),['notice-B']);
+appBadge.publishChatUnreadCount(2);
+assert.equal(appBadge.getApplicationBadgeCount(),3);
+await loginAs('user-seen-new');
+assert.equal(hidden.getServiceUnseenState().total,0);
+assert.deepEqual(hidden.getServiceUnseenState().items,[]);
+assert.equal(appBadge.getApplicationBadgeCount(),0);
+console.log('PASS: confirmed service acknowledgement survives old GET; tenant isolation, malformed receipts and login reset');

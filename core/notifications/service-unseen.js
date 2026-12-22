@@ -1,4 +1,5 @@
 import { accountRequest, getAccountToken } from '../account/index.js';
+import { createAccountCacheScope } from '../account/session-cache.js';
 import { publishServiceUnseen } from './app-badge.js';
 
 const SERVICE_UNSEEN_KEY = '__VA_TOOLS_SERVICE_UNSEEN__';
@@ -6,6 +7,7 @@ const SERVICE_UNSEEN_ROLLOUT_AT = Date.parse('2026-10-29T17:20:31.000Z');
 const REFRESH_INTERVAL_MS = 15_000;
 let refreshBusy = false;
 let refreshQueued = false;
+let refreshAcknowledged = null;
 let initialized = false;
 const seenInFlight = new Set();
 
@@ -33,18 +35,46 @@ export async function loadDeletedRecordHistory() {
 }
 
 // Visibility is owned by Account, never by the source Record.
+let hiddenLoaded = false;
+let hiddenInFlight = null;
+const knownHidden = new Map();
+const hiddenScope = createAccountCacheScope(()=>{
+  hiddenLoaded=false; hiddenInFlight=null; knownHidden.clear();
+});
+function rememberHidden(item) {
+  const tenantId=text(item?.tenantId), recordId=text(item?.recordId);
+  if(tenantId&&recordId)knownHidden.set(JSON.stringify([tenantId,recordId]),{tenantId,recordId});
+}
+export function journalHiddenSnapshot() {
+  hiddenScope.current();
+  return hiddenLoaded?[...knownHidden.values()]:null;
+}
 export async function loadJournalHiddenRecords() {
-  const response = await accountRequest('/account/journal-hidden-records', { auth: true }, 'Не удалось загрузить скрытые записи');
-  return Array.isArray(response?.items) ? response.items : [];
+  const scope=hiddenScope.current();
+  if(hiddenInFlight)return hiddenInFlight;
+  const pending=accountRequest('/account/journal-hidden-records',{auth:true},'Не удалось загрузить скрытые записи')
+    .then(response=>{
+      if(!hiddenScope.matches(scope))throw new Error('Сеанс изменился');
+      if(!Array.isArray(response?.items)||response.items.some(item=>!text(item?.tenantId)||!text(item?.recordId)))
+        throw new Error('Не удалось проверить скрытые записи');
+      for(const item of response.items) rememberHidden(item);
+      hiddenLoaded=true;
+      return [...knownHidden.values()];
+    }).finally(()=>{if(hiddenInFlight===pending)hiddenInFlight=null;});
+  hiddenInFlight=pending;
+  return pending;
 }
 
 export async function hideJournalRecord(tenantId, recordId) {
+  const scope=hiddenScope.current();
   const response = await accountRequest('/account/journal-hidden-records', {
     auth: true,
     method: 'POST',
     body: JSON.stringify({ tenantId: String(tenantId || ''), recordId: String(recordId || '') }),
   }, 'Не удалось убрать запись из журнала');
-  if (!response?.hidden) throw new Error('Сервер не подтвердил удаление из списка');
+  if (response?.hidden!==true || text(response.tenantId)!==text(tenantId) || text(response.recordId)!==text(recordId))
+    throw new Error('Сервер не подтвердил удаление из списка');
+  if (hiddenScope.matches(scope))rememberHidden({tenantId,recordId});
   return response;
 }
 
@@ -119,43 +149,53 @@ function syncMarkers() {
 
 }
 
-function removeSeenLocally(ids) {
+function seenKey(tenantId, recordId) { return JSON.stringify([text(tenantId), text(recordId)]); }
+function removeSeenLocally(ids, tenantId) {
   const seen = new Set(recordIds(ids));
   const current = getServiceUnseenState().items;
-  const remaining = current.filter((item) => !item.recordIds.some((id) => seen.has(id)));
+  const remaining = current.filter(item => text(item.tenantId) !== tenantId || !item.recordIds.some(id => seen.has(id)));
   publishServiceUnseen(remaining);
   syncMarkers();
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('va-tools:service-unseen', { detail: { total: remaining.length, items: remaining } }));
-  }
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('va-tools:service-unseen', { detail: { total: remaining.length, items: remaining } }));
 }
 
-export async function markRecordsSeen(ids, { force = false } = {}) {
+export async function markRecordsSeen(ids, { force = false, tenantId = '' } = {}) {
   const token = getAccountToken();
   if (!token) return false;
-  const values = recordIds(ids).filter((id) => !seenInFlight.has(JSON.stringify([token, id])));
-  if (!values.length) return true; // A previous request is already acknowledging them.
-  const items = getServiceUnseenState().items.filter((item) => item.recordIds.some((id) => values.includes(id)));
+  const tenant = text(tenantId), requested = recordIds(ids);
+  if (!requested.length) return true;
+  if (!tenant) {
+    const groups = new Map();
+    for (const id of requested) {
+      const tenants = [...new Set(getServiceUnseenState().items.filter(item => item.recordIds.includes(id)).map(item => text(item.tenantId)).filter(Boolean))];
+      if (tenants.length !== 1) continue;
+      const group = groups.get(tenants[0]) || [];
+      group.push(id); groups.set(tenants[0], group);
+    }
+    const handled = [...groups.values()].reduce((sum, group) => sum + group.length, 0);
+    const results = await Promise.all([...groups].map(([key, group]) => markRecordsSeen(group, { force, tenantId: key })));
+    return handled === requested.length && results.every(Boolean);
+  }
+  const values = requested.filter(id => !seenInFlight.has(JSON.stringify([token, tenant, id])));
+  if (!values.length) return true;
+  const items = getServiceUnseenState().items.filter(item => text(item.tenantId) === tenant && item.recordIds.some(id => values.includes(id)));
   if (!items.length && !force) return true;
-  const keys = values.map((id) => JSON.stringify([token, id]));
-  keys.forEach((key) => seenInFlight.add(key));
+  const keys = values.map(id => JSON.stringify([token, tenant, id]));
+  keys.forEach(key => seenInFlight.add(key));
   try {
-    await accountRequest('/account/service-unseen/seen', {
-      auth: true,
-      method: 'POST',
-      body: JSON.stringify({ recordIds: values }),
+    const acknowledgement = await accountRequest('/account/service-unseen/seen', {
+      auth: true, method: 'POST', body: JSON.stringify({ tenantId: tenant, recordIds: values }),
     }, 'Не удалось отметить уведомления прочитанными');
     if (getAccountToken() !== token) return false;
-    removeSeenLocally(values);
+    if (acknowledgement?.tenantId!==tenant || !Number.isInteger(acknowledgement?.seen) || acknowledgement.seen<0
+      || !Array.isArray(acknowledgement.recordIds) || acknowledgement.recordIds.length!==values.length
+      || new Set(acknowledgement.recordIds).size!==values.length || !values.every(id=>acknowledgement.recordIds.includes(id))) return false;
+    if (refreshAcknowledged?.token === token) values.forEach(id => refreshAcknowledged.ids.add(seenKey(tenant, id)));
+    removeSeenLocally(values, tenant);
     return true;
-  } catch {
-    // Keep the indicator visible for a later retry.
-    return false;
-  } finally {
-    keys.forEach((key) => seenInFlight.delete(key));
-  }
+  } catch { return false; }
+  finally { keys.forEach(key => seenInFlight.delete(key)); }
 }
-
 
 function publish(items) {
   const state = publishServiceUnseen(items);
@@ -177,12 +217,16 @@ export async function refreshServiceUnseen() {
     return;
   }
   refreshBusy = true;
+  const acknowledged = new Set();
+  refreshAcknowledged = { token, ids: acknowledged };
   try {
     const payload = await accountRequest('/account/service-unseen', { auth: true }, 'Не удалось обновить сервисные уведомления');
-    if (payload && getAccountToken() === token) publish(normalizeAccountItems(payload));
+    if (payload && Array.isArray(payload.items) && getAccountToken() === token)
+      publish(normalizeAccountItems(payload).filter(item=>!item.recordIds.some(id=>acknowledged.has(seenKey(item.tenantId,id)))));
   } catch {
     // Notifications must never block the User application.
   } finally {
+    refreshAcknowledged = null;
     refreshBusy = false;
     if (refreshQueued) {
       refreshQueued = false;
@@ -208,8 +252,8 @@ export function startServiceUnseenRuntime() {
   const onClick = (event) => {
     const row = event.target.closest?.('[data-journal-list-record],[data-user-journal-record]');
     if (!row || !unseenForRow(row)) return;
-    const { recordId } = journalRecordIdentity(row);
-    if (recordId) void markRecordsSeen([recordId]);
+    const { recordId, tenantId } = journalRecordIdentity(row);
+    if (recordId) void markRecordsSeen([recordId],{tenantId});
   };
   const onLogout = () => publish([]);
 

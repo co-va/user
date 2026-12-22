@@ -58,7 +58,7 @@ import { openAccountPasswordSettings } from './password-settings.js';
 import { openAccountPersonalDataZ } from './personal-data.js';
 import { canSetUserRecordReminder, openUserRecordActions, recordDiscountLabel, recordDurationLabel, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
 import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
-import { getServiceUnseenState, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
+import { getServiceUnseenState, journalHiddenSnapshot, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import {
   PERSONAL_REMINDERS_EVENT, markPersonalEntitySeen, markPersonalRemindersSeen,
   personalReminders, refreshPersonalReminders, unreadPersonalReminders,
@@ -420,8 +420,11 @@ function renderAccountMenu(root, state, handlers) {
   let requests = Promise.resolve();
   let programLoad = null;
   let shown = [];
-  const hiddenBookings = new Set();
   const bookingKey = (tenantId, id) => JSON.stringify([String(tenantId || ''), String(id || '')]);
+  const hiddenSnapshot = journalHiddenSnapshot();
+  const hiddenBookings = new Set((hiddenSnapshot || []).map((item) => bookingKey(item.tenantId, item.recordId)));
+  let hiddenRecordsLoaded = hiddenSnapshot !== null;
+  let hiddenRecordsError = false;
   let expiry = null;
   let calendarExpiry = null;
   let leadKey = '';
@@ -454,7 +457,7 @@ function renderAccountMenu(root, state, handlers) {
     }
     if (record) {
       void openHistoryReceiptS(record, state, { overview: true, venue: venues.get(venueKey(record)) });
-      if (professionalRemindersFor(record).length) void markRecordsSeen([recordId(record)]);
+      if (professionalRemindersFor(record).length) void markRecordsSeen([recordId(record)], { tenantId: record.tenantId });
       void markPersonalEntitySeen('record', recordId(record), record.tenantId);
     }
   };
@@ -468,8 +471,12 @@ function renderAccountMenu(root, state, handlers) {
   void loadJournalHiddenRecords().then((items) => {
     if (!alive()) return;
     for (const item of items) hiddenBookings.add(bookingKey(item.tenantId, item.recordId));
+    hiddenRecordsLoaded = true;
     renderBookings();
-  }).catch(() => {});
+  }).catch(() => {
+    hiddenRecordsError = true;
+    renderBookings();
+  });
 
   function renderNotes() {
     if (!alive()) return;
@@ -605,6 +612,15 @@ function renderAccountMenu(root, state, handlers) {
   function renderBookings() {
     clearTimeout(expiry);
     if (!alive()) return;
+    if (!hiddenRecordsLoaded) {
+      shown = [];
+      const markup = hiddenRecordsError ? '<div class="muted">Не удалось проверить скрытые записи. Откройте раздел повторно.</div>' : '';
+      if (host.overviewMarkup !== markup) {
+        host.overviewMarkup = markup;
+        host.innerHTML = markup;
+      }
+      return;
+    }
     const now = Date.now();
     const rail = host.querySelector('[data-v2-horizontal-rail]');
     const offset = rail?.scrollLeft || 0;

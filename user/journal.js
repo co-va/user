@@ -18,7 +18,7 @@ import {
 } from '../ui/user-ui.js';
 import { accountRequest, getAccountToken } from '../core/account/index.js';
 import { markPersonalEntitySeen } from '../core/notifications/personal-reminders.js';
-import { getServiceUnseenState, hideJournalRecord, loadDeletedRecordHistory, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
+import { getServiceUnseenState, hideJournalRecord, journalHiddenSnapshot, loadDeletedRecordHistory, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { setViewNotification } from '../ui/view-navigation/view-navigation.js';
 import { clearV2Y } from '../ui/v2/index.js';
 import { clearV2ZHeaderRows, setV2ZHeaderRows } from '../ui/v2/z-layout.js';
@@ -983,16 +983,24 @@ function renderList(root, { records, hiddenKeys, deletedHistory, loadDeletedHist
     // A deleted record is acknowledged once only after it is present in List.
     const shownKeys = new Set([...root.querySelectorAll('[data-user-journal-record], [data-user-history-record]')]
       .map((row) => row.dataset.userJournalRecord || row.dataset.userHistoryRecord));
-    const ids = [...new Set(items.filter((notice) => !notice.read
-      && shownKeys.has(recordKey({ tenantId: notice.tenantId, id: notice.recordId })))
-      .map((notice) => String(notice.recordId || '')).filter(Boolean))]
-      .filter((id) => !deletedHistory.seen.has(id) && !deletedHistory.marking.has(id));
-    for (let i = 0; i < ids.length; i += 100) {
-      const batch = ids.slice(i, i + 100);
-      batch.forEach((id) => deletedHistory.marking.add(id));
-      void markRecordsSeen(batch, { force: true }).then((success) => {
-        if (success) batch.forEach((id) => deletedHistory.seen.add(id));
-      }).finally(() => batch.forEach((id) => deletedHistory.marking.delete(id)));
+    const grouped = new Map();
+    for (const notice of items) {
+      const tenantId = String(notice.tenantId || '');
+      const id = String(notice.recordId || '');
+      const key = recordKey({ tenantId, id });
+      if (!tenantId || !id || notice.read || !shownKeys.has(key) || deletedHistory.seen.has(key) || deletedHistory.marking.has(key)) continue;
+      const group = grouped.get(tenantId) || new Set(); group.add(id); grouped.set(tenantId, group);
+    }
+    for (const [tenantId, group] of grouped) {
+      const ids = [...group];
+      for (let i = 0; i < ids.length; i += 100) {
+        const batch = ids.slice(i, i + 100);
+        const keys = batch.map(id => recordKey({ tenantId, id }));
+        keys.forEach(key => deletedHistory.marking.add(key));
+        void markRecordsSeen(batch, { force: true, tenantId }).then(success => {
+          if (success) keys.forEach(key => deletedHistory.seen.add(key));
+        }).finally(() => keys.forEach(key => deletedHistory.marking.delete(key)));
+      }
     }
   }).catch(() => {
     if (!disposed && root.isConnected) {
@@ -1024,8 +1032,10 @@ export function renderJournal(root, options = {}) {
   const historySelection = options.historySelectionToolbar
     ? { toolbar: options.historySelectionToolbar, keys: new Set(), busy: false }
     : null;
-  const hiddenKeys = new Set();
-  let hiddenRecordsLoaded = false;
+  const hiddenSnapshot = journalHiddenSnapshot();
+  const hiddenKeys = new Set((hiddenSnapshot || []).map((item) => recordKey({ tenantId: item.tenantId, id: item.recordId })));
+  let hiddenRecordsLoaded = hiddenSnapshot !== null;
+  let hiddenRecordsError = false;
   // Never show archived notices before applying the account's saved exclusions.
   const deletedHistory = { items: [], loaded: false, promise: null, seen: new Set(), marking: new Set() };
   const loadDeletedHistory = () => {
@@ -1043,7 +1053,7 @@ export function renderJournal(root, options = {}) {
     return deletedHistory.promise;
   };
   const visibleRecords = () => readRecords(records).filter((record) =>
-    (hiddenRecordsLoaded || record.deleted !== true) && !hiddenKeys.has(recordKey(record)));
+    hiddenRecordsLoaded && !hiddenKeys.has(recordKey(record)));
 
   const render = () => {
     disposeView();
@@ -1065,6 +1075,12 @@ export function renderJournal(root, options = {}) {
     root.innerHTML = '<div data-user-journal-view></div>';
     const viewRoot = root.querySelector('[data-user-journal-view]');
     if (!viewRoot) return;
+    if (hiddenRecordsError && !hiddenRecordsLoaded) {
+      const error = document.createElement('div');
+      error.className = 'muted';
+      error.textContent = 'Не удалось проверить скрытые записи. Откройте раздел повторно.';
+      root.insertBefore(error, viewRoot);
+    }
 
     if (activeView === 'day') {
       const navigationRoot = secondaryRoot?.querySelector('[data-user-journal-period-navigation]') || secondaryRoot;
@@ -1128,11 +1144,13 @@ export function renderJournal(root, options = {}) {
       hiddenKeys.add(recordKey({ tenantId: item.tenantId, id: item.recordId }));
     }
     hiddenRecordsLoaded = true;
-    if (readRecords(records).some((record) => record.deleted === true || hiddenKeys.has(recordKey(record)))) {
-      refresh();
-    }
+    refresh();
     return true;
-  }).catch(() => false);
+  }).catch(() => {
+    hiddenRecordsError = true;
+    refresh();
+    return hiddenRecordsLoaded;
+  });
   const onServiceUnseen = () => {
     if (!root.isConnected) return;
     setViewNotification(root.closest('[data-v2-app]') || document, 'list', getServiceUnseenState().total > 0);

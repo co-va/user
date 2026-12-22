@@ -159,8 +159,9 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST') {
       let body = '';
       for await (const chunk of req) body += chunk;
-      hiddenRecords.push(JSON.parse(body));
-      return send(res, { hidden: true });
+      const hidden=JSON.parse(body);
+      hiddenRecords.push(hidden);
+      return send(res,{hidden:true,...hidden});
     }
     return send(res, { items: hiddenRecords });
   }
@@ -183,6 +184,11 @@ const server = createServer(async (req, res) => {
       deletedAt: '2026-11-09T12:00:00Z', deletedBy: { type: 'professional', displayName: 'Анна Орлова' }, removedAt: '2026-11-10T12:00:00Z' },
   ] });
   if (path === '/account/service-unseen') return send(res, { items: [] });
+  if (path === '/account/service-unseen/seen' && req.method === 'POST') {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    return send(res,{seen:0,...JSON.parse(body)});
+  }
   if (path.startsWith('/account/')) return send(res, []);
   const file = resolve(baseDir, '.' + decodeURIComponent(path));
   if (!file.startsWith(baseDir + sep)) { res.writeHead(403); res.end(); return; }
@@ -1403,6 +1409,71 @@ try {
   assert.deepEqual(errors, [], 'Runtime errors: ' + errors.join('; '));
   console.log('PASS: Journal first interaction precedes slow records; one API call, stable shell');
   await page.close();
+
+  // A fresh authenticated surface must never paint a hidden record while its
+  // account-scoped exclusions are still in flight, even when records arrive first.
+  hiddenRecords.push({tenantId:'perf-tenant',recordId:'perf-record'});
+  const delayedPage = await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+  let releaseExclusions, signalExclusions;
+  const exclusionGate=new Promise(resolve=>{releaseExclusions=resolve;});
+  const exclusionStarted=new Promise(resolve=>{signalExclusions=resolve;});
+  try {
+    await delayedPage.addInitScript(()=>{
+      window.__USER_API_BASE__=location.origin;
+      localStorage.setItem('user.account.token','perf-only-token');
+    });
+    await delayedPage.route('**/account/journal-hidden-records',async route=>{
+      if(route.request().method()==='GET'){signalExclusions();await exclusionGate;}
+      await route.continue();
+    });
+    const recordsReady=delayedPage.waitForResponse(r=>new URL(r.url()).pathname==='/account/records'&&r.ok());
+    await delayedPage.goto(pageUrl,{waitUntil:'load'});
+    await delayedPage.evaluate(()=>{window.__perfRender=import('/user/app.js').then(({renderUser})=>renderUser(document.querySelector('#user-content')));});
+    const shell=delayedPage.locator('[data-user-h-shell]');
+    await shell.waitFor({state:'attached',timeout:12000});
+    await shell.getByRole('navigation',{name:'Меню'}).getByRole('button',{name:'История',exact:true}).click();
+    await Promise.all([exclusionStarted,recordsReady]);
+    const history= shell.locator('.user-h-history');
+    await history.waitFor({state:'visible'});
+    await delayedPage.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const row=id=>history.locator('[data-user-history-record='+JSON.stringify(JSON.stringify(['perf-tenant',id]))+']');
+    assert.equal(await row('perf-record').count(),0,'Hidden record is not painted before exclusions arrive');
+    assert.equal(await row('perf-paid').count(),0,'No unverified record subset is presented as current');
+    releaseExclusions();
+    await row('perf-paid').waitFor({state:'visible',timeout:12000});
+    assert.equal(await row('perf-record').count(),0,'Hidden record stays absent after actual exclusion response');
+    console.log('PASS: fresh History keeps hidden records absent before and after delayed exclusions');
+  } finally {
+    releaseExclusions();
+    await delayedPage.close();
+  }
+
+  const authPage=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+  let releaseLogin; const heldLogin=new Promise(resolve=>{releaseLogin=resolve;}); let loginPosts=0;
+  try {
+    await authPage.addInitScript(()=>{window.__USER_API_BASE__=location.origin;localStorage.removeItem('user.account.token');});
+    await authPage.route('**/account/login',async route=>{
+      loginPosts++;
+      if(loginPosts===1){await heldLogin;await route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({message:'Неверные данные'})});}
+      else await route.fulfill({json:{accessToken:'perf-only-token',account:{id:'perf-account',name:'Тест',surname:'Скорость',email:'fixture@example.com',phone:'+79951112222'}}});
+    });
+    await authPage.goto(pageUrl,{waitUntil:'load'});
+    await authPage.evaluate(()=>{window.__perfRender=import('/user/app.js').then(({renderUser})=>renderUser(document.querySelector('#user-content')));});
+    const loginButton=authPage.getByRole('button',{name:'Войти',exact:true});await loginButton.waitFor();
+    const fillLogin=async()=>{await authPage.locator('[name="identifier"]').fill('fixture@example.com');await authPage.locator('[name="password"]').fill('secret-password');};
+    await fillLogin();
+    const loginRequest=authPage.waitForRequest(req=>req.url().endsWith('/account/login')&&req.method()==='POST');
+    await loginButton.click();await loginRequest;
+    assert.equal(await loginButton.isDisabled(),true,'Actual external form submit disabled while authenticating');
+    assert.equal(await authPage.locator('[data-global-account-register]').isDisabled(),true);
+    await authPage.evaluate(()=>document.querySelector('[data-global-account-entry]').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+    releaseLogin();
+    await authPage.waitForFunction(()=>document.querySelector('[form="global-account-entry"]')?.disabled===false);
+    assert.equal(loginPosts,1,'Duplicate submit ignored and failure restores retry control');
+    await fillLogin();await loginButton.click();await authPage.locator('[data-user-h-shell]').waitFor();
+    assert.equal(loginPosts,2,'Retry reaches actual authenticated shell');
+    console.log('PASS: actual login form blocks duplicate submit and retries with fresh controls');
+  } finally {releaseLogin();await authPage.close();}
 } finally {
   releaseHistory();
   releaseBooking();
