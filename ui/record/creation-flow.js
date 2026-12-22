@@ -122,12 +122,14 @@ export function openRecordCreationOwner({
 
   let committed = false;
   let closed = false;
+  let busy = false;
   let backHandler = null;
   const originalClose = !inline
     ? (layer.v2Close?.bind(layer) || (() => layer.remove()))
     : null;
 
   const invokeBack = () => {
+    if (busy) return true;
     if (typeof backHandler !== 'function') return false;
     return backHandler() !== false;
   };
@@ -142,7 +144,7 @@ export function openRecordCreationOwner({
   };
 
   const cancelInline = () => {
-    if (!inline || closed) return;
+    if (!inline || closed || busy) return;
     restoreInline();
     if (!committed) onCancel?.();
   };
@@ -171,7 +173,7 @@ export function openRecordCreationOwner({
       if (!handleBackControl(event)) layer.v2Close?.();
     });
     layer.v2Close = () => {
-      if (!layer.isConnected) return;
+      if (!layer.isConnected || busy) return;
       const cancelled = !committed;
       originalClose();
       if (cancelled) onCancel?.();
@@ -257,6 +259,13 @@ export function openRecordCreationOwner({
     },
     setBackHandler(handler = null) {
       backHandler = typeof handler === 'function' ? handler : null;
+    },
+    setBusy(value) {
+      busy = Boolean(value);
+      const controls = inline
+        ? [inlineDismissControl]
+        : [...layer.querySelectorAll('[data-record-creation-x-back], [data-modal-close]')];
+      controls.filter(Boolean).forEach(control => { control.disabled = busy; });
     },
     commit() {
       committed = true;

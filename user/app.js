@@ -300,12 +300,21 @@ function renderEntry(root, state) {
   })}</section>`;
 
   initPasswordFields(root);
+  let submitting=false;
+  const lockEntry=()=>{
+    submitting=true;
+    root.querySelectorAll('[data-global-account-u-close], [data-global-account-register], [data-global-account-forgot], [form="global-account-entry"]')
+      .forEach(control=>{control.disabled=true;});
+  };
   root.querySelector('[data-global-account-u-close]')?.addEventListener('click', () => {
+    if(submitting)return;
     if (window.history.length > 1) window.history.back();
   });
 
   const authForm = root.querySelector('[data-global-account-entry]');
   root.querySelector('[data-global-account-register]')?.addEventListener('click', async () => {
+    if(submitting)return;
+    lockEntry();
     const data = new FormData(authForm);
     const identifier = String(data.get('identifier') || '').trim();
     state.accountDraft = {
@@ -326,6 +335,7 @@ function renderEntry(root, state) {
 
   authForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if(submitting)return;
     const validationError = formValidationMessage(authForm);
     if (validationError) {
       state.error = validationError;
@@ -336,8 +346,7 @@ function renderEntry(root, state) {
     const data = new FormData(authForm);
     const identifier = String(data.get('identifier') || '').trim();
     const password = String(data.get('password') || '');
-    const submit = authForm.querySelector('button[type="submit"]');
-    if (submit) submit.disabled = true;
+    lockEntry();
 
     let loginSucceeded = false;
     try {
@@ -384,7 +393,9 @@ function renderDetails(root, state) {
   })}</section>`;
 
   initPasswordFields(root);
+  let submitting=false;
   root.querySelector('[data-global-registration-u-close]')?.addEventListener('click', () => {
+    if(submitting)return;
     state.error = '';
     renderEntry(root, state);
   });
@@ -392,6 +403,7 @@ function renderDetails(root, state) {
   const registrationForm = root.querySelector('[data-global-account-form]');
   registrationForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if(submitting)return;
     const validationError = formValidationMessage(registrationForm);
     if (validationError) {
       state.error = validationError;
@@ -420,6 +432,8 @@ function renderDetails(root, state) {
       password,
     };
 
+    submitting=true;
+    root.querySelectorAll('[data-global-registration-u-close], [form="global-account-registration"]').forEach(control=>{control.disabled=true;});
     try {
       const prepared = await prepareGlobalAccount({ email, phone });
       const conflict = 'Этот контакт уже зарегистрирован. Войдите в учетную запись.';
@@ -478,7 +492,9 @@ function renderLegal(root, state) {
     closeData: 'data-global-legal-u-close',
   })}</section>`;
 
+  let saving=false;
   root.querySelector('[data-global-legal-u-close]')?.addEventListener('click', () => {
+    if(saving)return;
     if (state.account) {
       clearAccount();
       state.account = null;
@@ -491,12 +507,14 @@ function renderLegal(root, state) {
     openPlatformDocument(document);
   });
   root.querySelector('[data-global-platform-toggle]')?.addEventListener('click', () => {
+    if(saving)return;
     state.accountTermsAccepted = !state.accountTermsAccepted;
     renderLegal(root, state);
   });
   root.querySelector('[data-global-platform-continue]')?.addEventListener('click', async (event) => {
-    if (!state.accountTermsAccepted) return;
-    event.currentTarget.disabled = true;
+    if(saving || !state.accountTermsAccepted) return;
+    saving=true;
+    root.querySelectorAll('[data-global-legal-u-close], [data-global-platform-toggle], [data-global-platform-continue]').forEach(control=>{control.disabled=true;});
     try {
       if (!state.account) {
         const payload = await registerGlobalAccount({
