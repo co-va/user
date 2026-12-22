@@ -237,23 +237,42 @@ export async function searchGlobalAccountContacts(phone) {
   );
 }
 
-export async function getGlobalAccountContact(tenantId) {
-  return jsonResponse(
-    await request(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}`, { auth: true }),
-    'Не удалось открыть контакт',
-  );
+let contactReadToken = '';
+const contactReadsInFlight = new Map();
+
+function sharedContactRead(path, fallback) {
+  const token = getAccountToken();
+  if (contactReadToken !== token) {
+    contactReadsInFlight.clear();
+    contactReadToken = token;
+  }
+  if (contactReadsInFlight.has(path)) return contactReadsInFlight.get(path);
+  const pending = accountRequest(path, { auth: true }, fallback)
+    .finally(() => { if (contactReadsInFlight.get(path) === pending) contactReadsInFlight.delete(path); });
+  contactReadsInFlight.set(path, pending);
+  return pending;
 }
 
-export async function getGlobalContactWorkplaceHistory(tenantId, workplaceKey, knownAccountRecords = null) {
+export function getGlobalAccountContact(tenantId) {
+  return sharedContactRead(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}`, 'Не удалось открыть контакт');
+}
+
+export async function getGlobalContactWorkplaceHistory(tenantId, workplaceKey, knownAccountRecords = null, { onScopedHistory } = {}) {
   const tenant = String(tenantId || '').trim();
   const workplace = String(workplaceKey || '').trim();
-  const [history, accountRecords] = await Promise.all([
-    jsonResponse(
-      await request(`/account/contacts/${encodeURIComponent(tenant)}/workplaces/${encodeURIComponent(workplace)}/history`, { auth: true }),
-      'Не удалось загрузить историю пространства',
-    ),
-    Array.isArray(knownAccountRecords) ? knownAccountRecords : getGlobalAccountRecords().catch(() => []),
-  ]);
+  const records = Array.isArray(knownAccountRecords) ? knownAccountRecords : getGlobalAccountRecords().catch(() => []);
+  const scoped = sharedContactRead(
+    `/account/contacts/${encodeURIComponent(tenant)}/workplaces/${encodeURIComponent(workplace)}/history`,
+    'Не удалось загрузить историю пространства',
+  ).then((history) => {
+    if (!Array.isArray(knownAccountRecords)) onScopedHistory?.(mergeWorkplaceHistory(history, [], tenant, workplace));
+    return history;
+  });
+  const [history, accountRecords] = await Promise.all([scoped, records]);
+  return mergeWorkplaceHistory(history, accountRecords, tenant, workplace);
+}
+
+function mergeWorkplaceHistory(history, accountRecords, tenant, workplace) {
 
   const merged = new Map();
   for (const record of Array.isArray(history) ? history : []) {

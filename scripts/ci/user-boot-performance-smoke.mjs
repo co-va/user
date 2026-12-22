@@ -93,6 +93,7 @@ const server = createServer(async (req, res) => {
       ],
       programs: [
         { type:'personal-account', card:card('Личный счёт H') },
+        { type:'deposit', depositId:'space-deposit', title:'Программа пространства', workplaceKey:'space', card:card('Программа пространства') },
         ...(secondContactCards ? [{ type:'deposit', depositId:'deposit-h', title:'Вторая программа H', card:card('Вторая программа H') }] : []),
       ],
     });
@@ -407,6 +408,54 @@ try {
   assert.equal(await bottomMenu.getByRole('button', { name: 'Контакты' }).getAttribute('aria-current'), 'page');
   const contactBook = contactHeader.getByRole('button', {name:'Записаться', exact:true});
   await contactBook.waitFor();
+
+  // Deliberately keep unrelated requests unfinished rather than testing against
+  // wall-clock sleeps. Already authorized content must remain usable meanwhile.
+  let finishLedger, finishPermissions;
+  const ledgerGate = new Promise((resolve) => { finishLedger = resolve; });
+  const permissionGate = new Promise((resolve) => { finishPermissions = resolve; });
+  const ledgerRoute = (url) => url.pathname === '/account/contacts/own-pro/personal-account';
+  const permissionRoute = (url) => url.pathname === '/account/record-targets';
+  const historyRoute = (url) => url.pathname === '/account/contacts/own-pro/workplaces/space/history';
+  await page.route(ledgerRoute, async (route) => {
+    await ledgerGate;
+    await route.fulfill({ json: { balance: 1200, movements: [], debts: [] } });
+  });
+  await page.route(permissionRoute, async (route) => {
+    await permissionGate;
+    await route.fulfill({ json: [{ tenantId: 'own-pro' }] });
+  });
+  await page.route(historyRoute, (route) => route.fulfill({ json: [{
+    id: 'perf-workplace-history', date: '2026-10-11', from: '09:00', to: '10:00',
+    procedures: [{ name: 'Процедура до проверки прав' }],
+  }] }));
+  try {
+    await contactDetail.locator('[data-global-contact-personal-account]').click();
+    const ledger = page.locator('[data-contact-personal-account-q]');
+    await ledger.getByText('Личный счёт H', { exact: true }).waitFor({ timeout: 5000 });
+    assert.equal(await ledger.getAttribute('aria-busy'), 'true');
+    assert.equal(await ledger.locator('[data-contact-finance-summary]').count(), 0, 'No financial details are clickable before the real response');
+    finishLedger();
+    await ledger.locator('[data-contact-finance-summary]').waitFor({ timeout: 5000 });
+    await ledger.evaluate((node) => node.closest('[data-v2-layer]').v2Close());
+
+    await contactDetail.locator('[data-global-contact-workplace="space"]').click();
+    const workplace = page.locator('[data-contact-workplace-q]');
+    await workplace.getByText('Программа пространства', { exact: true }).waitFor({ timeout: 5000 });
+    await workplace.getByText('Процедура до проверки прав', { exact: true }).waitFor({ timeout: 5000 });
+    assert.equal(await workplace.locator('[data-global-contact-repeat]').count(), 0);
+    const workplaceLayer = page.getByRole('dialog', { name: 'Пространство H', exact: true });
+    assert.equal(await workplaceLayer.locator('[data-contact-workplace-record]').count(), 0);
+    finishPermissions();
+    await workplaceLayer.locator('[data-contact-workplace-record]').waitFor({ timeout: 5000 });
+    await workplace.evaluate((node) => node.closest('[data-v2-layer]').v2Close());
+  } finally {
+    finishLedger();
+    finishPermissions();
+    await page.unroute(ledgerRoute);
+    await page.unroute(permissionRoute);
+    await page.unroute(historyRoute);
+  }
   const contactMenu = contactHeader.getByRole('button', {name:'Настройки контакта', exact:true});
   assert.deepEqual(await contactMenu.evaluate((node) => [node.offsetWidth,node.offsetHeight,getComputedStyle(node).backgroundColor]), [36,36,'rgb(255, 255, 255)']);
   assert.equal(await contactBook.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(216, 211, 207)');
@@ -1073,6 +1122,7 @@ try {
   assert.equal(await page.evaluate(() => window.__historyRepeat?.repeatRequest?.id), 'perf-record', 'Repeat works without opening a preview');
   assert.equal(await page.locator('[data-user-journal-record-preview]').count(), 0);
   await filterHistory('Удалённые записи');
+  await historyList.getByRole('button', { name: 'Открыть удалённую запись' }).waitFor({ timeout: 5000 });
   assert.equal(await h.locator('[data-history-count]').textContent(), '1 / 0');
   assert.equal(await sticker.count(), 0, 'Deleted filter excludes other items');
   await historyList.getByRole('button', { name: 'Открыть удалённую запись' }).click();
