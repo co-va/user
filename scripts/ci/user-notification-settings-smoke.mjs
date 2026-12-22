@@ -53,7 +53,7 @@ try{
       status:200,contentType:'application/json',
       body:'{"accepted":true,"acceptedVersion":1,"document":{"key":"account-terms","title":"Условия","version":1,"content":"Тестовые условия"}}'}));
     await page.route('**/account/push/config',route=>route.fulfill({
-      status:200,contentType:'application/json',body:'{"enabled":false}'}));
+      status:200,contentType:'application/json',body:'{"enabled":false,"publicKey":""}'}));
     await page.evaluate(async()=>{
       const {renderGlobalAccount}=await import('/user/account-shell.js');
       const state={account:{id:'fixture',name:'Тест',email:'fixture@example.com',

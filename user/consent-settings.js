@@ -30,7 +30,7 @@ function openConsentDocument(item = {}) {
   });
 }
 
-function consentCards(consents = [], { contactControls = false } = {}) {
+function consentCards(consents = [], { contactControls = false, pendingConsents = new Set() } = {}) {
   if (!consents.length) return emptyState('Согласий пока нет', 'Здесь появятся доступные согласия.');
   return documentTiles(consents.map((item, index) => documentTile({
     title: item?.title || item?.documentId || 'Согласие',
@@ -39,12 +39,13 @@ function consentCards(consents = [], { contactControls = false } = {}) {
     openData: `data-account-consent-document="${index}"`,
     toggleData: `data-account-consent-toggle="${index}"`,
     toggleChecked: Boolean(item?.accepted),
+    toggleDisabled:pendingConsents.size>0,
     aria: `Открыть документ ${item?.title || item?.documentId || ''}`,
     toggleAria: `${item?.accepted ? 'Отозвать' : 'Дать'} согласие: ${item?.title || item?.documentId || ''}`,
   })), { layout: contactControls ? 'rail' : 'stack' });
 }
 
-function confirmRevoke(consent, onConfirm) {
+function confirmRevoke(consent, onConfirm, onClosed) {
   const title = String(consent?.title || consent?.documentId || 'Согласие');
   const content = `<div class="form-grid">
     <div class="muted">После отзыва функции, которым необходимо это согласие, будут недоступны до повторного согласия.</div>
@@ -54,20 +55,33 @@ function confirmRevoke(consent, onConfirm) {
     </div>
   </div>`;
   const layer = mountModal(document.body, modal(content, { variant: 'x', title }));
-  layer?.querySelector('[data-cancel-consent-revoke]')?.addEventListener('click', () => layer.v2Close?.());
+  if(!layer)return null;
+  const close=layer.v2Close?.bind(layer);
+  let confirming=false;
+  const cancel=layer.querySelector('[data-cancel-consent-revoke]');
+  layer.v2Close=()=>{if(confirming)return;close?.();onClosed?.();};
+  cancel?.addEventListener('click',()=>layer.v2Close?.());
   layer?.querySelector('[data-confirm-consent-revoke]')?.addEventListener('click', async (event) => {
-    event.currentTarget.disabled = true;
+    if(confirming)return;
+    confirming=true;
+    event.currentTarget.disabled=true;
+    if(cancel)cancel.disabled=true;
     try {
       await onConfirm?.();
+      confirming=false;
       layer.v2Close?.();
     } catch (error) {
-      event.currentTarget.disabled = false;
+      confirming=false;
+      if(!layer.isConnected){onClosed?.();return;}
+      event.currentTarget.disabled=false;
+      if(cancel)cancel.disabled=false;
       openNotice({
         title: 'Согласие не отозвано',
         message: accountErrorMessage(error, 'Не удалось отозвать согласие'),
       });
     }
   });
+  return layer;
 }
 
 async function resolveRecordAllowed(getRecordAllowed) {
@@ -121,12 +135,14 @@ export async function openAccountConsentSettings(state, {
   if (!layer || !host) return layer;
 
   const pendingChannels = new Set();
-  const refresh = async (documentId = '') => {
-    consentState = await getAccountConsentState(scopeTenantId);
-    consents = Array.isArray(consentState?.consents) ? consentState.consents : [];
+  const pendingConsents = new Set();
+  const refresh = async (documentId, confirmed) => {
+    consentState = confirmed;
+    consents = confirmed.consents;
     recordAllowed = await resolveRecordAllowed(getRecordAllowed);
-    render();
-    await onChanged?.(documentId, { recordAllowed });
+    if (host.isConnected) render();
+    try { await onChanged?.(documentId, { recordAllowed }); }
+    catch { if(host.isConnected)openNotice({title:'Документы',message:'Состояние согласия сохранено. Не удалось обновить связанный экран. Откройте раздел повторно.'}); }
   };
 
   const bind = () => {
@@ -136,30 +152,23 @@ export async function openAccountConsentSettings(state, {
     }));
 
     const updateConsent = async (node, consent) => {
-      if (!consent?.documentId) return;
+      const id = consent?.documentId;
+      if (!id || pendingConsents.size) return;
+      pendingConsents.add(id);
+      host.querySelectorAll('[data-account-consent-toggle]').forEach(control=>{control.disabled=true;});
+      const unlock = () => { if (pendingConsents.delete(id) && host.isConnected) render(); };
       if (consent.accepted) {
-        confirmRevoke(consent, async () => {
-          await revokeAccountConsent(scopeTenantId, consent.documentId);
-          await refresh(consent.documentId);
-        });
+        const confirmation = confirmRevoke(consent, async () => {
+          const saved = await revokeAccountConsent(scopeTenantId, id);
+          await refresh(id, saved); unlock();
+        }, unlock);
+        if (!confirmation) unlock();
         return;
       }
-      node.disabled = true;
       try {
-        await submitAccountConsents(scopeTenantId, [{
-          documentId: consent.documentId,
-          documentVersion: Math.max(1, Number(consent.documentVersion || 1)),
-          accepted: true,
-          acceptedAt: new Date().toISOString(),
-        }]);
-        await refresh(consent.documentId);
-      } catch (error) {
-        node.disabled = false;
-        openNotice({
-          title: 'Согласие не сохранено',
-          message: accountErrorMessage(error, 'Не удалось сохранить согласие'),
-        });
-      }
+        const saved = await submitAccountConsents(scopeTenantId, [{documentId:id,documentVersion:Math.max(1,Number(consent.documentVersion||1)),accepted:true,acceptedAt:new Date().toISOString()}]);
+        await refresh(id,saved); unlock();
+      } catch(error){unlock();openNotice({title:'Согласие не сохранено',message:accountErrorMessage(error,'Не удалось сохранить согласие')});}
     };
     host.querySelectorAll('[data-account-consent-toggle]').forEach((node) => node.addEventListener('click', () =>
       void updateConsent(node, consents[Number(node.dataset.accountConsentToggle)])));
@@ -198,7 +207,7 @@ export async function openAccountConsentSettings(state, {
   };
 
   function render() {
-    const documents = consentCards(consents, { contactControls });
+    const documents = consentCards(consents, { contactControls, pendingConsents });
     const deliveryAvailable = typeof delivery?.push === 'boolean' && typeof delivery?.email === 'boolean';
     const rows = deliveryAvailable ? [
       {

@@ -28,6 +28,7 @@ const localProfessional = { tenantId: 'own-pro', profile: { name: 'Свой сп
 const secondProfessional = { tenantId: 'second-pro', profile: { name: 'Другой специалист', profession: 'Барбер', phone: '+79951112244' }, connected: true };
 const directoryProfessional = { tenantId: 'directory-pro', profile: { name: 'Новый специалист', phone: '+79101112233' }, connected: false };
 let consentWrites = 0;
+let consentReads = 0;
 let platformChecks = 0;
 let accepted = false;
 const hiddenRecords = [];
@@ -62,7 +63,7 @@ const server = createServer(async (req, res) => {
     return send(res, {accepted:true,document:{key:'account-terms',title:'Условия',version:1,content:'Тестовые условия'},acceptedVersion:1});
   }
   if (path === '/account/push/config') return send(res, { enabled: true, publicKey: 'fixture-key' });
-  if (path === '/account/push/subscription' && req.method === 'GET') return send(res, { subscribed: platformPushSubscribed });
+  if (path === '/account/push/subscription' && req.method === 'GET') return send(res, { subscribed: platformPushSubscribed, enabled:true });
   if (path === '/account/records') {
     recordsRequested++;
     await pendingHistory;
@@ -153,7 +154,12 @@ const server = createServer(async (req, res) => {
     ...(accepted ? [{ tenantId: 'directory-pro', context: { profile: directoryProfessional.profile } }] : []),
   ]);
   if (path === '/account/contacts/directory-pro/consents') {
-    if (req.method === 'POST') { consentWrites++; accepted = true; }
+    if (req.method === 'POST') {
+      consentWrites++;
+      let body='';for await(const chunk of req)body+=chunk;
+      const data=JSON.parse(body);
+      if(data.consents?.some(fact=>fact.documentId==='pdn-consent'&&fact.documentVersion===1&&fact.accepted===true))accepted=true;
+    }else consentReads++;
     return send(res, consentState());
   }
   if (path === '/account/journal-hidden-records') {
@@ -597,9 +603,11 @@ try {
   const requiredConsent = page.getByRole('dialog', { name: 'Согласия' });
   await requiredConsent.waitFor();
   assert.equal(consentWrites, 0, 'Booking does not skip existing consent flow');
+  const readsBeforeConsent=consentReads;
   await requiredConsent.locator('[data-account-consent-toggle]').click();
   await requiredConsent.getByRole('button', { name: 'Записаться' }).click();
   assert.equal(consentWrites, 1, 'Only the explicit user consent is stored');
+  assert.equal(consentReads,readsBeforeConsent,'Confirmed POST state must not require another consent GET');
   assert.equal(await page.evaluate(() => window.__foundBooking), 'directory-pro');
   await foundCard.waitFor({ state: 'detached' });
   await bottomMenu.getByRole('button', { name: 'Настройки' }).click();

@@ -1,4 +1,4 @@
-import { getAccountToken } from '../account/index.js';
+import { getAccountToken, accountSession, assertAccountSession } from '../account/index.js';
 import './service-unseen.js';
 import {
   deleteGlobalWebPushSubscription,
@@ -205,13 +205,16 @@ async function resolveWebPushRegistration({ register = false } = {}) {
 export async function getWebPushState() {
   if (!webPushSupported()) return { supported: false, enabled: false, permission: 'unsupported', subscribed: false };
   const permission = String(Notification.permission || 'default');
-  if (!getAccountToken()) return { supported: true, enabled: false, permission, subscribed: false };
+  const session=accountSession();
+  if (!session.token) return { supported: true, enabled: false, permission, subscribed: false };
   const configuration = await getGlobalWebPushConfiguration();
   const registration = await resolveWebPushRegistration();
   const subscription = await registration?.pushManager.getSubscription();
+  assertAccountSession(session);
   let subscribed = false;
   if (permission === 'granted' && subscription?.endpoint) {
     const serverState = await getGlobalWebPushSubscriptionState(subscription.endpoint);
+    assertAccountSession(session);
     subscribed = Boolean(serverState?.subscribed);
   }
   return {
@@ -223,24 +226,29 @@ export async function getWebPushState() {
 }
 
 export async function syncWebPush(permissionOverride = '') {
-  if (!webPushSupported() || !getAccountToken() || webPushOptedOut()) return getWebPushState();
+  const session=accountSession();
+  if (!webPushSupported() || !session.token || webPushOptedOut()) return getWebPushState();
 
   const configuration = await getGlobalWebPushConfiguration();
   if (!configuration?.enabled || !configuration?.publicKey) {
     return { supported: true, enabled: false, permission: Notification.permission, subscribed: false };
   }
 
+  assertAccountSession(session);
   const registration = await resolveWebPushRegistration({ register: true });
+  assertAccountSession(session);
   const permission = String(permissionOverride || Notification.permission || 'default');
   if (!registration?.pushManager) {
     return { supported: true, enabled: true, permission, subscribed: false };
   }
 
   let subscription = await registration.pushManager.getSubscription();
+  assertAccountSession(session);
 
   if (permission !== 'granted') {
     if (subscription) {
-      await deleteGlobalWebPushSubscription(subscription.endpoint).catch(() => null);
+      await deleteGlobalWebPushSubscription(subscription.endpoint);
+      assertAccountSession(session);
       await subscription.unsubscribe().catch(() => false);
       subscription = null;
     }
@@ -259,7 +267,9 @@ export async function syncWebPush(permissionOverride = '') {
     });
   }
 
+  assertAccountSession(session);
   await saveGlobalWebPushSubscription(subscription.toJSON());
+  assertAccountSession(session);
   return {
     supported: true,
     enabled: true,
@@ -269,15 +279,22 @@ export async function syncWebPush(permissionOverride = '') {
 }
 
 export async function enableWebPush({ strict = true } = {}) {
+  const session=accountSession();
+  let previousManual=false;
+  try{previousManual=webPushOptedOut()&&localStorage.getItem(scopedWebPushStorageKey(WEB_PUSH_OPT_OUT_SOURCE_KEY))==='manual';}catch{}
+  const restorePreviousManual=()=>{if(!previousManual)return;try{assertAccountSession(session);setWebPushOptOut(true);setWebPushOptOutSource('manual');}catch{}};
   setWebPushOptOut(false);
+  try {
   if (!webPushSupported() || !getAccountToken()) {
     const state = await getWebPushState();
+    if(!state?.subscribed)restorePreviousManual();
     if (strict && !state?.subscribed) throw new Error(webPushFailureMessage(state) || 'Не удалось включить уведомления.');
     return state;
   }
 
   let permission = Notification.permission;
   if (permission === 'default') permission = await Notification.requestPermission();
+  assertAccountSession(session);
   if (permission !== 'granted') {
     if (permission === 'denied') {
       setWebPushOptOut(true);
@@ -286,24 +303,26 @@ export async function enableWebPush({ strict = true } = {}) {
       setWebPushOptOut(false);
     }
     const state = { ...(await getWebPushState()), permission, subscribed: false };
+    restorePreviousManual();
     if (strict) throw new Error(webPushFailureMessage(state) || 'Не удалось включить уведомления.');
     return state;
   }
 
   const state = await syncWebPush(permission);
+  if(!state?.subscribed)restorePreviousManual();
   if (strict && !state?.subscribed) throw new Error(webPushFailureMessage(state) || 'Не удалось включить уведомления.');
   return state;
+  }catch(error){restorePreviousManual();throw error;}
 }
 
 export async function disableWebPush() {
-  setWebPushOptOut(true);
-  setWebPushOptOutSource('manual');
-  if (!webPushSupported() || !getAccountToken()) return getWebPushState();
-  const registration = await resolveWebPushRegistration();
-  const subscription = await registration?.pushManager.getSubscription();
-  if (subscription) {
-    await deleteGlobalWebPushSubscription(subscription.endpoint).catch(() => null);
-    await subscription.unsubscribe().catch(() => false);
-  }
-  return getWebPushState();
+  const session=accountSession();
+  if(!webPushSupported()||!session.token){setWebPushOptOut(true);setWebPushOptOutSource('manual');return getWebPushState();}
+  const configuration=await getGlobalWebPushConfiguration().catch(()=>null);
+  const registration=await resolveWebPushRegistration();assertAccountSession(session);
+  if(!registration?.pushManager)throw new Error('Не удалось проверить Push-подписку на устройстве.');
+  const subscription=await registration.pushManager.getSubscription();assertAccountSession(session);
+  if(subscription){await deleteGlobalWebPushSubscription(subscription.endpoint);assertAccountSession(session);await subscription.unsubscribe().catch(()=>false);assertAccountSession(session);}
+  setWebPushOptOut(true);setWebPushOptOutSource('manual');
+  return {supported:true,enabled:Boolean(configuration?.enabled&&configuration?.publicKey),permission:String(Notification.permission||'default'),subscribed:false};
 }

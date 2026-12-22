@@ -19,6 +19,7 @@ let invalidSeenReceipt=false;
 let invalidHideReceipt=false;
 let ownerReceiptMode='ok', bookingReceipt=null;
 let financeReceipt={},authReceiptMode=false,authReceipt={};
+let pushMode='ok',pushSubscribed=true,pushDeleteCalls=0,pushSaveCalls=0; const pushEndpoint='https://push.invalid/test';
 const response = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type':'application/json' },
 });
@@ -28,6 +29,10 @@ globalThis.fetch = async (url, options = {}) => {
   const method = options.method || 'GET';
   const key = [token, method, path].join(':');
   counts.set(key, (counts.get(key) || 0) + 1);
+  if(path==='/account/push/config')return response({enabled:true,publicKey:'dGVzdA'});
+  if(path==='/account/push/subscription'&&method==='GET')return response({subscribed:pushSubscribed,enabled:true});
+  if(path==='/account/push/subscription'&&method==='PUT'){pushSaveCalls++;if(pushMode==='malformed-save')return response({});if(pushMode==='wrong-save')return response({subscribed:true,endpoint:'https://other.invalid'});pushSubscribed=true;return response({subscribed:true,endpoint:pushEndpoint});}
+  if(path==='/account/push/subscription'&&method==='DELETE'){pushDeleteCalls++;if(pushMode==='delete-fail')throw new Error('server offline');if(pushMode==='malformed-delete')return response({});pushSubscribed=false;return response({subscribed:false});}
   if(authReceiptMode)return response(authReceipt);
   if(token==='finance-receipt')return response(financeReceipt);
   if (method === 'POST' && path === '/account/login') {
@@ -327,3 +332,28 @@ authReceipt={changed:true};assert.deepEqual(await resetApi.confirmAccountPasswor
 authReceipt={verified:false,email:''};assert.deepEqual(await emailApi.getAccountEmailVerification(),authReceipt);
 authReceipt={verified:true,email:'fixture@example.org'};assert.deepEqual(await emailApi.confirmAccountEmailVerification('fixture-token'),authReceipt);
 console.log('PASS recovery and email adapters require actual confirmation');
+
+const docA={documentId:'pdn',documentVersion:1,accepted:true};
+const docB={documentId:'second',documentVersion:2,accepted:false};
+authReceipt={};await assert.rejects(account.getAccountConsentState('t'),/согласия/);await assert.rejects(account.submitAccountConsents('t',[docA]),/подтвердил/);await assert.rejects(account.revokeAccountConsent('t','pdn'),/подтвердил/);
+authReceipt={pdnActive:true,consents:[{...docA,accepted:false},docB]};await assert.rejects(account.submitAccountConsents('t',[docA]),/подтвердил/);
+authReceipt={pdnActive:true,consents:[{...docA,documentVersion:2},docB]};await assert.rejects(account.submitAccountConsents('t',[docA]),/подтвердил/);
+authReceipt={pdnActive:true,consents:[docA,docB]};assert.deepEqual(await account.getAccountConsentState('t'),authReceipt);assert.deepEqual(await account.submitAccountConsents('t',[docA]),authReceipt);await assert.rejects(account.revokeAccountConsent('t','pdn'),/подтвердил/);
+authReceipt={pdnActive:false,consents:[{...docA,accepted:false},docB]};assert.deepEqual(await account.revokeAccountConsent('t','pdn'),authReceipt);assert.deepEqual(await account.submitAccountConsents('t',[]),authReceipt);
+authReceipt={};await assert.rejects(account.getContactNotificationChannels('t'),/каналы/);
+authReceipt={push:true,email:false};assert.deepEqual(await account.getContactNotificationChannels('t'),authReceipt);
+console.log('PASS consent document version, acceptance and revocation exact receipt, contact channel state');
+
+authReceiptMode=false;const pushToken='h.'+Buffer.from(JSON.stringify({sub:'push-user'})).toString('base64url')+'.x';use(pushToken);
+globalThis.Notification={permission:'granted',requestPermission:async()=> 'granted'};window.Notification=globalThis.Notification;window.PushManager=function(){};window.setTimeout=globalThis.setTimeout;
+let unsubscribeCalls=0,holdRegistration=false,releaseRegistration;const subscription={endpoint:pushEndpoint,toJSON:()=>({endpoint:pushEndpoint,keys:{auth:'fake',p256dh:'fake'}}),unsubscribe:async()=>{unsubscribeCalls++;return false;}};const registration={pushManager:{getSubscription:async()=>subscription,subscribe:async()=>subscription}};
+Object.defineProperty(globalThis,'navigator',{value:{serviceWorker:{ready:Promise.resolve(registration),getRegistration:async()=>holdRegistration?new Promise(r=>releaseRegistration=r):registration,register:async()=>registration}},configurable:true});
+const webPush=await import('../../core/notifications/web-push.js');assert.equal((await webPush.getWebPushState()).subscribed,true);
+pushMode='malformed-save';await assert.rejects(webPush.enableWebPush(),/не подтвердил Push/);pushMode='wrong-save';await assert.rejects(webPush.enableWebPush(),/не подтвердил Push/);
+pushMode='delete-fail';await assert.rejects(webPush.disableWebPush(),/server offline/);assert.equal(unsubscribeCalls,0);assert.equal(webPush.webPushOptedOut(),false);assert.equal(pushSubscribed,true);
+pushMode='malformed-delete';await assert.rejects(webPush.disableWebPush(),/не подтвердил отключение/);assert.equal(unsubscribeCalls,0);assert.equal(webPush.webPushOptedOut(),false);
+pushMode='ok';holdRegistration=true;const oldDevice=webPush.disableWebPush();const staleDevice=assert.rejects(oldDevice,/Сеанс изменился/);for(let n=0;n<100&&!releaseRegistration;n++)await Promise.resolve();assert.equal(typeof releaseRegistration,'function');let beforeDelete=pushDeleteCalls;account.clearAccount();await loginAs(pushToken);assert.equal(account.getAccountToken(),pushToken);releaseRegistration(registration);await staleDevice;assert.equal(pushDeleteCalls,beforeDelete);assert.equal(unsubscribeCalls,0);assert.equal(webPush.webPushOptedOut(),false);
+holdRegistration=false;await webPush.disableWebPush();assert.equal(unsubscribeCalls,1);assert.equal(pushSubscribed,false);assert.equal(webPush.webPushOptedOut(),true);
+pushMode='malformed-save';await assert.rejects(webPush.enableWebPush(),/не подтвердил Push/);assert.equal(webPush.webPushOptedOut(),true,'prior manual opt-out restored after failed enable');pushMode='ok';await webPush.enableWebPush();assert.equal(webPush.webPushOptedOut(),false);assert.equal(pushSubscribed,true);
+Notification.permission='denied';pushMode='delete-fail';await assert.rejects(webPush.syncWebPush(),/server offline/);assert.equal(unsubscribeCalls,1);assert.equal(pushSubscribed,true);pushMode='ok';const denied=await webPush.syncWebPush();assert.equal(denied.subscribed,false);assert.equal(unsubscribeCalls,2);assert.equal(pushSubscribed,false);
+console.log('PASS Push receipts, failed disable preserves actual state, prior manual opt-out, same-token logout, denied cleanup');

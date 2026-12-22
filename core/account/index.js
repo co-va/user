@@ -12,8 +12,8 @@ let accountRecordsInFlight = null;
 let accountRecordsInFlightToken = '';
 let accountSessionRevision = 0;
 const responseSessions = new WeakMap();
-function accountSession() { return { token: getAccountToken(), revision: accountSessionRevision }; }
-function assertAccountSession(session) {
+export function accountSession() { return { token: getAccountToken(), revision: accountSessionRevision }; }
+export function assertAccountSession(session) {
   if (session && (session.token !== getAccountToken() || session.revision !== accountSessionRevision)) {
     throw new AccountRequestError('Сеанс изменился. Повторите действие.');
   }
@@ -119,6 +119,10 @@ function validAccountMovement(value,idField='id'){
     &&['IN','OUT'].includes(String(value.direction||'').trim().toUpperCase())
     &&finiteAccountMoney(value.amount)&&finiteAccountMoney(value.balanceAfter)
     &&accountText(value.occurredAt)&&Number.isFinite(Date.parse(value.occurredAt));
+}
+function validContactConsentState(value){
+  return accountObject(value)&&typeof value.pdnActive==='boolean'&&Array.isArray(value.consents)
+   &&value.consents.every(item=>accountObject(item)&&accountText(item.documentId)&&Number.isInteger(item.documentVersion)&&item.documentVersion>0&&typeof item.accepted==='boolean');
 }
 function validAccountIdentity(value){return accountObject(value)&&accountText(value.id);}
 function validAccountTermsDocument(value){return accountObject(value)&&accountText(value.key)&&accountText(value.title)&&Number.isInteger(value.version)&&value.version>0&&accountText(value.content);}
@@ -418,7 +422,8 @@ export async function getContactNotificationChannels(tenantId) {
   const response = await request(`/account/contacts/${encodeURIComponent(tenantId)}/notification-channels`, { auth: true });
   // An older Core does not yet expose the contact-control route.
   if (response.status === 404) return null;
-  return jsonResponse(response, 'Не удалось загрузить каналы уведомлений');
+  const result=await jsonResponse(response, 'Не удалось загрузить каналы уведомлений');
+  return requireAccountPayload(result,value=>accountObject(value)&&typeof value.push==='boolean'&&typeof value.email==='boolean','Не удалось загрузить каналы уведомлений');
 }
 
 export async function setContactNotificationChannel(tenantId, channel, enabled) {
@@ -434,16 +439,17 @@ export async function setContactNotificationChannel(tenantId, channel, enabled) 
 }
 
 export async function getAccountConsentState(tenantId) {
-  return jsonResponse(
+  const result=await jsonResponse(
     await request(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}/consents`, {
       auth: true,
     }),
     'Не удалось проверить согласия',
   );
+  return requireAccountPayload(result,validContactConsentState,'Не удалось проверить согласия');
 }
 
 export async function submitAccountConsents(tenantId, consents = []) {
-  return jsonResponse(
+  const result=await jsonResponse(
     await request(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}/consents`, {
       auth: true,
       method: 'POST',
@@ -451,14 +457,17 @@ export async function submitAccountConsents(tenantId, consents = []) {
     }),
     'Не удалось сохранить согласия',
   );
+  const requested=(Array.isArray(consents)?consents:[]).filter(item=>item?.accepted===true);
+  return requireAccountPayload(result,value=>validContactConsentState(value)&&requested.every(fact=>value.consents.some(item=>item.documentId===fact.documentId&&item.documentVersion===fact.documentVersion&&item.accepted===true)),'Сервер не подтвердил сохранение согласия');
 }
 
 export async function revokeAccountConsent(tenantId, documentId) {
-  return jsonResponse(
+  const result=await jsonResponse(
     await request(`/account/contacts/${encodeURIComponent(String(tenantId || ''))}/consents/${encodeURIComponent(String(documentId || ''))}/revoke`, {
       auth: true,
       method: 'POST',
     }),
     'Не удалось отозвать согласие',
   );
+  return requireAccountPayload(result,value=>validContactConsentState(value)&&value.consents.some(item=>item.documentId===documentId&&item.accepted===false),'Сервер не подтвердил отзыв согласия');
 }
