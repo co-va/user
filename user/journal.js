@@ -207,6 +207,7 @@ function repeatUserRecord(record) {
 }
 
 function openUserRecord(record, { openReceipt, appearance, hydrate } = {}) {
+  const session=accountSession();
   const removableNotice = record.deleted === true && record.tenantId && recordId(record);
   const remove = removableNotice ? `<div class="modal-actions">${button('Скрыть уведомление', {
     variant: 'danger', data: 'data-user-journal-remove-notice',
@@ -793,7 +794,7 @@ export function openUserRecordActions(control, item, { canRemove = false, canRep
     return confirmRemoval({
       title: 'Убрать запись из списка?',
       message: 'Запись исчезнет из твоего списка. У специалиста ничего не изменится.',
-      onConfirm: () => hideJournalRecord(tenantId, id),
+      onConfirm: () => {assertAccountSession(session);return hideJournalRecord(tenantId,id);},
       onRemoved: () => window.dispatchEvent(new CustomEvent('cova:user-record-hidden', { detail: { tenantId, recordId: id } })),
     });
   });
