@@ -84,7 +84,8 @@ try{
   await page.getByText('Ничего не найдено',{exact:true}).waitFor();
   await page.getByRole('searchbox',{name:'Поиск'}).fill('');
   await page.getByRole('button',{name:'Создать диалог'}).click();
-  await page.locator('[data-user-chat-row]').first().waitFor();
+  await page.getByRole('heading',{name:'Контакты',exact:true}).waitFor();
+  await page.locator('[data-user-chat-row]').nth(1).waitFor();
   assert.equal(await page.locator('[data-user-chat-row]').count(),2);
   await page.getByRole('button',{name:'Открыть чат с Мария'}).click();
   await page.getByText('Сообщений пока нет',{exact:true}).waitFor();
