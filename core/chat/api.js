@@ -26,6 +26,16 @@ export async function getDirectConversation(tenantId) {
   const rows = await accountRequest(endpoint(tenantId) + '/conversations', { auth: true }, 'Не удалось открыть диалог');
   return directConversation(rows);
 }
+// A verified service history without a direct conversation is a real
+// summary, not an invented conversation ID. Opening it explicitly creates
+// the canonical conversation through the same endpoint as a contact.
+export async function getDirectDialogSummary(tenantId) {
+  const rows=await accountRequest(endpoint(tenantId)+'/conversations?includeHistorySummary=true',{auth:true},'Не удалось загрузить диалог');
+  if(!Array.isArray(rows))throw new Error('Сервер не подтвердил данные переписки');
+  const pending=rows.filter(row=>row?.pendingDirect===true);
+  if(pending.length>1||pending.some(row=>row.id!==null||row.type!=='DIRECT'||key(row.tenantId)!==key(tenantId)||!Number.isFinite(Date.parse(row.lastMessageAt))))throw new Error('Сервер не подтвердил историю');
+  return directConversation(rows.filter(row=>row?.pendingDirect!==true))||pending[0]||null;
+}
 export async function openDirectConversation(tenantId) {
   const session=accountSession();
   const existing=await getDirectConversation(tenantId);
@@ -52,7 +62,7 @@ export async function sendChatMessage(tenantId, conversationId, { body='', attac
   }
   return result;
 }
-export async function loadDirectDialogs(relationships, load = getDirectConversation) {
+export async function loadDirectDialogs(relationships, load = getDirectDialogSummary) {
   const session = accountSession();
   const unique = [...new Map(relationships.filter(row => key(row?.tenantId)).map(row => [key(row.tenantId),row])).values()];
   const items = [], failed = [];

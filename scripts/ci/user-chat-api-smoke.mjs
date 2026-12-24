@@ -9,7 +9,7 @@ globalThis.fetch=async (url,options)=>{
     options.method==='POST'?{id:'message-1',conversationId:'dialog',direction:'inbound'}:[{id:'message-1',conversationId:'dialog',direction:'inbound',body:'Привет'}];
   return new Response(JSON.stringify(data),{status:200});
 };
-const {getDirectConversation,openDirectConversation,getChatMessages,searchChatMessages,sendChatMessage,loadDirectDialogs,directConversation}=await import('../../core/chat/api.js');
+const {getDirectConversation,openDirectConversation,getChatMessages,searchChatMessages,sendChatMessage,loadDirectDialogs,directConversation,getDirectDialogSummary}=await import('../../core/chat/api.js');
 assert.equal((await getDirectConversation('tenant 1')).id,'dialog');
 assert.equal((await getChatMessages('tenant 1','dialog'))[0].body,'Привет');
 assert.equal((await searchChatMessages('tenant 1','dialog','Привет'))[0].body,'Привет');
@@ -26,6 +26,15 @@ const {items,failed}=await loadDirectDialogs([{tenantId:'a'},{tenantId:'b'},{ten
 });
 assert.deepEqual(asked,['a','b','c']);assert.equal(items.length,1);assert.deepEqual(failed,['c']);
 const previous=globalThis.fetch;
+globalThis.fetch=async (url,options)=>{
+  assert.match(url,/\/conversations\?includeHistorySummary=true$/);
+  assert.equal(options.method||'GET','GET');
+  return new Response(JSON.stringify([{id:null,type:'DIRECT',tenantId:'a',pendingDirect:true,body:'Existing notice',lastMessageAt:'2026-12-24T05:30:00Z'}]));
+};
+const noticeOnly=await getDirectDialogSummary('a');
+assert.equal(noticeOnly.id,null);
+assert.equal(noticeOnly.body,'Existing notice');
+assert.deepEqual((await loadDirectDialogs([{tenantId:'a'}])).items.map(x=>x.conversation),[noticeOnly]);
 let creation=0;
 globalThis.fetch=async (url,options)=>{
   if(url.endsWith('/conversations'))return new Response('[]');

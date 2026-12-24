@@ -41,7 +41,7 @@ export async function renderUserChat(root,state,{
   const go=(tab)=>{ state.accountTab=tab; return render(); };
   const open=(relationship,conversation=null,returnTab='chat')=>{
     state.accountChatContact=relationship;
-    state.accountChatConversation=conversation;
+    state.accountChatConversation=conversation?.id?conversation:null;
     state.accountChatReturn=returnTab;
     return go('chat-thread');
   };
