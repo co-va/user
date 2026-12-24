@@ -313,8 +313,8 @@ try {
     getComputedStyle(nav).gridTemplateColumns.split(/\s+/).length);
   const bottomLabels = () => h.getByRole('navigation', { name: 'Меню' }).locator('.user-h-control').evaluateAll(
     (controls) => controls.map((control) => control.getAttribute('aria-label')));
-  assert.equal(await columns(), 4, 'Only four columns for four visible buttons when Journal is off');
-  assert.deepEqual(await bottomLabels(), ['Контакты', 'Обзор', 'История', 'Настройки']);
+  assert.equal(await columns(), 5, 'Five columns for five visible buttons when Journal is off');
+  assert.deepEqual(await bottomLabels(), ['Контакты', 'Обзор', 'Чат', 'История', 'Настройки']);
   await h.locator('.user-h-avatar').click();
   assert.equal(await h.getByRole('heading', { name: 'Профиль' }).count(), 1);
   await h.getByRole('button', { name: 'Действия профиля' }).click();
@@ -950,13 +950,13 @@ try {
   await h.getByRole('heading', { name: 'Журнал', exact: true }).waitFor();
   assert.equal(await overview.count(), 0, 'Returning to active Journal must not open Overview');
   assert.equal(await h.locator('[data-user-journal-guide]').isVisible(), false, 'Journal guide does not repeat on re-entry');
-  assert.equal(await columns(), 3, 'Journal replaces both Overview and History');
-  assert.deepEqual(await bottomLabels(), ['Контакты', 'Журнал', 'Настройки']);
+  assert.equal(await columns(), 4, 'Journal replaces both Overview and History; Chat remains');
+  assert.deepEqual(await bottomLabels(), ['Контакты', 'Журнал', 'Чат', 'Настройки']);
   await h.getByRole('button', { name: 'Настройки' }).click();
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
   await toggle.click();
   assert.equal(await h.locator('[data-user-h-tab="journal"]').count(), 0);
-  assert.deepEqual(await bottomLabels(), ['Контакты', 'Обзор', 'История', 'Настройки']);
+  assert.deepEqual(await bottomLabels(), ['Контакты', 'Обзор', 'Чат', 'История', 'Настройки']);
   assert.equal(await overview.count(), 1, 'Turning Journal off restores Overview');
   await overview.click();
   assert.equal(await overview.getAttribute('aria-current'), 'page');

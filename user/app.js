@@ -165,6 +165,8 @@ function shellCallbacks(root, state) {
       root.accountJournalDispose = null;
       root.accountOverviewDispose?.();
       root.accountOverviewDispose = null;
+      root.accountChatDispose?.();
+      root.accountChatDispose = null;
       root.accountRecordEvents?.abort();
       state.error = '';
       renderEntry(root, state);
@@ -540,6 +542,8 @@ export async function renderUser(root, initial = {}) {
   root.accountRecordEvents?.abort();
   root.accountOverviewDispose?.();
   root.accountOverviewDispose = null;
+  root.accountChatDispose?.();
+  root.accountChatDispose = null;
   root.userRelationshipState = state;
   if (!getAccountToken()) {
     renderEntry(root, state);

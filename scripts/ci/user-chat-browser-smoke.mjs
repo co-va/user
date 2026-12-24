@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { resolve,sep,extname } from 'node:path';
+import { chromium } from 'playwright';
+const root=process.cwd();
+const contacts=[{tenantId:'a',profile:{name:'Александр',profession:'Парикмахер',uei:'0018'},workplaces:[],programs:[]},
+  {tenantId:'b',profile:{name:'Мария',profession:'Стилист',uei:'0034'},workplaces:[],programs:[]}];
+const messages={a:[{id:'m-a',conversationId:'d-a',direction:'outbound',body:'Добрый день',createdAt:'2026-12-24T05:10:00Z',status:'sent'}],b:[]};
+let openedB=false,creates=0,sends=0;
+const conversation=id=>({id:'d-'+id,type:'DIRECT',tenantId:id,lastMessageAt:messages[id].at(-1)?.createdAt||null,body:messages[id].at(-1)?.body||'',unreadCount:id==='a'?1:0});
+const head=readFileSync('index.html','utf8').split('</head>')[0]+'</head>';
+const fixture=head+`<body><main id="app" class="app-shell"><div id="user-content"></div></main>
+<script type="module">
+window.__USER_API_BASE__='/api';localStorage.setItem('user.account.token','fixture');
+const {renderGlobalAccount}=await import('/user/account-shell.js');
+const root=document.querySelector('#user-content');
+window.testState={account:{id:'fixture',name:'Тест'},accountTab:'contacts',relationshipsLoaded:true,relationships:${JSON.stringify(contacts)},personalJournalEnabled:false,accountRecords:[],accountRecordsLoaded:true};
+window.renderChatFixture=()=>renderGlobalAccount(root,window.testState);
+await window.renderChatFixture();window.fixtureReady=true;
+</script></body></html>`;
+function json(res,value,status=200){res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(value));}
+const server=createServer(async(req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  if(path==='/'){res.writeHead(200,{'Content-Type':'text/html'}).end(fixture);return;}
+  if(path.startsWith('/api/')){
+    if(req.headers.authorization!=='Bearer fixture')return json(res,{},401);
+    if(path==='/api/account/contacts')return json(res,contacts);
+    if(path==='/api/account/record-targets')return json(res,[]);
+    const match=path.match(/^\/api\/account\/contacts\/([ab])(?:\/messenger\/(.*))?$/);
+    if(!match)return json(res,[]);
+    const [,id,route]=match;
+    if(!route)return json(res,contacts.find(row=>row.tenantId===id));
+    if(route==='conversations')return json(res,id==='b'&&!openedB?[]:[conversation(id)]);
+    if(route==='direct'&&req.method==='POST'){assert.equal(id,'b');openedB=true;creates++;return json(res,conversation(id));}
+    if(route==='conversations/d-'+id+'/messages'){
+      if(req.method==='GET')return json(res,messages[id]);
+      if(req.method==='POST'){
+        const chunks=[];for await(const chunk of req)chunks.push(chunk);
+        const {body}=JSON.parse(Buffer.concat(chunks).toString());sends++;
+        const row={id:'m-'+id+'-'+sends,conversationId:'d-'+id,direction:'inbound',body,createdAt:'2026-12-24T05:40:00Z',status:'sent'};
+        messages[id].push(row);return json(res,row);
+      }
+    }
+    return json(res,{},404);
+  }
+  const file=resolve(root,'.'+path);
+  if(!file.startsWith(root+sep)){res.writeHead(403).end();return;}
+  try{res.writeHead(200,{'Content-Type':extname(file)==='.js'?'text/javascript':extname(file)==='.css'?'text/css':'text/plain'}).end(readFileSync(file));}
+  catch{res.writeHead(404).end();}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const browser=await chromium.launch({headless:true});
+try{
+  const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.goto('http://127.0.0.1:'+server.address().port);
+  await page.waitForFunction(()=>window.fixtureReady);
+  const nav=page.getByRole('navigation',{name:'Меню'});
+  const labels=()=>nav.locator('.user-h-control').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
+  assert.deepEqual(await labels(),['Контакты','Обзор','Чат','История','Настройки']);
+  await page.locator('[data-global-relationship="a"]').click();
+  await page.locator('[data-contact-chat]').click();
+  await page.getByText('Добрый день',{exact:true}).waitFor();
+  assert.equal(await nav.count(),0,'Dialog is a separate conversation screen');
+  assert.equal(creates,0);
+  await page.getByRole('button',{name:'Назад в контакт'}).click();
+  await page.locator('[data-contact-chat]').waitFor();
+  await nav.getByRole('button',{name:'Чат',exact:true}).click();
+  await page.locator('[data-user-chat-row]').waitFor();
+  assert.equal(await page.locator('[data-user-chat-row]').count(),1,'Only started chats appear');
+  assert.equal(creates,0,'Listing must not create empty chats');
+  await page.getByRole('searchbox',{name:'Поиск'}).fill('0018');
+  assert.equal(await page.locator('[data-user-chat-row]').count(),1);
+  await page.getByRole('searchbox',{name:'Поиск'}).fill('Мария');
+  await page.getByText('Ничего не найдено',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Создать диалог'}).click();
+  await page.locator('[data-user-chat-row]').first().waitFor();
+  assert.equal(await page.locator('[data-user-chat-row]').count(),2);
+  await page.getByRole('button',{name:'Открыть чат с Мария'}).click();
+  await page.getByText('Сообщений пока нет',{exact:true}).waitFor();
+  assert.equal(creates,1);
+  await page.locator('[data-message-composer] textarea').fill('Сообщение для Марии');
+  await page.locator('[data-message-send]').click();
+  await page.getByText('Сообщение для Марии',{exact:true}).waitFor();
+  assert.equal(sends,1);assert.equal(messages.a.length,1);assert.equal(messages.b.length,1);
+  await page.getByRole('button',{name:'Назад в чат'}).click();
+  await page.locator('[data-user-chat-row]').nth(1).waitFor();
+  await page.getByRole('button',{name:'Открыть чат с Мария'}).click();
+  await page.getByText('Сообщение для Марии',{exact:true}).waitFor();
+  assert.equal(creates,1,'Opening again reuses the same dialog');
+  await page.getByRole('button',{name:'Назад в чат'}).click();
+  await page.evaluate(async()=>{window.testState.personalJournalEnabled=true;await window.renderChatFixture();});
+  assert.deepEqual(await labels(),['Контакты','Журнал','Чат','Настройки']);
+  for(const width of [320,390,1280]){
+    await page.setViewportSize({width,height:844});
+    const boxes=await nav.locator('.user-h-control').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect()));
+    assert.ok(boxes.every(box=>box.left>=0&&box.right<=width+1),'Navigation controls fit at '+width);
+  }
+  assert.deepEqual(errors,[]);
+  console.log('PASS User Chat: actual contact and bottom-menu navigation, both modes, name/code search, one shared dialog, one send, 320/390/1280 layout; isolated test API');
+}finally{await browser.close();await new Promise(r=>server.close(r));}

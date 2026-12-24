@@ -473,3 +473,8 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-contact-profile-actions .user-h-control { background: var(--white); }
 .user-contact-profile-actions .user-h-option { justify-content: center; text-align: center; }
 .user-contact-profile-content .v2-section__title { color: var(--active); }
+
+@media (max-width:360px) {
+  .user-h-navigation[data-user-nav-count="5"] { padding-inline:8px; gap:2px; }
+  .user-h-navigation[data-user-nav-count="5"] .user-h-control { font-size:11px; padding-inline:1px; min-width:0; }
+}
