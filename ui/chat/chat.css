@@ -56,7 +56,7 @@
 .user-chat-list .empty-state{color:inherit}
 .user-h-shell:has(.user-chat-thread) .user-h-stage{padding-bottom:0}
 .user-h-shell:has(.user-chat-thread) .user-h-body{display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
-.user-chat-thread{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;background:var(--app-bg);color:var(--text);border-radius:var(--radius-panel) var(--radius-panel) 0 0;padding:12px 12px max(8px,env(safe-area-inset-bottom))}
+.user-chat-thread{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;background:var(--app-bg);color:var(--text);border-radius:var(--radius-panel) var(--radius-panel) 0 0;padding:12px 12px calc(8px + var(--ui-keyboard-inset,0px) + var(--ui-bottom-safe,0px))}
 .user-chat-log{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .user-chat-thread .message-thread{padding:4px 0}
 .user-chat-thread .message-bubble{font-size:16px}
@@ -66,4 +66,3 @@
 .user-chat-thread .message-composer__input{min-height:40px}
 .user-chat-error{font-size:13px;color:var(--text-secondary)}
 .user-chat-thread [hidden]{display:none}
-html.keyboard-open .user-chat-thread{padding-bottom:calc(8px + var(--ui-keyboard-inset,0px))}
