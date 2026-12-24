@@ -13,7 +13,7 @@ function matches(value,query) {
 }
 function contactSearchText(relationship,title) {
   const p=relationship.profile || relationship.context?.profile || {};
-  return [title(relationship),p.code,p.uei,p.profession,p.phone,relationship.code,relationship.uei].join(' ');
+  return [title(relationship),p.code,p.uei,p.profession,p.phone,relationship.code,relationship.uei,relationship.profession,relationship.phone].join(' ');
 }
 function conversationTime(value) {
   const date=new Date(value);
@@ -82,7 +82,7 @@ export async function renderUserChat(root,state,{
   const setError=(value)=>{ if(valid())error.textContent=value; };
   const searchInput=shell.querySelector(thread?'[data-user-chat-search]':'[data-account-chat-search]');
   if (!thread) {
-    let rows=[],failed=0,loaded=false;
+    let rows=[],relationships=[],failed=0,loaded=false;
     const queryKey=choosing?'accountChatContactQuery':'accountChatListQuery';
     const query=state[queryKey]||={status:'all',profession:'',period:'all',sort:choosing?'name-asc':'newest',text:''};
     searchInput.value=query.text;
@@ -90,7 +90,13 @@ export async function renderUserChat(root,state,{
     const host=shell.querySelector('[data-user-chat-list]');
     const redraw=()=>{
       if(!valid())return;
-      const visible=rows.filter(({relationship,conversation})=>{
+      // Conversations and contacts are separate. An explicit search can find a
+      // known professional even before their first message; never invent a chat.
+      const dialogsByTenant=new Set(rows.map(({relationship})=>String(relationship.tenantId)));
+      const candidates=!choosing&&normalize(query.text)&&query.status==='all'&&query.period==='all'
+        ? [...rows,...relationships.filter(relationship=>!dialogsByTenant.has(String(relationship.tenantId)))
+          .map(relationship=>({relationship,conversation:null}))] : rows;
+      const visible=candidates.filter(({relationship,conversation})=>{
         if(!matches(contactSearchText(relationship,contactTitle)+' '+(conversation?.body||''),query.text)) return false;
         if(query.profession&&contactProfile(relationship).profession!==query.profession)return false;
         const unread=Number(conversation?.unreadCount)||0;
@@ -108,16 +114,17 @@ export async function renderUserChat(root,state,{
         query.sort==='oldest'?time(a)-time(b):query.sort==='unread'?Number(b.conversation?.unreadCount||0)-Number(a.conversation?.unreadCount||0)||time(b)-time(a):time(b)-time(a));
       if(!visible.length) {
         if(!loaded||failed){host.replaceChildren();return;}
-        host.innerHTML=emptyState(rows.length?'Ничего не найдено':choosing?'Нет контактов':'Пока нет диалогов',
-          rows.length?'Попробуйте другой запрос.':choosing?'Профессионалы появятся здесь после взаимодействия.':'Откройте контакт или создайте диалог.');
+        const searching=Boolean(normalize(query.text))||rows.length>0;
+        host.innerHTML=emptyState(searching?'Ничего не найдено':choosing?'Нет контактов':'Пока нет диалогов',
+          searching?'Попробуйте другой запрос.':choosing?'Профессионалы появятся здесь после взаимодействия.':'Откройте контакт или создайте диалог.');
         return;
       }
       host.innerHTML=v2ListEntries(visible.map(({relationship,conversation},index)=>{
         const profile=contactProfile(relationship);
         const title=contactTitle(relationship);
-        return v2ListEntry({title,subtitle:choosing?profile.profession:conversation.body||'Вложение',
-          rightTop:choosing?'':conversationTime(conversation.lastMessageAt),
-          rightBottom:!choosing&&Number(conversation.unreadCount)>0?String(conversation.unreadCount)+' нов.':'',
+        return v2ListEntry({title,subtitle:choosing||!conversation?profile.profession:conversation.body||'Вложение',
+          rightTop:choosing||!conversation?'':conversationTime(conversation.lastMessageAt),
+          rightBottom:!choosing&&Number(conversation?.unreadCount)>0?String(conversation.unreadCount)+' нов.':'',
           className:'user-chat-row',data:'data-user-chat-row="'+index+'"',aria:'Открыть чат с '+title});
       }));
       host.querySelectorAll('[data-user-chat-row]').forEach(node=>node.addEventListener('click',()=>{
@@ -153,9 +160,13 @@ export async function renderUserChat(root,state,{
       busy=true;
       if(!rows.length)setError('Загрузка…');
       try{
-        const relationships=state.relationshipsLoaded?state.relationships:await getGlobalAccountRelationships();
+        // A cached empty contact list must not block chat discovery after a
+        // restored or newly linked professional. Fetch the authorized contact list.
+        const currentRelationships=await getGlobalAccountRelationships();
         if(!valid())return;
+        relationships=currentRelationships;
         state.relationships=relationships;state.relationshipsLoaded=true;
+        if(!choosing){drawMenus();redraw();}
         const result=choosing?{items:relationships.map(relationship=>({relationship})),failed:[]}:await loadDirectDialogs(relationships);
         if(!valid())return;
         rows=result.items;failed=result.failed.length;loaded=true;
