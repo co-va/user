@@ -9,7 +9,7 @@ const contacts=[{tenantId:'a',profile:{name:'Александр',profession:'П�
 const messages={a:[{id:'m-a',conversationId:'d-a',direction:'outbound',body:'Добрый день',createdAt:'2026-12-24T05:10:00Z',status:'sent'},
   {id:'notification:fixture',direction:'system',kind:'notification',body:'Событие записи',createdAt:'2026-12-24T05:11:00Z',status:'delivered'},
   {id:'mail-fixture',direction:'outbound',channel:'EMAIL',body:'Письмо профессионала',createdAt:'2026-12-24T05:12:00Z',status:'sent'}],b:[]};
-let openedB=false,creates=0,sends=0;
+let openedB=false,openedC=false,creates=0,sends=0;
 const conversation=id=>({id:'d-'+id,type:'DIRECT',tenantId:id,lastMessageAt:messages[id].at(-1)?.createdAt||null,body:messages[id].at(-1)?.body||'',unreadCount:id==='a'?1:0});
 const head=readFileSync('index.html','utf8').split('</head>')[0]+'</head>';
 const fixture=head+`<body><main id="app" class="app-shell"><div id="user-content"></div></main>
@@ -29,13 +29,19 @@ const server=createServer(async(req,res)=>{
     if(req.headers.authorization!=='Bearer fixture')return json(res,{},401);
     if(path==='/api/account/contacts')return json(res,contacts);
     if(path==='/api/account/record-targets')return json(res,[]);
-    const match=path.match(/^\/api\/account\/contacts\/([ab])(?:\/messenger\/(.*))?$/);
+    const match=path.match(/^\/api\/account\/contacts\/([abc])(?:\/messenger\/(.*))?$/);
     if(!match)return json(res,[]);
     const [,id,route]=match;
     if(!route)return json(res,contacts.find(row=>row.tenantId===id));
     if(route==='search'){const q=new URL(req.url,'http://localhost').searchParams.get('q')||'';return json(res,messages[id].filter(m=>m.body.includes(q)).slice().reverse());}
-    if(route==='conversations')return json(res,id==='b'&&!openedB?[]:[conversation(id)]);
-    if(route==='direct'&&req.method==='POST'){assert.equal(id,'b');openedB=true;creates++;return json(res,conversation(id));}
+    if(route==='conversations'){
+      if(id==='c'&&!openedC){
+        const include=new URL(req.url,'http://localhost').searchParams.get('includeHistorySummary')==='true';
+        return json(res,include?[{...conversation(id),id:null,pendingDirect:true}]:[]);
+      }
+      return json(res,id==='b'&&!openedB?[]:[conversation(id)]);
+    }
+    if(route==='direct'&&req.method==='POST'){assert.ok(id==='b'||id==='c');if(id==='b')openedB=true;else openedC=true;creates++;return json(res,conversation(id));}
     if(route==='conversations/d-'+id+'/messages'){
       if(req.method==='GET')return json(res,messages[id]);
       if(req.method==='POST'){
@@ -147,6 +153,21 @@ try{
     const boxes=await nav.locator('.user-h-control').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect()));
     assert.ok(boxes.every(box=>box.left>=0&&box.right<=width+1),'Navigation controls fit at '+width);
   }
+  // A contact with only genuine prior service history must appear without
+  // '+' or search, and opening must use the explicit canonical create route.
+  contacts.push({tenantId:'c',profile:{name:'Ольга',profession:'Стилист',uei:'0100'},workplaces:[],programs:[]});
+  messages.c=[{id:'notification:c',direction:'system',kind:'notification',body:'Первое напоминание',createdAt:'2026-12-24T05:42:00Z',status:'delivered'}];
+  await page.evaluate(async()=>{window.testState.accountTab='chat';await window.renderChatFixture();});
+  const serviceRow=page.getByRole('button',{name:'Открыть чат с Ольга'});
+  await serviceRow.waitFor();
+  assert.equal(creates,1,'Real service-history preview is read only');
+  await serviceRow.getByText('Первое напоминание',{exact:true}).waitFor();
+  await serviceRow.click();
+  await page.locator('.message-bubble--system').getByText('Первое напоминание',{exact:true}).waitFor();
+  assert.equal(creates,2,'Opening service history creates exactly one canonical dialog');
+  await page.getByRole('button',{name:'Назад в чат'}).click();
+  await page.getByRole('button',{name:'Открыть чат с Ольга'}).waitFor();
+  assert.equal(creates,2,'List never creates additional dialog');
   assert.deepEqual(errors,[]);
   console.log('PASS User Chat: actual contact and bottom-menu navigation, both modes, name/code search, one shared dialog, one send, 320/390/1280 layout; isolated test API');
 }finally{await browser.close();await new Promise(r=>server.close(r));}
