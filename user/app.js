@@ -167,6 +167,7 @@ function shellCallbacks(root, state) {
       root.accountOverviewDispose = null;
       root.accountChatDispose?.();
       root.accountChatDispose = null;
+      delete state.accountChatContact; delete state.accountChatConversation; delete state.accountChatReturn; delete state.accountChatListQuery; delete state.accountChatContactQuery;
       root.accountRecordEvents?.abort();
       state.error = '';
       renderEntry(root, state);

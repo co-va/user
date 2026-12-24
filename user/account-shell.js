@@ -1157,9 +1157,9 @@ const HISTORY_SORT = [
   ['newest', 'Сначала новые'], ['oldest', 'Сначала старые'],
 ];
 
-function accountListQuery({ section, placeholder, status = '', hidden = false }) {
-  const label = section === 'contact' ? 'Поиск по имени, телефону или email'
-    : section === 'journal' ? 'Поиск в журнале' : 'Поиск в истории';
+function accountListQuery({ section, placeholder, status = '', hidden = false, aria = '' }) {
+  const label = aria || (section === 'contact' ? 'Поиск по имени, телефону или email'
+    : section === 'journal' ? 'Поиск в журнале' : 'Поиск в истории');
   return `<form class="user-account-query user-${section}-search" data-user-${section}-search role="search"${hidden ? ' hidden' : ''}>
     <div class="ui-header-query">
       ${searchField({ name: section === 'contact' ? 'accountContactSearch' : 'accountHistorySearch', placeholder, aria: label, data: `data-account-${section}-search` })}
@@ -2667,6 +2667,7 @@ export async function renderGlobalAccount(root, state, callbacks = {}) {
     return renderUserChat(root,state,{
       mountShell:options=>renderHShell(root,state,handlers,options),
       control:accountControl,contactTitle:relationshipTitle,contactProfile:relationshipProfile,
+      listQuery:accountListQuery,menuOption:accountOption,
       render:handlers.render,
     });
   }

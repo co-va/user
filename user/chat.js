@@ -26,7 +26,7 @@ function formatMessages(rows) {
 function messageError(error,fallback) { return accountErrorMessage(error,fallback); }
 
 export async function renderUserChat(root,state,{
-  mountShell,control,contactTitle,contactProfile,render
+  mountShell,control,contactTitle,contactProfile,listQuery,menuOption,render
 }) {
   const session=accountSession();
   let active=true;
@@ -45,13 +45,15 @@ export async function renderUserChat(root,state,{
     state.accountChatReturn=returnTab;
     return go('chat-thread');
   };
-  const search = searchField({name:'chatSearch',placeholder: thread?'Поиск по переписке':'Поиск по имени или коду',aria:'Поиск',data:'data-user-chat-search'});
+  const search = searchField({name:'chatSearch',placeholder:'Поиск по переписке',aria:'Поиск',data:'data-user-chat-search'});
+  const menuActions=Object.create(null);
   mountShell({
     title:thread?contactTitle(selected):choosing?'Контакты':'Чат',
     showBack:thread||choosing,
     backTab:thread?(state.accountChatReturn||'chat'):'chat',
     backLabel:thread&&state.accountChatReturn==='contact-detail'?'Назад в контакт':'Назад в чат',
     navigation:!thread,
+    menuActions,
     tools:thread?control('search','Поиск по переписке','data-user-chat-find')
       :choosing?'':control('add','Создать диалог','data-user-chat-create'),
     body:thread?`<section class="user-chat-thread" data-user-chat-thread>
@@ -59,7 +61,7 @@ export async function renderUserChat(root,state,{
       <div class="user-chat-log" role="log" aria-live="polite" data-user-chat-log></div>
       <div class="user-chat-error" role="status" data-user-chat-error></div>
       <div data-user-chat-composer hidden>${messageComposer({attachments:true})}</div>
-    </section>`:`<section class="user-chat-list">${search}
+    </section>`:`<section class="user-chat-list">${listQuery({section:'chat',placeholder:'Поиск по имени или коду',aria:'Поиск'})}
       <div class="user-chat-list-status" role="status" data-user-chat-error></div>
       <div data-user-chat-list></div>
     </section>`
@@ -78,15 +80,34 @@ export async function renderUserChat(root,state,{
     events.abort();
   };
   const setError=(value)=>{ if(valid())error.textContent=value; };
-  const searchInput=shell.querySelector('[data-user-chat-search]');
+  const searchInput=shell.querySelector(thread?'[data-user-chat-search]':'[data-account-chat-search]');
   if (!thread) {
-    let rows=[];
+    let rows=[],failed=0,loaded=false;
+    const queryKey=choosing?'accountChatContactQuery':'accountChatListQuery';
+    const query=state[queryKey]||={status:'all',profession:'',period:'all',sort:choosing?'name-asc':'newest',text:''};
+    searchInput.value=query.text;
+    const collator=new Intl.Collator('ru',{sensitivity:'base',numeric:true});
     const host=shell.querySelector('[data-user-chat-list]');
     const redraw=()=>{
       if(!valid())return;
-      const visible=rows.filter(({relationship,conversation})=>matches(
-        contactSearchText(relationship,contactTitle)+' '+(conversation?.body||''),searchInput.value));
+      const visible=rows.filter(({relationship,conversation})=>{
+        if(!matches(contactSearchText(relationship,contactTitle)+' '+(conversation?.body||''),query.text)) return false;
+        if(query.profession&&contactProfile(relationship).profession!==query.profession)return false;
+        const unread=Number(conversation?.unreadCount)||0;
+        if(!choosing&&query.status==='unread'&&!unread)return false;
+        if(!choosing&&query.status==='read'&&unread)return false;
+        if(!choosing&&query.period!=='all'){
+          const time=Date.parse(conversation.lastMessageAt),days=Number(query.period);
+          if(!Number.isFinite(time)||time<Date.now()-days*86400000)return false;
+        }
+        return true;
+      });
+      const time=row=>Date.parse(row.conversation?.lastMessageAt)||0;
+      const name=(a,b)=>collator.compare(contactTitle(a.relationship),contactTitle(b.relationship));
+      visible.sort((a,b)=>query.sort==='name-asc'?name(a,b):query.sort==='name-desc'?-name(a,b):
+        query.sort==='oldest'?time(a)-time(b):query.sort==='unread'?Number(b.conversation?.unreadCount||0)-Number(a.conversation?.unreadCount||0)||time(b)-time(a):time(b)-time(a));
       if(!visible.length) {
+        if(!loaded||failed){host.replaceChildren();return;}
         host.innerHTML=emptyState(rows.length?'Ничего не найдено':choosing?'Нет контактов':'Пока нет диалогов',
           rows.length?'Попробуйте другой запрос.':choosing?'Профессионалы появятся здесь после взаимодействия.':'Откройте контакт или создайте диалог.');
         return;
@@ -104,7 +125,28 @@ export async function renderUserChat(root,state,{
         if(row)void open(row.relationship,row.conversation);
       }));
     };
-    searchInput.addEventListener('input',redraw);
+    const toolbar=shell.querySelector('[data-user-chat-search]');
+    const filter=toolbar.querySelector('[data-user-chat-filter]');
+    const sort=toolbar.querySelector('[data-user-chat-sort]');
+    function drawMenus(){
+      const professions=[...new Set((state.relationships||[]).map(r=>contactProfile(r).profession).filter(Boolean))].sort(collator.compare);
+      const opts=(key,values)=>values.map(([value,label],i)=>{
+        const id='chat-'+key+'-'+i;
+        menuActions[id]=()=>{query[key]=value;drawMenus();redraw();};
+        return menuOption(id,label,{checked:query[key]===value});
+      }).join('');
+      filter.querySelector('[data-user-h-dropdown]').innerHTML=
+        (choosing?'':opts('status',[['all','Все диалоги'],['unread','Непрочитанные'],['read','Прочитанные']]))+
+        opts('profession',[['','Все профессии'],...professions.map(p=>[p,p])])+
+        (choosing?'':opts('period',[['all','За всё время'],['1','За 24 часа'],['7','За 7 дней'],['30','За 30 дней']]));
+      sort.querySelector('[data-user-h-dropdown]').innerHTML=opts('sort',choosing?[['name-asc','Имя: от А до Я'],['name-desc','Имя: от Я до А']]:
+        [['newest','Сначала новые'],['oldest','Сначала старые'],['name-asc','Имя: от А до Я'],['name-desc','Имя: от Я до А'],['unread','Сначала непрочитанные']]);
+      filter.querySelector('[data-user-h-menu-toggle]').classList.toggle('is-active',query.status!=='all'||Boolean(query.profession)||query.period!=='all');
+      sort.querySelector('[data-user-h-menu-toggle]').classList.toggle('is-active',query.sort!==(choosing?'name-asc':'newest'));
+    }
+    drawMenus();
+    searchInput.addEventListener('input',()=>{query.text=searchInput.value;redraw();});
+    toolbar.addEventListener('submit',event=>{event.preventDefault();searchInput.blur();});
     shell.querySelector('[data-user-chat-create]')?.addEventListener('click',()=>void go('chat-contacts'));
     const read=async()=>{
       if (!valid()||busy||document.hidden)return;
@@ -116,10 +158,10 @@ export async function renderUserChat(root,state,{
         state.relationships=relationships;state.relationshipsLoaded=true;
         const result=choosing?{items:relationships.map(relationship=>({relationship})),failed:[]}:await loadDirectDialogs(relationships);
         if(!valid())return;
-        rows=result.items;
-        redraw();
-        setError(result.failed.length?'Не все диалоги загрузились. Повторим при возвращении.':'');
-      }catch(e){setError(messageError(e,'Не удалось загрузить диалоги. Вернитесь в чат, чтобы повторить.'));}
+        rows=result.items;failed=result.failed.length;loaded=true;
+        drawMenus();redraw();
+        setError(failed?'Не удалось загрузить часть переписки. Вернитесь в чат, чтобы повторить.':'');
+      }catch(e){failed=1;redraw();setError(messageError(e,'Не удалось загрузить диалоги. Вернитесь в чат, чтобы повторить.'));}
       finally{busy=false;}
     };
     window.addEventListener('focus',()=>void read(),{signal:events.signal});
