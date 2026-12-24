@@ -105,6 +105,11 @@ try{
   await page.getByText('Сообщений пока нет',{exact:true}).waitFor();
   messages.a=savedA;
   assert.equal(creates,1);
+  const paperclip=page.getByRole('button',{name:'Прикрепить файл'});
+  assert.equal(await paperclip.locator('svg').count(),1);
+  assert.equal(await paperclip.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+  assert.equal(await paperclip.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+  assert.equal(await page.locator('[data-message-send]').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(47, 51, 56)');
   await page.locator('[data-message-composer] textarea').fill('Сообщение для Марии');
   await page.locator('[data-message-send]').click();
   await page.getByText('Сообщение для Марии',{exact:true}).waitFor();

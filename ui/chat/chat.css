@@ -62,6 +62,9 @@
 .user-chat-thread .message-bubble__time{font-size:12px}
 .user-chat-thread .message-composer{position:static;transform:none;width:100%;margin:0;padding:0;background:transparent;grid-template-columns:36px minmax(0,1fr) 36px;align-items:end}
 .user-chat-thread .message-composer__attach,.user-chat-thread .message-composer .ui-button.message-composer__send{width:36px;height:36px;min-height:36px;min-width:36px;padding:0;border-radius:10px}
+.user-chat-thread .message-composer__attach{background:transparent;border:0;border-radius:0}
+.message-composer__attach svg{width:24px;height:24px;display:block}
+.user-chat-thread .message-composer .ui-button.message-composer__send:not(:disabled){background:var(--surface-dark);border-color:var(--surface-dark)}
 .user-chat-thread .message-composer__input{min-height:40px}
 .user-chat-error{font-size:13px;color:var(--text-secondary)}
 .user-chat-thread [hidden]{display:none}
