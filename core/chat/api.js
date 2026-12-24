@@ -39,6 +39,11 @@ export async function getChatMessages(tenantId, conversationId) {
   return list(await accountRequest(conversationPath(tenantId, conversationId) + '/messages?limit=1000',
     { auth: true }, 'Не удалось загрузить сообщения'));
 }
+export async function searchChatMessages(tenantId, conversationId, query) {
+  const params=new URLSearchParams({conversationId:key(conversationId),q:key(query)});
+  if(!params.get('conversationId')||!params.get('q'))return [];
+  return list(await accountRequest(endpoint(tenantId)+'/search?'+params,{auth:true},'Не удалось выполнить поиск по переписке')).reverse();
+}
 export async function sendChatMessage(tenantId, conversationId, { body='', attachments=[] }={}) {
   const result = await accountRequest(conversationPath(tenantId, conversationId) + '/messages',
     { auth: true, method: 'POST', body: JSON.stringify({body,attachments}) }, 'Не удалось отправить сообщение');

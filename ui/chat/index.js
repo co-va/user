@@ -155,6 +155,7 @@ async function fileAttachment(file) {
 
 export function bindMessageAttachments(form) {
   const selected = [];
+  let attachmentRevision=0;
   const input = form?.querySelector('[data-message-attachment-input]');
   const trigger = form?.querySelector('[data-message-attachment]');
   const preview = form?.querySelector('[data-message-attachment-preview]');
@@ -164,12 +165,19 @@ export function bindMessageAttachments(form) {
   };
   trigger?.addEventListener('click', () => input?.click());
   input?.addEventListener('change', async () => {
+    const revision=++attachmentRevision;
+    const send=form?.querySelector('[data-message-send]');
     const files = [...(input.files || [])].slice(0, 3);
+    selected.splice(0,selected.length);redraw();
+    if(send)send.disabled=true;
+    if(form)form.dataset.attachmentsLoading='true';
     try {
       const next = (await Promise.all(files.map(fileAttachment))).filter(Boolean);
+      if(revision!==attachmentRevision)return;
       selected.splice(0, selected.length, ...next);
       redraw();
     } catch (error) {
+      if(revision!==attachmentRevision)return;
       selected.splice(0, selected.length);
       if (input) input.value = '';
       redraw();
@@ -179,6 +187,8 @@ export function bindMessageAttachments(form) {
         action: 'Закрыть',
         variant: 'technical',
       });
+    } finally {
+      if(revision===attachmentRevision){if(form)delete form.dataset.attachmentsLoading;if(send)send.disabled=false;}
     }
   });
   return () => [...selected];

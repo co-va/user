@@ -31,14 +31,15 @@ const server=createServer(async(req,res)=>{
     if(!match)return json(res,[]);
     const [,id,route]=match;
     if(!route)return json(res,contacts.find(row=>row.tenantId===id));
+    if(route==='search'){const q=new URL(req.url,'http://localhost').searchParams.get('q')||'';return json(res,messages[id].filter(m=>m.body.includes(q)).slice().reverse());}
     if(route==='conversations')return json(res,id==='b'&&!openedB?[]:[conversation(id)]);
     if(route==='direct'&&req.method==='POST'){assert.equal(id,'b');openedB=true;creates++;return json(res,conversation(id));}
     if(route==='conversations/d-'+id+'/messages'){
       if(req.method==='GET')return json(res,messages[id]);
       if(req.method==='POST'){
         const chunks=[];for await(const chunk of req)chunks.push(chunk);
-        const {body}=JSON.parse(Buffer.concat(chunks).toString());sends++;
-        const row={id:'m-'+id+'-'+sends,conversationId:'d-'+id,direction:'inbound',body,createdAt:'2026-12-24T05:40:00Z',status:'sent'};
+        const {body,attachments}=JSON.parse(Buffer.concat(chunks).toString());sends++;
+        const row={id:'m-'+id+'-'+sends,conversationId:'d-'+id,direction:'inbound',body,attachments,createdAt:'2026-12-24T05:40:00Z',status:'sent'};
         messages[id].push(row);return json(res,row);
       }
     }
@@ -62,6 +63,12 @@ try{
   await page.locator('[data-global-relationship="a"]').click();
   await page.locator('[data-contact-chat]').click();
   await page.getByText('Добрый день',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Поиск по переписке'}).click();
+  await page.locator('[data-user-chat-thread] [data-user-chat-search]').fill('Добрый');
+  await page.getByText('Добрый день',{exact:true}).waitFor();
+  await page.locator('[data-user-chat-thread] [data-user-chat-search]').fill('Несуществующий');
+  await page.getByText('Ничего не найдено',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Поиск по переписке'}).click();
   assert.equal(await nav.count(),0,'Dialog is a separate conversation screen');
   assert.equal(creates,0);
   await page.getByRole('button',{name:'Назад в контакт'}).click();
@@ -111,9 +118,11 @@ try{
   assert.equal(await paperclip.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
   assert.equal(await page.locator('[data-message-send]').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(47, 51, 56)');
   await page.locator('[data-message-composer] textarea').fill('Сообщение для Марии');
+  await page.locator('[data-message-attachment-input]').setInputFiles({name:'Документ.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')});
+  await page.locator('[data-message-attachment-preview]').getByText('Документ.pdf').waitFor();
   await page.locator('[data-message-send]').click();
   await page.getByText('Сообщение для Марии',{exact:true}).waitFor();
-  assert.equal(sends,1);assert.equal(messages.a.length,1);assert.equal(messages.b.length,1);
+  assert.equal(sends,1);assert.equal(messages.a.length,1);assert.equal(messages.b.length,1);assert.equal(messages.b[0].attachments[0].name,'Документ.pdf');
   await page.getByRole('button',{name:'Назад в чат'}).click();
   await page.getByRole('searchbox',{name:'Поиск'}).fill('');
   await page.locator('[data-user-chat-row]').nth(1).waitFor();

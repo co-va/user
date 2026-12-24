@@ -9,9 +9,10 @@ globalThis.fetch=async (url,options)=>{
     options.method==='POST'?{id:'message-1',conversationId:'dialog',direction:'inbound'}:[{id:'message-1',conversationId:'dialog',direction:'inbound',body:'Привет'}];
   return new Response(JSON.stringify(data),{status:200});
 };
-const {getDirectConversation,openDirectConversation,getChatMessages,sendChatMessage,loadDirectDialogs,directConversation}=await import('../../core/chat/api.js');
+const {getDirectConversation,openDirectConversation,getChatMessages,searchChatMessages,sendChatMessage,loadDirectDialogs,directConversation}=await import('../../core/chat/api.js');
 assert.equal((await getDirectConversation('tenant 1')).id,'dialog');
 assert.equal((await getChatMessages('tenant 1','dialog'))[0].body,'Привет');
+assert.equal((await searchChatMessages('tenant 1','dialog','Привет'))[0].body,'Привет');
 await sendChatMessage('tenant 1','dialog',{body:'Привет'});
 assert.ok(requests.every(x=>x.authorization==='Bearer test-session'));
 assert.ok(requests.every(x=>x.url.startsWith('https://example.invalid/account/contacts/tenant%201/messenger/')));

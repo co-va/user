@@ -1,5 +1,5 @@
 import { accountErrorMessage, accountSession, assertAccountSession, getGlobalAccountRelationships } from '../core/account/index.js';
-import { openDirectConversation, getChatMessages, sendChatMessage, loadDirectDialogs } from '../core/chat/api.js';
+import { openDirectConversation, getChatMessages, searchChatMessages, sendChatMessage, loadDirectDialogs } from '../core/chat/api.js';
 import { messageThread, messageComposer, initMessageComposer, bindMessageAttachments } from '../ui/chat/index.js';
 import { v2ListEntry, v2ListEntries } from '../ui/lists/list-entry.js';
 import { searchField } from '../ui/inputs/index.js';
@@ -175,40 +175,52 @@ export async function renderUserChat(root,state,{
       }catch(e){failed=1;redraw();setError(messageError(e,'Не удалось загрузить диалоги. Вернитесь в чат, чтобы повторить.'));}
       finally{busy=false;}
     };
+    navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='va-tools:push-unread')void read();},{signal:events.signal});
     window.addEventListener('focus',()=>void read(),{signal:events.signal});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)void read();},{signal:events.signal});
     await read();
     return;
   }
   let conversation=state.accountChatConversation;
-  let messages=[], signature='', sending=false, generation=0, sendError=false;
+  let messages=[], searchRows=null, searchRevision=0, signature='', sending=false, generation=0, sendError=false;
   const log=shell.querySelector('[data-user-chat-log]');
   const composer=shell.querySelector('[data-user-chat-composer]');
   const form=composer.querySelector('form');
   const input=form.elements.message;
   const fileInput=form.querySelector('[data-message-attachment-input]');
   const attachmentButton=form.querySelector('[data-message-attachment]');
-  // The existing messenger API currently accepts image/video, not PDF.
-  fileInput.accept='image/*,video/*';
   const getAttachments=bindMessageAttachments(form);
   initMessageComposer(shell);
   const draw=(force=false)=>{
     if(!valid())return;
-    const visible=messages.filter(item=>matches(item.body,searchInput.value));
+    const query=searchInput.value.trim();
+    if(query&&searchRows===null)return;
+    const visible=query?searchRows:messages;
     const next=JSON.stringify(visible);
     if(!force&&signature===next)return;
     const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<70;
     const first=!signature;
     signature=next;
     log.innerHTML=visible.length?messageThread(formatMessages(visible),{viewer:'account'}):
-      emptyState(messages.length?'Ничего не найдено':'Сообщений пока нет',messages.length?'Попробуйте другой запрос.':'Напишите первое сообщение.');
+      emptyState(query?'Ничего не найдено':'Сообщений пока нет',query?'Попробуйте другой запрос.':'Напишите первое сообщение.');
     if(force||first||atBottom)log.scrollTop=log.scrollHeight;
   };
-  searchInput.addEventListener('input',()=>draw(true));
+  async function runThreadSearch(){
+    const query=searchInput.value.trim(), revision=++searchRevision;
+    searchRows=null;
+    if(!query){draw(true);setError('');return;}
+    if(!conversation)return;
+    try{
+      const current=await searchChatMessages(selected.tenantId,conversation.id,query);
+      if(!valid()||revision!==searchRevision)return;
+      searchRows=current;draw(true);setError('');
+    }catch(error){if(valid()&&revision===searchRevision)setError(messageError(error,'Не удалось выполнить поиск')); }
+  }
+  searchInput.addEventListener('input',()=>void runThreadSearch());
   shell.querySelector('[data-user-chat-find]').addEventListener('click',()=>{
     const wrapper=searchInput.closest('.user-chat-thread-search');
     wrapper.hidden=!wrapper.hidden;
-    if(wrapper.hidden){searchInput.value='';draw(true);}else searchInput.focus();
+    if(wrapper.hidden){searchInput.value='';void runThreadSearch();}else searchInput.focus();
   });
   async function read(){
     if(!valid()||busy||sending||document.hidden)return;
@@ -232,10 +244,10 @@ export async function renderUserChat(root,state,{
   }
   form.addEventListener('submit',async event=>{
     event.preventDefault();
-    if(!valid()||sending||!conversation)return;
+    if(!valid()||sending||!conversation||form.dataset.attachmentsLoading==='true')return;
     const body=input.value.trim(),attachments=getAttachments();
     if(!body&&!attachments.length)return;
-    if(attachments.some(file=>!(/^(image|video)\//i.test(String(file.type))))) {setError('Можно прикрепить фото или видео.');return;}
+    if(attachments.some(file=>!(/^(image|video)\//i.test(String(file.type)))&&String(file.type).toLowerCase()!=='application/pdf')) {setError('Можно прикрепить фото, видео или PDF.');return;}
     sending=true;generation++;sendError=false;
     const sendButton=form.querySelector('[data-message-send]');
     sendButton.disabled=true;
