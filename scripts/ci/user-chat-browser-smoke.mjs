@@ -6,7 +6,9 @@ import { chromium } from 'playwright';
 const root=process.cwd();
 const contacts=[{tenantId:'a',profile:{name:'Александр',profession:'Парикмахер',uei:'0018'},workplaces:[],programs:[]},
   {tenantId:'b',profile:{name:'Мария',profession:'Стилист',uei:'0034'},workplaces:[],programs:[]}];
-const messages={a:[{id:'m-a',conversationId:'d-a',direction:'outbound',body:'Добрый день',createdAt:'2026-12-24T05:10:00Z',status:'sent'}],b:[]};
+const messages={a:[{id:'m-a',conversationId:'d-a',direction:'outbound',body:'Добрый день',createdAt:'2026-12-24T05:10:00Z',status:'sent'},
+  {id:'notification:fixture',direction:'system',kind:'notification',body:'Событие записи',createdAt:'2026-12-24T05:11:00Z',status:'delivered'},
+  {id:'mail-fixture',direction:'outbound',channel:'EMAIL',body:'Письмо профессионала',createdAt:'2026-12-24T05:12:00Z',status:'sent'}],b:[]};
 let openedB=false,creates=0,sends=0;
 const conversation=id=>({id:'d-'+id,type:'DIRECT',tenantId:id,lastMessageAt:messages[id].at(-1)?.createdAt||null,body:messages[id].at(-1)?.body||'',unreadCount:id==='a'?1:0});
 const head=readFileSync('index.html','utf8').split('</head>')[0]+'</head>';
@@ -63,6 +65,8 @@ try{
   await page.locator('[data-global-relationship="a"]').click();
   await page.locator('[data-contact-chat]').click();
   await page.getByText('Добрый день',{exact:true}).waitFor();
+  await page.locator('.message-bubble--system').getByText('Событие записи',{exact:true}).waitFor();
+  await page.locator('[data-message-id="mail-fixture"]').getByText('Email',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Поиск по переписке'}).click();
   await page.locator('[data-user-chat-thread] [data-user-chat-search]').fill('Добрый');
   await page.getByText('Добрый день',{exact:true}).waitFor();
@@ -122,7 +126,7 @@ try{
   await page.locator('[data-message-attachment-preview]').getByText('Документ.pdf').waitFor();
   await page.locator('[data-message-send]').click();
   await page.getByText('Сообщение для Марии',{exact:true}).waitFor();
-  assert.equal(sends,1);assert.equal(messages.a.length,1);assert.equal(messages.b.length,1);assert.equal(messages.b[0].attachments[0].name,'Документ.pdf');
+  assert.equal(sends,1);assert.equal(messages.a.length,3);assert.equal(messages.b.length,1);assert.equal(messages.b[0].attachments[0].name,'Документ.pdf');
   await page.getByRole('button',{name:'Назад в чат'}).click();
   await page.getByRole('searchbox',{name:'Поиск'}).fill('');
   await page.locator('[data-user-chat-row]').nth(1).waitFor();

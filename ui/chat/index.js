@@ -29,6 +29,10 @@ function messageStatusMarkup(message = {}, outgoing = false, system = false) {
   const read = Boolean(message.readAt) || status === 'read';
   const delivered = Boolean(message.deliveredAt) || status === 'delivered';
   const sent = Boolean(message.sentAt) || ['sent', 'delivered', 'read'].includes(status);
+  if (status==='unknown'||status==='processing') {
+    const label=status==='unknown'?'Результат не подтверждён':'Отправляется';
+    return `<span class="message-bubble__status" role="img" aria-label="${label}" title="${label}">${status==='unknown'?'?':'…'}</span>`;
+  }
   if (failed) {
     return '<span class="message-bubble__status message-bubble__status--failed" role="img" aria-label="Не отправлено" title="Не отправлено">!</span>';
   }
@@ -76,8 +80,11 @@ export function messageBubble(message = {}, { viewer = 'account' } = {}) {
   const attachments = deleted ? '' : (Array.isArray(message.attachments) ? message.attachments : []).map(attachmentMarkup).filter(Boolean).join('');
   const body = deleted ? 'Сообщение удалено' : text(message.body || '').replaceAll('\n', '<br>');
   const status = messageStatusMarkup(message, outgoing, system);
+  const channel=String(message.channel||'').toUpperCase();
+  const channelLabel=!system&&channel==='EMAIL'?'Email':!system&&channel==='TELEGRAM'?'Telegram':'';
+  const transport=channelLabel?`<span class="message-bubble__time">${channelLabel}</span>`:'';
   const edited = !deleted && message.editedAt ? '<span class="message-bubble__edited">изменено</span>' : '';
-  const meta = time || status || edited ? `<span class="message-bubble__meta">${edited}${time ? `<span class="message-bubble__time">${text(time)}</span>` : ''}${status}</span>` : '';
+  const meta = time || status || edited || transport ? `<span class="message-bubble__meta">${transport}${edited}${time ? `<span class="message-bubble__time">${text(time)}</span>` : ''}${status}</span>` : '';
   const reply = !deleted && message.replyToId
     ? `<div class="message-bubble__reply"><strong>Ответ</strong><span>${text(message.replyPreview || 'Сообщение')}</span></div>`
     : '';
