@@ -53,6 +53,7 @@
 .user-chat-list-status:empty,.user-chat-error:empty{display:none}
 .user-chat-list-status{font-size:14px;color:var(--active)}
 .user-chat-list .user-chat-row .list-entry__text strong,.user-chat-list .user-chat-row .list-entry__text small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.user-chat-row.is-unread .list-entry__right small{align-self:flex-end;background:var(--v2-danger);color:#fff;font-weight:700;min-width:18px;height:18px;padding:0 5px;border-radius:999px;display:grid;place-items:center}
 .user-h-shell:has(.user-chat-thread) .user-h-stage{padding-bottom:0}
 .user-h-shell:has(.user-chat-thread) .user-h-body{display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
 .user-chat-thread{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;background:var(--app-bg);color:var(--text);border-radius:var(--radius-panel) var(--radius-panel) 0 0;padding:12px 12px calc(8px + var(--ui-keyboard-inset,0px) + var(--ui-bottom-safe,0px))}
