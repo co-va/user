@@ -158,7 +158,7 @@ export async function renderUserChat(root,state,{
     const read=async()=>{
       if (!valid()||busy||document.hidden)return;
       busy=true;
-      if(!rows.length)setError('Загрузка…');
+      if(!loaded)setError('Загрузка…');
       try{
         // A cached empty contact list must not block chat discovery after a
         // restored or newly linked professional. Fetch the authorized contact list.
@@ -169,11 +169,16 @@ export async function renderUserChat(root,state,{
         if(!choosing){drawMenus();redraw();}
         const result=choosing?{items:relationships.map(relationship=>({relationship})),failed:[]}:await loadDirectDialogs(relationships);
         if(!valid())return;
-        rows=result.items;failed=result.failed.length;loaded=true;
+        // A failed refresh is not proof that an existing dialog disappeared.
+        rows=[...result.items,...rows.filter(row=>result.failed.includes(row.relationship.tenantId))];
+        failed=result.failed.length;loaded=true;
         drawMenus();redraw();
-        setError(failed?'Не удалось загрузить часть переписки. Вернитесь в чат, чтобы повторить.':'');
-      }catch(e){failed=1;redraw();setError(messageError(e,'Не удалось загрузить диалоги. Вернитесь в чат, чтобы повторить.'));}
-      finally{busy=false;}
+        setError(failed?'Не удалось загрузить часть переписки. Повторяем…':'');
+      }catch(e){failed=1;redraw();setError(messageError(e,'Не удалось загрузить диалоги. Повторяем…'));}
+      finally{
+        busy=false;
+        if(valid()&&!choosing){clearTimeout(timer);timer=setTimeout(()=>void read(),10000);}
+      }
     };
     navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='va-tools:push-unread')void read();},{signal:events.signal});
     window.addEventListener('focus',()=>void read(),{signal:events.signal});
