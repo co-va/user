@@ -63,6 +63,7 @@ import { canSetUserRecordReminder, openUserRecordActions, recordDiscountLabel, r
 import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
 import { getServiceUnseenState, journalHiddenSnapshot, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { getChatUnreadCount } from '../core/notifications/app-badge.js';
+import { refreshChatUnread } from '../core/chat/api.js';
 import {
   PERSONAL_REMINDERS_EVENT, markPersonalEntitySeen, markPersonalRemindersSeen,
   personalReminders, refreshPersonalReminders, unreadPersonalReminders,
@@ -2628,6 +2629,7 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
 export async function renderGlobalAccount(root, state, callbacks = {}) {
   state.globalAccount = true;
   state.accountTab ||= 'home';
+  void refreshChatUnread();
   disposeGlobalAccountJournal(root);
   root.accountOverviewDispose?.();
   root.accountOverviewDispose = null;
