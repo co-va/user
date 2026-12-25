@@ -91,14 +91,44 @@ try{
   await page.getByText('Добрый день',{exact:true}).waitFor();
   await page.locator('.message-bubble--system').getByText('Событие записи',{exact:true}).waitFor();
   await page.locator('[data-message-id="mail-fixture"]').getByText('Email',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Поиск по переписке'}).click();
-  await page.locator('[data-user-chat-thread] [data-user-chat-search]').fill('Добрый');
+  const searchToggle=page.getByRole('button',{name:'Поиск по переписке'});
+  const threadSearch=page.locator('.user-chat-thread-search');
+  const threadSearchInput=threadSearch.locator('[data-user-chat-search]');
+  await threadSearch.waitFor({state:'hidden'});
+  await searchToggle.click();
+  await threadSearch.waitFor({state:'visible'});
+  assert.equal(await searchToggle.getAttribute('aria-expanded'),'true');
+  for(const width of [320,390,1280]){
+    await page.setViewportSize({width,height:844});
+    const layout=await threadSearch.evaluate(node=>{
+      const panel=node.nextElementSibling,head=node.closest('.user-h-shell').querySelector('.user-h-header');
+      const style=getComputedStyle(panel),box=panel.getBoundingClientRect(),search=node.getBoundingClientRect(),composer=panel.querySelector('[data-message-composer]').getBoundingClientRect();
+      return {out:node.parentElement.classList.contains('user-h-body')&&getComputedStyle(node.parentElement).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(node.closest('.user-h-shell')).backgroundColor==='rgb(47, 51, 56)',
+        aligned:search.top>=head.getBoundingClientRect().bottom-1&&search.bottom<=box.top+1&&search.left>=box.left-1&&search.right<=box.right+1,
+        rounded:style.borderTopLeftRadius===style.borderBottomLeftRadius&&style.borderTopRightRadius===style.borderBottomRightRadius&&parseFloat(style.borderBottomLeftRadius)>0,
+        inside:composer.left>=box.left&&composer.right<=box.right+1&&composer.bottom<=box.bottom+1};
+    });
+    assert.ok(Object.values(layout).every(Boolean),JSON.stringify({width,...layout}));
+  }
+  await page.setViewportSize({width:390,height:844});
+  await threadSearchInput.fill('Добрый');
   await page.getByText('Добрый день',{exact:true}).waitFor();
-  await page.locator('[data-user-chat-thread] [data-user-chat-search]').fill('Несуществующий');
+  await threadSearchInput.fill('Несуществующий');
   await page.getByText('Ничего не найдено',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Поиск по переписке'}).click();
+  await searchToggle.click();
+  await threadSearch.waitFor({state:'hidden'});
+  assert.equal(await searchToggle.getAttribute('aria-expanded'),'false');
+  assert.equal(await threadSearchInput.inputValue(),'');
+  await searchToggle.click();
+  await threadSearchInput.fill('Добрый');
   assert.equal(await nav.count(),0,'Dialog is a separate conversation screen');
   assert.equal(creates,0);
+  await page.getByRole('button',{name:'Назад в контакт'}).click();
+  await page.locator('[data-contact-chat]').waitFor();
+  await page.locator('[data-contact-chat]').click();
+  await page.getByText('Добрый день',{exact:true}).waitFor();
+  await threadSearch.waitFor({state:'hidden'});
+  assert.equal(await threadSearchInput.inputValue(),'','Search never survives leaving a conversation');
   await page.getByRole('button',{name:'Назад в контакт'}).click();
   await page.locator('[data-contact-chat]').waitFor();
   await badge.waitFor({state:'hidden'});
