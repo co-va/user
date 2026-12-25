@@ -87,11 +87,39 @@ try{
   assert.deepEqual(await labels(),['Контакты','Обзор','Чат','История','Настройки']);
   const badge=nav.locator('[data-user-chat-badge]');
   await badge.filter({hasText:/^1$/}).waitFor();
+  await page.evaluate(()=>document.documentElement.style.setProperty('--ui-bottom-safe','34px'));
+  messages.a.unshift(...Array.from({length:24},(_,i)=>({id:'scroll-fixture-'+i,conversationId:'d-a',direction:'inbound',body:'Старая строка '+i,createdAt:'2026-12-01T10:00:00Z',status:'sent'})));
   await page.locator('[data-global-relationship="a"]').click();
   await page.locator('[data-contact-chat]').click();
   await page.getByText('Добрый день',{exact:true}).waitFor();
   await page.locator('.message-bubble--system').getByText('Событие записи',{exact:true}).waitFor();
   await page.locator('[data-message-id="mail-fixture"]').getByText('Email',{exact:true}).waitFor();
+  await page.waitForFunction(()=>{
+    const log=document.querySelector('[data-user-chat-log]'),last=log?.querySelector('[data-message-id="mail-fixture"]');
+    return last&&log.scrollHeight>log.clientHeight&&Math.abs(log.scrollHeight-log.clientHeight-log.scrollTop)<2&&last.getBoundingClientRect().bottom<=log.getBoundingClientRect().bottom+1;
+  });
+  const conversationPanel=page.locator('[data-user-chat-thread]');
+  const checkInsets=()=>conversationPanel.evaluate(panel=>{
+    const rect=panel.getBoundingClientRect(),stage=panel.closest('.user-h-stage'),stageBox=stage.getBoundingClientRect(),header=stage.closest('.user-h-shell').querySelector('.user-h-header').getBoundingClientRect();
+    const composer=panel.querySelector('[data-message-composer]').getBoundingClientRect(),input=panel.querySelector('.message-composer__input').getBoundingClientRect();
+    return {outside:Math.round(stageBox.bottom-rect.bottom),inside:Math.round(rect.bottom-input.bottom),formInside:Math.round(rect.bottom-composer.bottom),stageColor:getComputedStyle(stage).backgroundColor,headerTop:header.top};
+  });
+  const safe=await checkInsets();
+  assert.deepEqual(safe,{outside:34,inside:8,formInside:8,stageColor:'rgb(47, 51, 56)',headerTop:safe.headerTop},'Dark H owns the home-indicator inset; no empty white row');
+  await page.locator('[data-message-composer] textarea').focus();
+  await page.evaluate(()=>{
+    document.documentElement.classList.add('keyboard-open');
+    document.documentElement.style.setProperty('--ui-bottom-safe','0px');
+    document.documentElement.style.setProperty('--ui-keyboard-inset','300px');
+  });
+  assert.deepEqual(await checkInsets(),{...safe,outside:300},'Keyboard inset raises the panel and composer without shifting H header or adding inner gap');
+  await page.evaluate(()=>{
+    document.activeElement?.blur();
+    document.documentElement.classList.remove('keyboard-open');
+    document.documentElement.style.removeProperty('--ui-bottom-safe');
+    document.documentElement.style.removeProperty('--ui-keyboard-inset');
+  });
+  messages.a.splice(0,24);
   const portrait=page.locator('.user-h-header .user-chat-avatar');
   assert.equal(await portrait.getAttribute('src'),actualPhoto,'Header uses exact selected Professional profile photo');
   assert.equal(await portrait.evaluate(node=>getComputedStyle(node).objectPosition),'40% 65%');
