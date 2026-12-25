@@ -62,6 +62,7 @@ import { openAccountPersonalDataZ } from './personal-data.js';
 import { canSetUserRecordReminder, openUserRecordActions, recordDiscountLabel, recordDurationLabel, renderJournal, targetSourceFor, userRecordMiniCard } from './journal.js';
 import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
 import { getServiceUnseenState, journalHiddenSnapshot, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
+import { getChatUnreadCount } from '../core/notifications/app-badge.js';
 import {
   PERSONAL_REMINDERS_EVENT, markPersonalEntitySeen, markPersonalRemindersSeen,
   personalReminders, refreshPersonalReminders, unreadPersonalReminders,
@@ -113,7 +114,9 @@ function accountIcon(name) {
 }
 
 function accountControl(icon, label, data, { caption = false, menu = false } = {}) {
-  return `<button type="button" class="user-h-control" ${data} aria-label="${label}"${menu ? ' aria-expanded="false"' : ''}>${accountIcon(icon)}${caption ? `<span>${label}</span>` : ''}</button>`;
+  const count=icon==='chat'&&caption?getChatUnreadCount():0;
+  const badge=icon==='chat'&&caption?`<span class="v2-header__badge" data-user-chat-badge${count?'':' hidden'}>${count>99?'99+':count}</span>`:'';
+  return `<button type="button" class="user-h-control" ${data} aria-label="${label}"${menu ? ' aria-expanded="false"' : ''}>${accountIcon(icon)}${caption ? `<span>${label}</span>` : ''}${badge}</button>`;
 }
 
 function accountMenu(icon, label, items, { compact = false, appearance = 'plain' } = {}) {
