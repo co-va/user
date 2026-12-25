@@ -32,7 +32,6 @@ export async function renderUserChat(root,state,{
   let active=true;
   const mode=state.accountTab;
   const thread=mode==='chat-thread';
-  const choosing=mode==='chat-contacts';
   const selected=state.accountChatContact;
   if (thread && !selected?.tenantId) {
     state.accountTab='chat';
@@ -48,14 +47,14 @@ export async function renderUserChat(root,state,{
   const search = searchField({name:'chatSearch',placeholder:'Поиск по переписке',aria:'Поиск',data:'data-user-chat-search'});
   const menuActions=Object.create(null);
   mountShell({
-    title:thread?contactTitle(selected):choosing?'Контакты':'Чат',
-    showBack:thread||choosing,
+    title:thread?contactTitle(selected):'Чат',
+    showBack:thread,
     backTab:thread?(state.accountChatReturn||'chat'):'chat',
     backLabel:thread&&state.accountChatReturn==='contact-detail'?'Назад в контакт':'Назад в чат',
     navigation:!thread,
     menuActions,
     tools:thread?control('search','Поиск по переписке','data-user-chat-find')
-      :choosing?'':control('add','Создать диалог','data-user-chat-create'),
+      :control('add','Найти профессионала','data-user-chat-create'),
     body:thread?`<section class="user-chat-thread" data-user-chat-thread>
       <div class="user-chat-thread-search" hidden>${search}</div>
       <div class="user-chat-log" role="log" aria-live="polite" data-user-chat-log></div>
@@ -83,27 +82,23 @@ export async function renderUserChat(root,state,{
   const searchInput=shell.querySelector(thread?'[data-user-chat-search]':'[data-account-chat-search]');
   if (!thread) {
     let rows=[],relationships=[],failed=0,loaded=false;
-    const queryKey=choosing?'accountChatContactQuery':'accountChatListQuery';
-    const query=state[queryKey]||={status:'all',profession:'',period:'all',sort:choosing?'name-asc':'newest',text:''};
+    const query=state.accountChatListQuery||={status:'all',profession:'',period:'all',sort:'newest',text:''};
     searchInput.value=query.text;
     const collator=new Intl.Collator('ru',{sensitivity:'base',numeric:true});
     const host=shell.querySelector('[data-user-chat-list]');
     const redraw=()=>{
       if(!valid())return;
-      // Conversations and contacts are separate. An explicit search can find a
-      // known professional even before their first message; never invent a chat.
-      const dialogsByTenant=new Set(rows.map(({relationship})=>String(relationship.tenantId)));
-      const candidates=!choosing&&normalize(query.text)&&query.status==='all'&&query.period==='all'
-        ? [...rows,...relationships.filter(relationship=>!dialogsByTenant.has(String(relationship.tenantId)))
-          .map(relationship=>({relationship,conversation:null}))] : rows;
+      const dialogsByTenant=new Map(rows.map(({relationship,conversation})=>[String(relationship.tenantId),conversation]));
+      const candidates=relationships.map(relationship=>({relationship,conversation:dialogsByTenant.get(String(relationship.tenantId))||null}));
       const visible=candidates.filter(({relationship,conversation})=>{
         if(!matches(contactSearchText(relationship,contactTitle)+' '+(conversation?.body||''),query.text)) return false;
         if(query.profession&&contactProfile(relationship).profession!==query.profession)return false;
         const unread=Number(conversation?.unreadCount)||0;
-        if(!choosing&&query.status==='unread'&&!unread)return false;
-        if(!choosing&&query.status==='read'&&unread)return false;
-        if(!choosing&&query.period!=='all'){
-          const time=Date.parse(conversation.lastMessageAt),days=Number(query.period);
+        if(query.status==='unread'&&!unread)return false;
+        if(query.status==='read'&&(!conversation||unread))return false;
+        if(query.status==='empty'&&conversation)return false;
+        if(query.period!=='all'){
+          const time=Date.parse(conversation?.lastMessageAt),days=Number(query.period);
           if(!Number.isFinite(time)||time<Date.now()-days*86400000)return false;
         }
         return true;
@@ -114,17 +109,16 @@ export async function renderUserChat(root,state,{
         query.sort==='oldest'?time(a)-time(b):query.sort==='unread'?Number(b.conversation?.unreadCount||0)-Number(a.conversation?.unreadCount||0)||time(b)-time(a):time(b)-time(a));
       if(!visible.length) {
         if(!loaded||failed){host.replaceChildren();return;}
-        const searching=Boolean(normalize(query.text))||rows.length>0;
-        host.innerHTML=emptyState(searching?'Ничего не найдено':choosing?'Нет контактов':'Пока нет диалогов',
-          searching?'Попробуйте другой запрос.':choosing?'Профессионалы появятся здесь после взаимодействия.':'Откройте контакт или создайте диалог.');
+        const searching=Boolean(normalize(query.text))||relationships.length>0;
+        host.innerHTML=emptyState(searching?'Ничего не найдено':'Контактов пока нет',
+          searching?'Попробуйте другой запрос.':'Найдите профессионала через +.');
         return;
       }
       host.innerHTML=v2ListEntries(visible.map(({relationship,conversation},index)=>{
-        const profile=contactProfile(relationship);
         const title=contactTitle(relationship);
-        const unread=choosing?0:Number(conversation?.unreadCount)||0;
-        return v2ListEntry({title,subtitle:choosing||!conversation?profile.profession:conversation.body||'Вложение',
-          rightTop:choosing||!conversation?'':conversationTime(conversation.lastMessageAt),
+        const unread=Number(conversation?.unreadCount)||0;
+        return v2ListEntry({title,subtitle:conversation?conversation.body||'Вложение':'Нет переписки',
+          rightTop:conversation?conversationTime(conversation.lastMessageAt):'',
           rightBottom:unread>0?String(unread):'',
           className:'user-chat-row'+(unread>0?' is-unread':''),data:'data-user-chat-row="'+index+'"',aria:'Открыть чат с '+title});
       }));
@@ -144,13 +138,13 @@ export async function renderUserChat(root,state,{
         return menuOption(id,label,{checked:query[key]===value});
       }).join('');
       filter.querySelector('[data-user-h-dropdown]').innerHTML=
-        (choosing?'':opts('status',[['all','Все диалоги'],['unread','Непрочитанные'],['read','Прочитанные']]))+
+        opts('status',[['all','Все контакты'],['unread','Непрочитанные'],['read','Прочитанные'],['empty','Без переписки']])+
         opts('profession',[['','Все профессии'],...professions.map(p=>[p,p])])+
-        (choosing?'':opts('period',[['all','За всё время'],['1','За 24 часа'],['7','За 7 дней'],['30','За 30 дней']]));
-      sort.querySelector('[data-user-h-dropdown]').innerHTML=opts('sort',choosing?[['name-asc','Имя: от А до Я'],['name-desc','Имя: от Я до А']]:
+        opts('period',[['all','За всё время'],['1','За 24 часа'],['7','За 7 дней'],['30','За 30 дней']]);
+      sort.querySelector('[data-user-h-dropdown]').innerHTML=opts('sort',
         [['newest','Сначала новые'],['oldest','Сначала старые'],['name-asc','Имя: от А до Я'],['name-desc','Имя: от Я до А'],['unread','Сначала непрочитанные']]);
       filter.querySelector('[data-user-h-menu-toggle]').classList.toggle('is-active',query.status!=='all'||Boolean(query.profession)||query.period!=='all');
-      sort.querySelector('[data-user-h-menu-toggle]').classList.toggle('is-active',query.sort!==(choosing?'name-asc':'newest'));
+      sort.querySelector('[data-user-h-menu-toggle]').classList.toggle('is-active',query.sort!=='newest');
     }
     drawMenus();
     searchInput.addEventListener('input',()=>{query.text=searchInput.value;redraw();});
@@ -167,19 +161,19 @@ export async function renderUserChat(root,state,{
         if(!valid())return;
         relationships=currentRelationships;
         state.relationships=relationships;state.relationshipsLoaded=true;
-        if(!choosing){drawMenus();redraw();}
-        const result=choosing?{items:relationships.map(relationship=>({relationship})),failed:[]}:await loadDirectDialogs(relationships);
+        drawMenus();redraw();
+        const result=await loadDirectDialogs(relationships);
         if(!valid())return;
         // A failed refresh is not proof that an existing dialog disappeared.
         rows=[...result.items,...rows.filter(row=>result.failed.includes(row.relationship.tenantId))];
         failed=result.failed.length;loaded=true;
         drawMenus();redraw();
-        if(!choosing)void refreshChatUnread();
+        void refreshChatUnread();
         setError(failed?'Не удалось загрузить часть переписки. Повторяем…':'');
       }catch(e){failed=1;redraw();setError(messageError(e,'Не удалось загрузить диалоги. Повторяем…'));}
       finally{
         busy=false;
-        if(valid()&&!choosing){clearTimeout(timer);timer=setTimeout(()=>void read(),10000);}
+        if(valid()){clearTimeout(timer);timer=setTimeout(()=>void read(),10000);}
       }
     };
     navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='va-tools:push-unread')void read();},{signal:events.signal});
