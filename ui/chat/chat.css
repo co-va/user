@@ -54,14 +54,14 @@
 .user-chat-list-status{font-size:14px;color:var(--active)}
 .user-chat-list .user-chat-row .list-entry__text strong,.user-chat-list .user-chat-row .list-entry__text small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .user-chat-row.is-unread .list-entry__right small{align-self:flex-end;background:var(--v2-danger);color:#fff;font-weight:700;min-width:18px;height:18px;padding:0 5px;border-radius:999px;display:grid;place-items:center}
-.user-h-shell:has(.user-chat-thread) .user-h-stage{padding-bottom:0}
+.user-h-shell:has(.user-chat-thread) .user-h-stage{padding-bottom:calc(var(--ui-keyboard-inset,0px) + var(--ui-bottom-safe,0px))}
 .user-h-shell:has(.user-chat-thread) .user-h-identity{gap:8px}
 .user-h-shell:has(.user-chat-thread) .user-h-identity>.user-h-control{width:var(--ui-compact-size,28px);min-width:var(--ui-compact-size,28px);height:var(--ui-compact-size,28px);min-height:var(--ui-compact-size,28px);padding:0}
 .user-h-shell:has(.user-chat-thread) .user-h-identity>.user-h-control>svg{width:20px;height:20px}
 .user-h-shell:has(.user-chat-thread) .user-h-identity h1{min-width:0;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .user-chat-avatar{width:var(--ui-header-action-size);height:var(--ui-header-action-size);flex:none;object-fit:cover;border-radius:50%}
 .user-h-shell:has(.user-chat-thread) .user-h-body{display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
-.user-chat-thread{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;background:var(--app-bg);color:var(--text);border-radius:var(--radius-panel);overflow:hidden;padding:12px 12px calc(8px + var(--ui-keyboard-inset,0px) + var(--ui-bottom-safe,0px))}
+.user-chat-thread{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;background:var(--app-bg);color:var(--text);border-radius:var(--radius-panel);overflow:hidden;padding:12px 12px 8px}
 .user-chat-log{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .user-chat-thread .message-thread{padding:4px 0}
 .user-chat-thread .message-bubble{font-size:16px}
