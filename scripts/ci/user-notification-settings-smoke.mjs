@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 
-// Real User notification XModal and shared Q/CSS from this checkout; the API responses are controlled.
+// Real chat-owned User notification H, document X and shared Q/CSS; API responses are controlled.
 const root=process.cwd();
 const html=await readFile('index.html','utf8');
 const styles=[...html.matchAll(/<link\s+rel="stylesheet"\s+href="([^"]+)"/g)].map(x=>x[1]);
@@ -54,18 +54,48 @@ try{
       body:'{"accepted":true,"acceptedVersion":1,"document":{"key":"account-terms","title":"Условия","version":1,"content":"Тестовые условия"}}'}));
     await page.route('**/account/push/config',route=>route.fulfill({
       status:200,contentType:'application/json',body:'{"enabled":false,"publicKey":""}'}));
+    const professionals=Array.from({length:24},(_,i)=>({tenantId:'pro-'+i,profile:{name:'Профессионал '+i,uei:'000'+i}}));
+    const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
+    await page.route('**/account/contacts',route=>json(route,professionals));
+    await page.route('**/account/contacts/*/messenger/conversations?**',route=>json(route,[]));
+    await page.route('**/account/support',route=>json(route,{id:'support',title:'Поддержка',body:'',lastMessageAt:null,unreadCount:0}));
+    await page.route('**/account/unread-summary',route=>json(route,{total:0,byTenant:[],supportUnreadCount:0}));
+    await page.route('**/account/personal-reminders**',route=>json(route,[]));
     await page.evaluate(async()=>{
       const {renderGlobalAccount}=await import('/user/account-shell.js');
       const state={account:{id:'fixture',name:'Тест',email:'fixture@example.com',
         phone:'+79999999999',profileData:{}},accountTab:'profile',accountDeckActive:'profile'};
+      window.notificationFixtureState=state;
       const root=document.querySelector('#app');
       await renderGlobalAccount(root,state,{});
     });
-    await page.locator('[data-user-h-notifications]').click();
-    const sheet=page.locator('[data-v2-x-role] > .modal--account-controls');
+    await page.getByRole('button',{name:'Документы',exact:true}).click();
+    const documents=page.locator('[data-v2-x-role] > .modal--account-controls');
+    await documents.waitFor({state:'visible'});
+    assert.equal(await documents.locator('[data-v2-q-header]').count(),0,'Profile documents remain in X, not Q');
+    await documents.getByRole('button',{name:'Открыть Условия использования',exact:true}).waitFor();
+    assert.equal(await documents.locator('[data-account-notification-push]').count(),0,'Profile documents do not duplicate notification settings');
+    assert.equal(verificationCalls,0,'Opening documents does not load notification preferences');
+    await documents.evaluate(node=>node.closest('[data-modal]').v2Close());
+    await page.getByRole('navigation',{name:'Меню'}).getByRole('button',{name:'Чат',exact:true}).click();
+    await page.locator('[data-user-chat-row]').nth(23).waitFor();
+    const listLayout=await page.locator('.user-chat-list').evaluate(list=>{
+      const toolbar=list.querySelector('[data-user-chat-search]'),host=list.querySelector('[data-user-chat-list]'),shell=list.closest('.user-h-shell');
+      const top=()=>toolbar.getBoundingClientRect().top,headerTop=()=>shell.querySelector('.user-h-header').getBoundingClientRect().top;
+      const before=top(),headBefore=headerTop();
+      host.scrollTop=host.scrollHeight;
+      return {before,after:top(),headBefore,headAfter:headerTop(),scroll:host.scrollTop,bodyScroll:list.closest('.user-h-body').scrollTop};
+    });
+    assert.ok(listLayout.scroll>0&&listLayout.before===listLayout.after&&listLayout.headBefore===listLayout.headAfter&&listLayout.bodyScroll===0,JSON.stringify(listLayout));
+    assert.equal(await page.getByRole('button',{name:'Найти профессионала'}).count(),1,'The plus remains separate');
+    await page.locator('[data-user-chat-menu] [data-user-h-menu-toggle]').click();
+    await page.getByRole('button',{name:'Уведомления',exact:true}).click();
+    const sheet=page.locator('[data-account-notification-controls]');
     await sheet.waitFor({state:'visible'});
-    assert.equal(await sheet.locator('[data-v2-q-header]').count(),0,'Profile bell opens X, not Q');
-    await sheet.getByRole('button',{name:'Открыть Условия использования',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'Уведомления',exact:true}).waitFor();
+    assert.equal(await page.locator('[data-v2-x-role] > .modal--account-controls').count(),0,'Notifications are a single H screen, not an X overlay');
+    assert.deepEqual(await sheet.evaluate(panel=>[getComputedStyle(panel).backgroundColor,getComputedStyle(panel.closest('.user-h-shell')).backgroundColor,getComputedStyle(panel).borderRadius]),['rgb(245, 245, 243)','rgb(47, 51, 56)','18px']);
+    assert.equal(await sheet.locator('[data-account-platform-document]').count(),0);
     const email=sheet.locator('[data-account-notification-email-status]');
     await email.waitFor({state:'visible'});
     assert.equal(await email.isChecked(),verified,'Email check must mirror verification state');
@@ -207,7 +237,7 @@ try{
     assert.deepEqual(errors,[],'No JS errors');
     await page.close();
   }
-  console.log('User notifications: verified checked + unverified empty, both read-only, Push and documents preserved in X, no preference API, 320px shared Q title: PASS');
+  console.log('User notifications: existing Push and verified Email moved into one Chat H, Profile docs remain X, fixed long chat toolbar, 320px shared Q title: PASS');
   for (const viewport of [{width:320,height:640},{width:430,height:932}]) {
     const workplaceTitle=viewport.width===320?'Длинное название рабочего пространства':'Бьюти тория';
     const page=await browser.newPage({viewport,serviceWorkers:'block'});
