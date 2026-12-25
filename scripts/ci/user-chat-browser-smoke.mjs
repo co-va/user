@@ -9,7 +9,7 @@ const contacts=[{tenantId:'a',profile:{name:'Александр',profession:'П�
 const messages={a:[{id:'m-a',conversationId:'d-a',direction:'outbound',body:'Добрый день',createdAt:'2026-12-24T05:10:00Z',status:'sent'},
   {id:'notification:fixture',direction:'system',kind:'notification',body:'Событие записи',createdAt:'2026-12-24T05:11:00Z',status:'delivered'},
   {id:'mail-fixture',direction:'outbound',channel:'EMAIL',body:'Письмо профессионала',createdAt:'2026-12-24T05:12:00Z',status:'sent'}],b:[]};
-let openedB=false,openedC=false,creates=0,sends=0;
+let openedB=false,openedC=false,creates=0,sends=0,failC=false;
 const conversation=id=>({id:'d-'+id,type:'DIRECT',tenantId:id,lastMessageAt:messages[id].at(-1)?.createdAt||null,body:messages[id].at(-1)?.body||'',unreadCount:id==='a'?1:0});
 const head=readFileSync('index.html','utf8').split('</head>')[0]+'</head>';
 const fixture=head+`<body><main id="app" class="app-shell"><div id="user-content"></div></main>
@@ -35,6 +35,7 @@ const server=createServer(async(req,res)=>{
     if(!route)return json(res,contacts.find(row=>row.tenantId===id));
     if(route==='search'){const q=new URL(req.url,'http://localhost').searchParams.get('q')||'';return json(res,messages[id].filter(m=>m.body.includes(q)).slice().reverse());}
     if(route==='conversations'){
+      if(id==='c'&&failC)return json(res,{},503);
       if(id==='c'&&!openedC){
         const include=new URL(req.url,'http://localhost').searchParams.get('includeHistorySummary')==='true';
         return json(res,include?[{...conversation(id),id:null,pendingDirect:true}]:[]);
@@ -168,6 +169,21 @@ try{
   await page.getByRole('button',{name:'Назад в чат'}).click();
   await page.getByRole('button',{name:'Открыть чат с Ольга'}).waitFor();
   assert.equal(creates,2,'List never creates additional dialog');
+  // No Push or focus event is needed to receive a recent message in the list.
+  messages.c.push({id:'m-c-live-1',conversationId:'d-c',direction:'outbound',body:'Ответ специалиста',createdAt:'2026-12-24T05:43:00Z',status:'sent'});
+  await serviceRow.getByText('Ответ специалиста',{exact:true}).waitFor({timeout:18000});
+  failC=true;
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await page.getByText('Не удалось загрузить часть переписки. Повторяем…',{exact:true}).waitFor();
+  await serviceRow.getByText('Ответ специалиста',{exact:true}).waitFor();
+  failC=false;
+  await serviceRow.click();
+  await page.getByText('Ответ специалиста',{exact:true}).waitFor();
+  messages.c.push({id:'m-c-live-2',conversationId:'d-c',direction:'outbound',body:'Новое сообщение в открытом чате',createdAt:'2026-12-24T05:44:00Z',status:'sent'});
+  await page.getByText('Новое сообщение в открытом чате',{exact:true}).waitFor({timeout:12000});
+  await page.getByRole('button',{name:'Назад в чат'}).click();
+  await serviceRow.getByText('Новое сообщение в открытом чате',{exact:true}).waitFor();
+  assert.equal(creates,2);assert.equal(sends,1);
   assert.deepEqual(errors,[]);
   console.log('PASS User Chat: actual contact and bottom-menu navigation, both modes, name/code search, one shared dialog, one send, 320/390/1280 layout; isolated test API');
 }finally{await browser.close();await new Promise(r=>server.close(r));}
