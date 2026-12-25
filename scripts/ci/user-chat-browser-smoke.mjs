@@ -96,7 +96,10 @@ try{
   await page.locator('[data-contact-chat]').waitFor();
   await badge.waitFor({state:'hidden'});
   for(let i=1;i<=3;i++)messages.a.push({id:'a-new-'+i,conversationId:'d-a',direction:'outbound',body:'Входящее '+i,createdAt:'2026-12-24T05:13:00Z',status:'sent'});
-  await nav.getByRole('button',{name:'Чат',exact:true}).click();
+  assert.equal(await page.evaluate(()=>{
+    document.querySelector('[data-user-h-tab="chat"]').click();
+    return document.querySelector('.user-h-identity h1')?.textContent;
+  }),'Чат','The next screen is mounted on tap before any network wait');
   await page.locator('[data-user-chat-row]').waitFor();
   assert.equal(await page.locator('[data-user-chat-row]').count(),1,'Only started chats appear');
   assert.equal(creates,0,'Listing must not create empty chats');
