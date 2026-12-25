@@ -107,7 +107,7 @@ try{
     document.querySelector('[data-user-h-tab="chat"]').click();
     return document.querySelector('.user-h-identity h1')?.textContent;
   }),'Чат','The next screen is mounted on tap before any network wait');
-  await page.locator('[data-user-chat-row]').waitFor();
+  await page.locator('[data-user-chat-row]').nth(1).waitFor();
   assert.equal(await page.locator('[data-user-chat-row]').count(),2,'Every linked professional appears, even without history');
   await page.getByRole('button',{name:'Открыть чат с Мария'}).getByText('Нет переписки',{exact:true}).waitFor();
   assert.equal(creates,0,'Listing must not create empty chats');
