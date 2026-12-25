@@ -112,3 +112,37 @@ export async function loadDirectDialogs(relationships, load = getDirectDialogSum
   items.sort((a,b) => (Date.parse(b.conversation.lastMessageAt)||0)-(Date.parse(a.conversation.lastMessageAt)||0));
   return {items,failed};
 }
+
+const SUPPORT_PATH='/account/support';
+function supportMessages(value) {
+  const rows=list(value);
+  if(rows.some(row=>row.conversationId!=='support'||!['inbound','outbound','system'].includes(row.direction)))
+    throw new Error('Сервер не подтвердил переписку поддержки');
+  return rows;
+}
+function supportUnread(value) {
+  if(!Number.isInteger(value?.unreadCount)||value.unreadCount<0)throw new Error('Сервер не подтвердил непрочитанные сообщения поддержки');
+  return value.unreadCount;
+}
+export async function getSupportSummary(){
+  const result=await accountRequest(SUPPORT_PATH,{auth:true},'Не удалось загрузить чат поддержки');
+  if(result?.id!=='support'||typeof result.body!=='string'||(result.lastMessageAt!==null&&!Number.isFinite(Date.parse(result.lastMessageAt))))
+    throw new Error('Сервер не подтвердил чат поддержки');
+  supportUnread(result);
+  return result;
+}
+export async function getSupportMessages(query=''){
+  const params=new URLSearchParams({limit:'300'});
+  if(key(query))params.set('q',key(query));
+  return supportMessages(await accountRequest(SUPPORT_PATH+'/messages?'+params,{auth:true},'Не удалось загрузить переписку поддержки'));
+}
+export async function sendSupportMessage({body='',attachments=[]}={}){
+  const result=await accountRequest(SUPPORT_PATH+'/messages',{auth:true,method:'POST',body:JSON.stringify({body,attachments})},'Не удалось отправить сообщение в поддержку');
+  if(supportMessages([result])[0].direction!=='inbound')throw new Error('Сервер не подтвердил отправку сообщения. Проверьте переписку.');
+  return result;
+}
+export async function markSupportMessagesRead(messageIds){
+  const ids=[...new Set(messageIds.map(key).filter(Boolean))];
+  if(!ids.length)return;
+  return supportUnread(await accountRequest(SUPPORT_PATH+'/read',{auth:true,method:'POST',body:JSON.stringify({messageIds:ids})},'Не удалось подтвердить прочтение'));
+}
