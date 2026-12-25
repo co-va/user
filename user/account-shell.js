@@ -185,14 +185,16 @@ function bindAccountMenus(root, actions) {
   });
 }
 
-function renderHShell(root, state, handlers, { title = '', body = '', tools = '', headerActions = '', home = false, showBack = true, backTab = 'home', backLabel = '', navigation = true, menuActions = {} } = {}) {
+function renderHShell(root, state, handlers, { title = '', body = '', tools = '', headerActions = '', identityPhoto = null, home = false, showBack = true, backTab = 'home', backLabel = '', navigation = true, menuActions = {} } = {}) {
   const photo = accountPhoto(state);
+  const position=value=>Math.max(0,Math.min(100,Number.isFinite(Number(value))?Number(value):50));
+  const contactAvatar=identityPhoto?.photo?`<img class="user-chat-avatar" src="${escapeHtml(identityPhoto.photo)}" alt="" style="object-position:${position(identityPhoto.photoCropX)}% ${position(identityPhoto.photoCropY)}%">`:'';
   const avatar = `<button type="button" class="user-h-avatar" data-user-h-tab="profile" aria-label="Профиль">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : accountIcon('profile')}</button>`;
   root.innerHTML = `<section class="v2-app user-h-shell" data-v2-app data-user-h-shell>
     <header class="user-h-header${headerActions ? ' user-h-header--two-rows' : ''}" data-v2-header>
       <div class="user-h-identity">
         ${home ? avatar : showBack ? accountControl('back', backLabel || (backTab === 'contacts' ? 'Назад в контакты' : journalEnabled(state) ? 'Назад в журнал' : 'Назад в обзор'), `data-user-h-tab="${backTab}"`) : ''}
-        <h1>${escapeHtml(title || accountName(state))}</h1>
+        ${contactAvatar}<h1>${escapeHtml(title || accountName(state))}</h1>
       </div>
       ${tools ? `<div class="user-h-tools">${tools}</div>` : ''}
       ${headerActions}
