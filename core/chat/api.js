@@ -136,8 +136,8 @@ export async function getSupportMessages(query=''){
   if(key(query))params.set('q',key(query));
   return supportMessages(await accountRequest(SUPPORT_PATH+'/messages?'+params,{auth:true},'Не удалось загрузить переписку поддержки'));
 }
-export async function sendSupportMessage({body='',attachments=[]}={}){
-  const result=await accountRequest(SUPPORT_PATH+'/messages',{auth:true,method:'POST',body:JSON.stringify({body,attachments})},'Не удалось отправить сообщение в поддержку');
+export async function sendSupportMessage({body='',attachments=[],clientMessageId}={}){
+  const result=await accountRequest(SUPPORT_PATH+'/messages',{auth:true,method:'POST',body:JSON.stringify({body,attachments,clientMessageId})},'Не удалось отправить сообщение в поддержку');
   if(supportMessages([result])[0].direction!=='inbound')throw new Error('Сервер не подтвердил отправку сообщения. Проверьте переписку.');
   return result;
 }
