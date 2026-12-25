@@ -1,5 +1,7 @@
 import {
   accountErrorMessage,
+  accountSession,
+  assertAccountSession,
   getAccountConsentState,
   getContactNotificationChannels,
   setContactNotificationChannel,
@@ -107,13 +109,6 @@ export async function openAccountConsentSettings(state, {
   }
 
   let consentState;
-  let delivery = null;
-  let pushAvailable = false;
-  let deliveryError = false;
-  const deliveryLoad = contactControls ? Promise.all([
-    getContactNotificationChannels(scopeTenantId).catch(() => { deliveryError = true; return null; }),
-    getWebPushState().catch(() => null),
-  ]) : null;
   try {
     consentState = await getAccountConsentState(scopeTenantId);
   } catch (error) {
@@ -128,13 +123,12 @@ export async function openAccountConsentSettings(state, {
   const content = '<div class="account-consent-sheet" data-account-consent-content data-v2-stage-gesture-ignore></div>';
   const layer = mountModal(document.body, modal(content, {
     variant: booking ? 'technical' : contactControls ? 'x' : 'q',
-    title: contactControls ? 'Уведомления и документы' : 'Согласия',
+    title: contactControls ? 'Документы' : 'Согласия',
     className: 'modal--consent-sheet',
   }));
   const host = layer?.querySelector('[data-account-consent-content]');
   if (!layer || !host) return layer;
 
-  const pendingChannels = new Set();
   const pendingConsents = new Set();
   const refresh = async (documentId, confirmed) => {
     consentState = confirmed;
@@ -172,34 +166,6 @@ export async function openAccountConsentSettings(state, {
     };
     host.querySelectorAll('[data-account-consent-toggle]').forEach((node) => node.addEventListener('click', () =>
       void updateConsent(node, consents[Number(node.dataset.accountConsentToggle)])));
-    host.querySelectorAll('[data-contact-notification-channel]').forEach((control) => {
-      control.addEventListener('change', async () => {
-        const channel = control.dataset.contactNotificationChannel;
-        const key = channel.toLowerCase();
-        if (pendingChannels.has(channel) || typeof delivery?.[key] !== 'boolean' || (channel === 'PUSH' && !pushAvailable)) return;
-        pendingChannels.add(channel);
-        const previous = delivery[key];
-        const requested = control.checked;
-        const status = host.querySelector('[data-notification-status]');
-        control.checked = previous;
-        control.disabled = true;
-        if (status) status.textContent = '';
-        try {
-          const saved = await setContactNotificationChannel(scopeTenantId, channel, requested);
-          if (typeof saved?.enabled !== 'boolean') throw new Error('Сервер не подтвердил изменение');
-          delivery[key] = saved.enabled;
-          control.checked = saved.enabled;
-        } catch (error) {
-          control.checked = previous;
-          const currentStatus = host.querySelector('[data-notification-status]');
-          if (currentStatus) currentStatus.textContent = accountErrorMessage(error, 'Не удалось изменить уведомления');
-        } finally {
-          pendingChannels.delete(channel);
-          const current = host.querySelector(`[data-contact-notification-channel="${channel}"]`);
-          if (current) { current.checked = delivery[key]; current.disabled = false; }
-        }
-      });
-    });
     layer.querySelector('[data-account-consent-record]')?.addEventListener('click', () => {
       layer.v2Close?.();
       onRecord?.();
@@ -208,23 +174,7 @@ export async function openAccountConsentSettings(state, {
 
   function render() {
     const documents = consentCards(consents, { contactControls, pendingConsents });
-    const deliveryAvailable = typeof delivery?.push === 'boolean' && typeof delivery?.email === 'boolean';
-    const rows = deliveryAvailable ? [
-      {
-        label: 'Push',
-        description: pushAvailable ? 'Push от этого профессионала.' : 'Сначала включите Push приложения в личном профиле на этом устройстве.',
-        checked: pushAvailable && delivery.push,
-        disabled: !pushAvailable || pendingChannels.has('PUSH'),
-        data: 'data-contact-notification-channel="PUSH"',
-      },
-      { label: 'Email', description: 'Письма от этого профессионала. Не влияет на письма платформы.', checked: delivery.email, disabled: pendingChannels.has('EMAIL'), data: 'data-contact-notification-channel="EMAIL"' },
-    ] : [];
-    const notifications = deliveryAvailable
-      ? v2Section('Уведомления', notificationSettings(rows))
-      : deliveryError ? '<p class="muted">Не удалось загрузить настройки Push и Email.</p>' : '';
-    host.innerHTML = contactControls
-      ? notifications + v2Section('Документы', documents)
-      : documents;
+    host.innerHTML = contactControls ? v2Section('Документы', documents) : documents;
     if (!contactControls) {
       const action = recordAllowed ? button('Записаться', {
         className: 'ui-button--header-action', data: 'data-account-consent-record',
@@ -238,11 +188,53 @@ export async function openAccountConsentSettings(state, {
   }
 
   render();
-  void deliveryLoad?.then(([channels, pushState]) => {
-    if (!layer.isConnected) return;
-    delivery = channels;
-    pushAvailable = Boolean(pushState?.supported && pushState?.enabled && pushState?.subscribed && !webPushOptedOut());
-    if (delivery || deliveryError) render();
-  });
   return layer;
+}
+
+export async function mountContactNotificationSettings(host, tenantId) {
+  const scopeTenantId=String(tenantId||'').trim();
+  if(!host?.isConnected||!scopeTenantId)return;
+  const session=accountSession();
+  const current=()=>{try{assertAccountSession(session);return host.isConnected;}catch{return false;}};
+  host.innerHTML='<p class="muted" role="status">Загрузка…</p>';
+  const [delivery,pushState]=await Promise.all([
+    getContactNotificationChannels(scopeTenantId).catch(()=>null),
+    getWebPushState().catch(()=>null),
+  ]);
+  if(!current())return;
+  if(typeof delivery?.push!=='boolean'||typeof delivery?.email!=='boolean'){
+    host.innerHTML='<p class="muted" role="status">Не удалось загрузить настройки Push и Email.</p>';
+    return;
+  }
+  const pushAvailable=Boolean(pushState?.supported&&pushState?.enabled&&pushState?.subscribed&&!webPushOptedOut());
+  const pendingChannels=new Set();
+  host.innerHTML=notificationSettings([
+    {label:'Push',description:pushAvailable?'Push от этого профессионала.':'Сначала включите Push приложения в уведомлениях чата на этом устройстве.',
+      checked:pushAvailable&&delivery.push,disabled:!pushAvailable,data:'data-contact-notification-channel="PUSH"'},
+    {label:'Email',description:'Письма от этого профессионала. Не влияет на письма платформы.',
+      checked:delivery.email,data:'data-contact-notification-channel="EMAIL"'},
+  ]);
+  host.querySelectorAll('[data-contact-notification-channel]').forEach(control=>{
+    control.addEventListener('change',async()=>{
+      if(!current())return;
+      const channel=control.dataset.contactNotificationChannel,key=channel.toLowerCase();
+      if(pendingChannels.has(channel)||typeof delivery[key]!=='boolean'||(channel==='PUSH'&&!pushAvailable))return;
+      pendingChannels.add(channel);
+      const previous=delivery[key],requested=control.checked;
+      const status=host.querySelector('[data-notification-status]');
+      control.checked=previous;control.disabled=true;
+      if(status)status.textContent='';
+      try{
+        const saved=await setContactNotificationChannel(scopeTenantId,channel,requested);
+        if(typeof saved?.enabled!=='boolean')throw new Error('Сервер не подтвердил изменение');
+        delivery[key]=saved.enabled;
+        if(current())control.checked=saved.enabled;
+      }catch(error){
+        if(current()){control.checked=previous;if(status)status.textContent=accountErrorMessage(error,'Не удалось изменить уведомления');}
+      }finally{
+        pendingChannels.delete(channel);
+        if(current()){control.checked=delivery[key];control.disabled=false;}
+      }
+    });
+  });
 }
