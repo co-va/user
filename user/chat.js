@@ -106,7 +106,8 @@ export async function renderUserChat(root,state,{
       const time=row=>Date.parse(row.conversation?.lastMessageAt)||0;
       const name=(a,b)=>collator.compare(contactTitle(a.relationship),contactTitle(b.relationship));
       visible.sort((a,b)=>query.sort==='name-asc'?name(a,b):query.sort==='name-desc'?-name(a,b):
-        query.sort==='oldest'?time(a)-time(b):query.sort==='unread'?Number(b.conversation?.unreadCount||0)-Number(a.conversation?.unreadCount||0)||time(b)-time(a):time(b)-time(a));
+        Boolean(a.conversation)!==Boolean(b.conversation)?(a.conversation?-1:1):
+        (query.sort==='oldest'?time(a)-time(b):query.sort==='unread'?Number(b.conversation?.unreadCount||0)-Number(a.conversation?.unreadCount||0)||time(b)-time(a):time(b)-time(a))||name(a,b));
       if(!visible.length) {
         if(!loaded||failed){host.replaceChildren();return;}
         const searching=Boolean(normalize(query.text))||relationships.length>0;
