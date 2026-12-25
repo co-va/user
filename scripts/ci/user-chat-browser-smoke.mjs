@@ -35,7 +35,7 @@ const server=createServer(async(req,res)=>{
   if(path.startsWith('/api/')){
     if(req.headers.authorization!=='Bearer fixture')return json(res,{},401);
     if(path==='/api/account/me')return json(res,{id:'fixture',name:'Тест',email:'fixture@example.com',phone:'+79995550000'});
-    if(path==='/api/account/platform-state')return json(res,{accepted:true,acceptedVersion:1,document:{key:'account-terms',title:'Условия',version:1}});
+    if(path==='/api/account/platform-state')return json(res,{accepted:true,acceptedVersion:1,document:{key:'account-terms',title:'Условия',version:1,content:'Тестовые условия'}});
     if(path==='/api/account/email-verification/status')return json(res,{verified:true,email:'fixture@example.com'});
     if(path==='/api/account/contacts')return json(res,contacts);
     if(path==='/api/account/support'){
