@@ -45,7 +45,7 @@ const server=createServer(async(req,res)=>{
     if(!match)return json(res,[]);
     const [,id,route]=match;
     if(!route)return json(res,contacts.find(row=>row.tenantId===id));
-    if(route==='search'){const q=new URL(req.url,'http://localhost').searchParams.get('q')||'';return json(res,messages[id].filter(m=>m.body.includes(q)).slice().reverse());}
+    if(route==='search'){const q=new URL(req.url,'http://localhost').searchParams.get('q')||'';const history=id==='a'?[{id:'m-archived',conversationId:'d-a',direction:'outbound',body:'Старинное сообщение',createdAt:'2020-01-01T10:00:00Z',status:'read'},...messages[id]]:messages[id];return json(res,history.filter(m=>m.body.includes(q)).slice().reverse());}
     if(route==='conversations'){
       if(id==='c'&&failC)return json(res,{},503);
       if(id==='c'&&!openedC){
@@ -113,6 +113,22 @@ try{
   await page.setViewportSize({width:390,height:844});
   await threadSearchInput.fill('Добрый');
   await page.getByText('Добрый день',{exact:true}).waitFor();
+  await page.getByText('Событие записи',{exact:true}).waitFor({state:'hidden'});
+  await page.getByText('Добрый день',{exact:true}).click();
+  await threadSearch.waitFor({state:'hidden'});
+  await page.getByText('Событие записи',{exact:true}).waitFor();
+  await searchToggle.click();
+  await page.locator('[data-user-chat-log]').dispatchEvent('wheel');
+  await threadSearch.waitFor({state:'hidden'});
+  await searchToggle.click();
+  await threadSearchInput.fill('Старинное');
+  await page.getByText('Старинное сообщение',{exact:true}).waitFor();
+  await page.getByText('Старинное сообщение',{exact:true}).click();
+  await threadSearch.waitFor({state:'visible'});
+  await page.locator('[data-message-composer] textarea').click();
+  await threadSearch.waitFor({state:'hidden'});
+  await page.getByText('Добрый день',{exact:true}).waitFor();
+  await searchToggle.click();
   await threadSearchInput.fill('Несуществующий');
   await page.getByText('Ничего не найдено',{exact:true}).waitFor();
   await searchToggle.click();
