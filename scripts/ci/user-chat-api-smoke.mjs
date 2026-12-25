@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 const storage=new Map([['user.account.token','test-session']]);
 globalThis.localStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
 globalThis.__USER_API_BASE__='https://example.invalid';
@@ -52,4 +54,16 @@ globalThis.fetch=async()=>new Response('{}',{status:200});
 await assert.rejects(getChatMessages('a','dialog'));
 await assert.rejects(sendChatMessage('a','dialog',{body:'test'}));
 globalThis.fetch=previous;
-console.log('PASS User Chat API: exact tenant and conversation, one authenticated send, empty contacts excluded, failures explicit');
+// Exercise the real service worker, without sending to a real device.
+const handlers={},shown=[],badges=[],events=[],opened=[];
+const self={location:{origin:'https://user.example.invalid'},addEventListener:(type,fn)=>handlers[type]=fn,
+  registration:{showNotification:async(title,options)=>shown.push({title,options})},
+  navigator:{setAppBadge:async n=>badges.push(n)},clients:{matchAll:async()=>[{postMessage:event=>events.push(event)}],openWindow:async url=>opened.push(url)}};
+runInNewContext(readFileSync(new URL('../../service-worker.js',import.meta.url),'utf8'),{self,URL});
+let pending;
+const payload={title:'Новое сообщение',body:'Один ответ',notificationId:'chat:message-1',badgeCount:3,url:'/?chat=tenant-a'};
+handlers.push({data:{json:()=>payload},waitUntil:promise=>pending=promise});await pending;
+assert.equal(shown.length,1);assert.equal(shown[0].title,payload.title);assert.equal(shown[0].options.body,payload.body);assert.deepEqual(badges,[3]);assert.equal(events[0].type,'va-tools:push-unread');assert.equal(events[0].count,3);
+handlers.notificationclick({notification:{close(){},data:shown[0].options.data},waitUntil:promise=>pending=promise});await pending;
+assert.deepEqual(opened,['https://user.example.invalid/?chat=tenant-a']);
+console.log('PASS User Chat API: exact tenant and conversation, one authenticated send, empty contacts excluded, failures explicit; service worker displays one incoming push and opens the correct chat');
