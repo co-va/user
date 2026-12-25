@@ -2764,6 +2764,10 @@ export async function renderGlobalAccount(root, state, callbacks = {}) {
     state.accountTab = 'history';
     return renderGlobalJournal(root, state, handlers, { history: true });
   }
+  if(['notifications','notification-settings','chat-notifications'].includes(state.accountTab)){
+    state.accountTab='chat-notifications';
+    return renderGlobalChatNotifications(root,state,handlers);
+  }
   if (state.accountTab==='chat-contacts')return renderGlobalContacts(root,state,handlers);
   if (['chat','chat-thread'].includes(state.accountTab)) {
     if(!root.isConnected)return;
