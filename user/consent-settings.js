@@ -1,10 +1,6 @@
 import {
   accountErrorMessage,
-  accountSession,
-  assertAccountSession,
   getAccountConsentState,
-  getContactNotificationChannels,
-  setContactNotificationChannel,
   revokeAccountConsent,
   submitAccountConsents,
 } from '../core/account/index.js';
@@ -20,8 +16,6 @@ import {
   v2Section,
 } from '../ui/user-ui.js';
 
-import { getWebPushState, webPushOptedOut } from '../core/notifications/web-push.js';
-import { notificationSettings } from '../ui/settings/index.js';
 import { setSurfaceHeaderActions } from '../ui/v2/z-layout.js';
 
 function openConsentDocument(item = {}) {
@@ -189,52 +183,4 @@ export async function openAccountConsentSettings(state, {
 
   render();
   return layer;
-}
-
-export async function mountContactNotificationSettings(host, tenantId) {
-  const scopeTenantId=String(tenantId||'').trim();
-  if(!host?.isConnected||!scopeTenantId)return;
-  const session=accountSession();
-  const current=()=>{try{assertAccountSession(session);return host.isConnected;}catch{return false;}};
-  host.innerHTML='<p class="muted" role="status">Загрузка…</p>';
-  const [delivery,pushState]=await Promise.all([
-    getContactNotificationChannels(scopeTenantId).catch(()=>null),
-    getWebPushState().catch(()=>null),
-  ]);
-  if(!current())return;
-  if(typeof delivery?.push!=='boolean'||typeof delivery?.email!=='boolean'){
-    host.innerHTML='<p class="muted" role="status">Не удалось загрузить настройки Push и Email.</p>';
-    return;
-  }
-  const pushAvailable=Boolean(pushState?.supported&&pushState?.enabled&&pushState?.subscribed&&!webPushOptedOut());
-  const pendingChannels=new Set();
-  host.innerHTML=notificationSettings([
-    {label:'Push',description:pushAvailable?'Push от этого профессионала.':'Сначала включите Push приложения в уведомлениях чата на этом устройстве.',
-      checked:pushAvailable&&delivery.push,disabled:!pushAvailable,data:'data-contact-notification-channel="PUSH"'},
-    {label:'Email',description:'Письма от этого профессионала. Не влияет на письма платформы.',
-      checked:delivery.email,data:'data-contact-notification-channel="EMAIL"'},
-  ]);
-  host.querySelectorAll('[data-contact-notification-channel]').forEach(control=>{
-    control.addEventListener('change',async()=>{
-      if(!current())return;
-      const channel=control.dataset.contactNotificationChannel,key=channel.toLowerCase();
-      if(pendingChannels.has(channel)||typeof delivery[key]!=='boolean'||(channel==='PUSH'&&!pushAvailable))return;
-      pendingChannels.add(channel);
-      const previous=delivery[key],requested=control.checked;
-      const status=host.querySelector('[data-notification-status]');
-      control.checked=previous;control.disabled=true;
-      if(status)status.textContent='';
-      try{
-        const saved=await setContactNotificationChannel(scopeTenantId,channel,requested);
-        if(typeof saved?.enabled!=='boolean')throw new Error('Сервер не подтвердил изменение');
-        delivery[key]=saved.enabled;
-        if(current())control.checked=saved.enabled;
-      }catch(error){
-        if(current()){control.checked=previous;if(status)status.textContent=accountErrorMessage(error,'Не удалось изменить уведомления');}
-      }finally{
-        pendingChannels.delete(channel);
-        if(current()){control.checked=delivery[key];control.disabled=false;}
-      }
-    });
-  });
 }
