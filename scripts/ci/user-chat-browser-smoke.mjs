@@ -437,8 +437,8 @@ try{
   await page.getByText('Поддержка временно недоступна',{exact:true}).waitFor();
   assert.equal(await page.locator('[data-message-composer]').isVisible(),false,'Never offer sends before support API confirms the dialogue');
   assert.equal(await page.getByText('Сообщений пока нет',{exact:true}).count(),0,'An unavailable API is not an empty history');
-  assert.equal(supportPosts.length,1);
+  assert.equal(supportPosts.length,2);
   assert.deepEqual(errors,[]);
-  console.log('PASS User Support: first official dialogue without contacts, screenshots and native send, account-scoped reads/search, aggregated badge, push deep link, no professional leakage');
+  console.log('PASS User Support: first official dialogue without contacts, screenshots and idempotent native send retry, account-scoped reads/search, aggregated badge, push deep link, no professional leakage');
   console.log('PASS User Chat: actual contact and bottom-menu navigation, both modes, name/code search, one shared dialog, one send, 320/390/1280 layout; isolated test API');
 }finally{await browser.close();await new Promise(r=>server.close(r));}
