@@ -271,6 +271,7 @@ try{
   assert.equal(await paperclip.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
   assert.equal(await paperclip.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
   assert.equal(await page.locator('[data-message-send]').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(47, 51, 56)');
+  assert.equal(await page.locator('[data-message-attachment-input]').getAttribute('accept'),'image/*,video/*,application/pdf,.pdf','Ordinary conversation picker unchanged');
   await page.locator('[data-message-composer] textarea').fill('Сообщение для Марии');
   await page.locator('[data-message-attachment-input]').setInputFiles({name:'Документ.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')});
   await page.locator('[data-message-attachment-preview]').getByText('Документ.pdf').waitFor();
@@ -346,6 +347,16 @@ try{
   await page.getByText('Сообщений пока нет',{exact:true}).waitFor();
   assert.equal(supportPosts.length,0);assert.equal(supportReceipts.length,0);
   assert.equal(await page.locator('.user-chat-avatar').count(),0);
+  const supportFiles=page.locator('[data-message-attachment-input]');
+  assert.equal(await supportFiles.getAttribute('accept'),'image/png,image/jpeg,image/webp,image/gif,application/pdf,video/mp4,video/quicktime,video/webm');
+  await supportFiles.setInputFiles({name:'invalid.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')});
+  await page.getByText('Для поддержки доступны PNG, JPEG, WebP, GIF, PDF, MP4, MOV и WebM',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Закрыть',exact:true}).last().click();
+  assert.equal(await page.locator('[data-message-attachment-preview] .message-composer__attachment-chip').count(),0);
+  await supportFiles.setInputFiles(Array.from({length:4},(_,i)=>({name:'extra'+i+'.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')})));
+  await page.getByText('Можно прикрепить не более трёх файлов',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Закрыть',exact:true}).last().click();
+  assert.equal(supportPosts.length,0);
   await page.locator('[data-message-composer] textarea').fill('Нужна помощь');
   await page.locator('[data-message-attachment-input]').setInputFiles({name:'Скриншот.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0BsAAAAASUVORK5CYII=','base64')});
   await page.getByText('Скриншот.png',{exact:true}).waitFor();
