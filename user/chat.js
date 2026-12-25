@@ -1,5 +1,5 @@
 import { accountErrorMessage, accountSession, assertAccountSession, getGlobalAccountRelationships } from '../core/account/index.js';
-import { openDirectConversation, getChatMessages, searchChatMessages, sendChatMessage, loadDirectDialogs } from '../core/chat/api.js';
+import { openDirectConversation, getChatMessages, searchChatMessages, sendChatMessage, loadDirectDialogs, refreshChatUnread } from '../core/chat/api.js';
 import { messageThread, messageComposer, initMessageComposer, bindMessageAttachments } from '../ui/chat/index.js';
 import { v2ListEntry, v2ListEntries } from '../ui/lists/list-entry.js';
 import { searchField } from '../ui/inputs/index.js';
@@ -122,10 +122,11 @@ export async function renderUserChat(root,state,{
       host.innerHTML=v2ListEntries(visible.map(({relationship,conversation},index)=>{
         const profile=contactProfile(relationship);
         const title=contactTitle(relationship);
+        const unread=choosing?0:Number(conversation?.unreadCount)||0;
         return v2ListEntry({title,subtitle:choosing||!conversation?profile.profession:conversation.body||'Вложение',
           rightTop:choosing||!conversation?'':conversationTime(conversation.lastMessageAt),
-          rightBottom:!choosing&&Number(conversation?.unreadCount)>0?String(conversation.unreadCount)+' нов.':'',
-          className:'user-chat-row',data:'data-user-chat-row="'+index+'"',aria:'Открыть чат с '+title});
+          rightBottom:unread>0?String(unread):'',
+          className:'user-chat-row'+(unread>0?' is-unread':''),data:'data-user-chat-row="'+index+'"',aria:'Открыть чат с '+title});
       }));
       host.querySelectorAll('[data-user-chat-row]').forEach(node=>node.addEventListener('click',()=>{
         const row=visible[Number(node.dataset.userChatRow)];
@@ -173,6 +174,7 @@ export async function renderUserChat(root,state,{
         rows=[...result.items,...rows.filter(row=>result.failed.includes(row.relationship.tenantId))];
         failed=result.failed.length;loaded=true;
         drawMenus();redraw();
+        if(!choosing)void refreshChatUnread();
         setError(failed?'Не удалось загрузить часть переписки. Повторяем…':'');
       }catch(e){failed=1;redraw();setError(messageError(e,'Не удалось загрузить диалоги. Повторяем…'));}
       finally{
@@ -237,8 +239,10 @@ export async function renderUserChat(root,state,{
       if(!conversation)throw new Error('Диалог не найден');
       const current=await getChatMessages(selected.tenantId,conversation.id);
       if(!valid()||revision!==generation)return;
-      messages=current;draw();
+      const received=current.some(row=>row.direction==='outbound'&&!messages.some(before=>before.id===row.id));
       composer.hidden=false;
+      messages=current;draw();
+      if(received)void refreshChatUnread(true);
       initMessageComposer(shell);
       if(!sending&&!sendError)setError('');
     }catch(e){setError(messageError(e,'Не удалось загрузить переписку. Повторяем…'));}
