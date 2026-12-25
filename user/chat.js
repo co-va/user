@@ -53,10 +53,9 @@ export async function renderUserChat(root,state,{
     backLabel:thread&&state.accountChatReturn==='contact-detail'?'Назад в контакт':'Назад в чат',
     navigation:!thread,
     menuActions,
-    tools:thread?control('search','Поиск по переписке','data-user-chat-find')
+    tools:thread?control('search','Поиск по переписке','data-user-chat-find aria-expanded="false" aria-controls="user-chat-thread-search"')
       :control('add','Найти профессионала','data-user-chat-create'),
-    body:thread?`<section class="user-chat-thread" data-user-chat-thread>
-      <div class="user-chat-thread-search" hidden>${search}</div>
+    body:thread?`<div class="user-chat-thread-search" id="user-chat-thread-search" hidden>${search}</div><section class="user-chat-thread" data-user-chat-thread>
       <div class="user-chat-log" role="log" aria-live="polite" data-user-chat-log></div>
       <div class="user-chat-error" role="status" data-user-chat-error></div>
       <div data-user-chat-composer hidden>${messageComposer({attachments:true})}</div>
@@ -219,9 +218,10 @@ export async function renderUserChat(root,state,{
     }catch(error){if(valid()&&revision===searchRevision)setError(messageError(error,'Не удалось выполнить поиск')); }
   }
   searchInput.addEventListener('input',()=>void runThreadSearch());
-  shell.querySelector('[data-user-chat-find]').addEventListener('click',()=>{
+  shell.querySelector('[data-user-chat-find]').addEventListener('click',event=>{
     const wrapper=searchInput.closest('.user-chat-thread-search');
     wrapper.hidden=!wrapper.hidden;
+    event.currentTarget.setAttribute('aria-expanded',String(!wrapper.hidden));
     if(wrapper.hidden){searchInput.value='';void runThreadSearch();}else searchInput.focus();
   });
   async function read(){
