@@ -2602,6 +2602,7 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
   screen.querySelector('[data-contact-controls]').addEventListener('click', () => void openContactConsentX(state, handlers, relationship, screen));
 
   screen.querySelector('[data-contact-chat]').addEventListener('click', () => {
+    delete state.accountChatSupport;
     state.accountChatContact = relationship;
     state.accountChatConversation = null;
     state.accountChatReturn = 'contact-detail';
