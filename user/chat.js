@@ -213,6 +213,7 @@ export async function renderUserChat(root,state,{
     return;
   }
   let conversation=support?null:state.accountChatConversation;
+  let pendingSupportSend=null;
   let messages=[], searchRows=null, searchRevision=0, signature='', sending=false, generation=0, sendError=false;
   const log=shell.querySelector('[data-user-chat-log]');
   const composer=shell.querySelector('[data-user-chat-composer]');
@@ -330,7 +331,12 @@ export async function renderUserChat(root,state,{
     input.readOnly=true;fileInput.disabled=true;attachmentButton.disabled=true;
     setError('');
     try{
-      const item=support?await sendSupportMessage({body,attachments}):await sendChatMessage(selected.tenantId,conversation.id,{body,attachments});
+      if(support){
+        const draft=JSON.stringify({body,attachments});
+        if(pendingSupportSend?.draft!==draft)pendingSupportSend={draft,id:crypto.randomUUID()};
+      }
+      const item=support?await sendSupportMessage({body,attachments,clientMessageId:pendingSupportSend.id}):await sendChatMessage(selected.tenantId,conversation.id,{body,attachments});
+      if(support)pendingSupportSend=null;
       if(!valid())return;
       messages=[...messages.filter(row=>row.id!==item.id),item];
       input.value='';
