@@ -1,5 +1,5 @@
 import { accountErrorMessage, accountSession, assertAccountSession, getGlobalAccountRelationships } from '../core/account/index.js';
-import { openDirectConversation, getChatMessages, searchChatMessages, sendChatMessage, loadDirectDialogs, refreshChatUnread } from '../core/chat/api.js';
+import { openDirectConversation, getChatMessages, searchChatMessages, sendChatMessage, loadDirectDialogs, refreshChatUnread, getSupportSummary, getSupportMessages, sendSupportMessage, markSupportMessagesRead } from '../core/chat/api.js';
 import { messageThread, messageComposer, initMessageComposer, bindMessageAttachments } from '../ui/chat/index.js';
 import { v2ListEntry, v2ListEntries } from '../ui/lists/list-entry.js';
 import { searchField } from '../ui/inputs/index.js';
@@ -32,23 +32,32 @@ export async function renderUserChat(root,state,{
   let active=true;
   const mode=state.accountTab;
   const thread=mode==='chat-thread';
+  const support=thread&&state.accountChatSupport===true;
   const selected=state.accountChatContact;
-  if (thread && !selected?.tenantId) {
+  if (thread && !support && !selected?.tenantId) {
     state.accountTab='chat';
     return render();
   }
   const go=(tab)=>{ state.accountTab=tab; return render(); };
   const open=(relationship,conversation=null,returnTab='chat')=>{
+    delete state.accountChatSupport;
     state.accountChatContact=relationship;
     state.accountChatConversation=conversation?.id?conversation:null;
     state.accountChatReturn=returnTab;
     return go('chat-thread');
   };
+  const openSupport=()=>{
+    state.accountChatSupport=true;
+    delete state.accountChatContact;
+    delete state.accountChatConversation;
+    state.accountChatReturn='chat';
+    return go('chat-thread');
+  };
   const search = searchField({name:'chatSearch',placeholder:'Поиск по переписке',aria:'Поиск',data:'data-user-chat-search'});
   const menuActions=Object.create(null);
   mountShell({
-    title:thread?contactTitle(selected):'Чат',
-    identityPhoto:thread?contactProfile(selected):null,
+    title:thread?(support?'Поддержка':contactTitle(selected)):'Чат',
+    identityPhoto:thread&&!support?contactProfile(selected):null,
     showBack:thread,
     backTab:thread?(state.accountChatReturn||'chat'):'chat',
     backLabel:thread&&state.accountChatReturn==='contact-detail'?'Назад в контакт':'Назад в чат',
@@ -82,6 +91,7 @@ export async function renderUserChat(root,state,{
   const searchInput=shell.querySelector(thread?'[data-user-chat-search]':'[data-account-chat-search]');
   if (!thread) {
     let rows=[],relationships=Array.isArray(state.relationships)?state.relationships:[],failed=0,loaded=false;
+    let supportSummary=null,supportFailed=false;
     const query=state.accountChatListQuery||={status:'all',profession:'',period:'all',sort:'newest',text:''};
     searchInput.value=query.text;
     const collator=new Intl.Collator('ru',{sensitivity:'base',numeric:true});
@@ -108,21 +118,31 @@ export async function renderUserChat(root,state,{
       visible.sort((a,b)=>query.sort==='name-asc'?name(a,b):query.sort==='name-desc'?-name(a,b):
         Boolean(a.conversation)!==Boolean(b.conversation)?(a.conversation?-1:1):
         (query.sort==='oldest'?time(a)-time(b):query.sort==='unread'?Number(b.conversation?.unreadCount||0)-Number(a.conversation?.unreadCount||0)||time(b)-time(a):time(b)-time(a))||name(a,b));
-      if(!visible.length) {
+      const supportHistory=Boolean(supportSummary?.lastMessageAt);
+      const supportUnread=Number(supportSummary?.unreadCount)||0;
+      const showSupport=!query.profession&&matches('Поддержка '+(supportSummary?.body||''),query.text)
+        &&(query.status==='all'||(query.status==='unread'&&supportUnread>0)||(query.status==='read'&&supportHistory&&!supportUnread)||(query.status==='empty'&&supportSummary&&!supportHistory))
+        &&(query.period==='all'||(supportHistory&&Date.parse(supportSummary.lastMessageAt)>=Date.now()-Number(query.period)*86400000));
+      const supportRow=showSupport?v2ListEntry({title:'Поддержка',
+        subtitle:supportHistory?supportSummary.body||'Вложение':supportSummary?'Напишите в поддержку':supportFailed?'Не удалось загрузить переписку':'Проверяем переписку…',
+        rightTop:supportHistory?conversationTime(supportSummary.lastMessageAt):'',rightBottom:supportUnread?String(supportUnread):'',
+        className:'user-chat-row'+(supportUnread?' is-unread':''),data:'data-user-support-row',aria:'Открыть чат поддержки'}):null;
+      if(!visible.length&&!supportRow) {
         if(!loaded||failed){host.replaceChildren();return;}
         const searching=Boolean(normalize(query.text))||relationships.length>0;
         host.innerHTML=emptyState(searching?'Ничего не найдено':'Контактов пока нет',
           searching?'Попробуйте другой запрос.':'Найдите профессионала через +.');
         return;
       }
-      host.innerHTML=v2ListEntries(visible.map(({relationship,conversation},index)=>{
+      host.innerHTML=v2ListEntries([supportRow,...visible.map(({relationship,conversation},index)=>{
         const title=contactTitle(relationship);
         const unread=Number(conversation?.unreadCount)||0;
         return v2ListEntry({title,subtitle:conversation?conversation.body||'Вложение':loaded&&!failed?'Нет переписки':'Проверяем переписку…',
           rightTop:conversation?conversationTime(conversation.lastMessageAt):'',
           rightBottom:unread>0?String(unread):'',
           className:'user-chat-row'+(unread>0?' is-unread':''),data:'data-user-chat-row="'+index+'"',aria:'Открыть чат с '+title});
-      }));
+      })].filter(Boolean));
+      host.querySelector('[data-user-support-row]')?.addEventListener('click',()=>void openSupport());
       host.querySelectorAll('[data-user-chat-row]').forEach(node=>node.addEventListener('click',()=>{
         const row=visible[Number(node.dataset.userChatRow)];
         if(row)void open(row.relationship,row.conversation);
@@ -155,6 +175,10 @@ export async function renderUserChat(root,state,{
       if (!valid()||busy||document.hidden)return;
       busy=true;
       if(!loaded)setError('Загрузка…');
+      const supportRead=getSupportSummary().then(summary=>{
+        if(!valid())return;
+        supportSummary=summary;supportFailed=false;redraw();void refreshChatUnread();
+      }).catch(()=>{if(valid()){supportFailed=true;redraw();}});
       try{
         // A cached empty contact list must not block chat discovery after a
         // restored or newly linked professional. Fetch the authorized contact list.
@@ -173,6 +197,7 @@ export async function renderUserChat(root,state,{
         setError(failed?'Не удалось загрузить часть переписки. Повторяем…':'');
       }catch(e){failed=1;redraw();setError(messageError(e,'Не удалось загрузить диалоги. Повторяем…'));}
       finally{
+        await supportRead;
         busy=false;
         if(valid()){clearTimeout(timer);timer=setTimeout(()=>void read(),10000);}
       }
@@ -183,7 +208,7 @@ export async function renderUserChat(root,state,{
     await read();
     return;
   }
-  let conversation=state.accountChatConversation;
+  let conversation=support?null:state.accountChatConversation;
   let messages=[], searchRows=null, searchRevision=0, signature='', sending=false, generation=0, sendError=false;
   const log=shell.querySelector('[data-user-chat-log]');
   const composer=shell.querySelector('[data-user-chat-composer]');
@@ -206,13 +231,27 @@ export async function renderUserChat(root,state,{
       emptyState(query?'Ничего не найдено':'Сообщений пока нет',query?'Попробуйте другой запрос.':'Напишите первое сообщение.');
     if(force||first||atBottom)log.scrollTop=log.scrollHeight;
   };
+  const supportAcknowledged=new Set();
+  let acknowledgingSupport=false;
+  async function acknowledgeSupport(){
+    if(!support||!valid()||document.hidden||searchInput.value.trim()||acknowledgingSupport)return;
+    const observed=new Set([...log.querySelectorAll('[data-message-id]')].map(node=>node.dataset.messageId));
+    const ids=messages.filter(row=>row.direction!=='inbound'&&!row.readAt&&observed.has(String(row.id))&&!supportAcknowledged.has(row.id)).map(row=>row.id);
+    if(!ids.length)return;
+    acknowledgingSupport=true;
+    try{
+      await markSupportMessagesRead(ids);
+      if(valid()){ids.forEach(id=>supportAcknowledged.add(id));void refreshChatUnread(true);}
+    }catch{ /* The next visible history refresh retries unconfirmed receipts. */ }
+    finally{acknowledgingSupport=false;}
+  }
   async function runThreadSearch(){
     const query=searchInput.value.trim(), revision=++searchRevision;
     searchRows=null;
-    if(!query){draw(true);setError('');return;}
-    if(!conversation)return;
+    if(!query){draw(true);setError('');void acknowledgeSupport();return;}
+    if(!support&&!conversation)return;
     try{
-      const current=await searchChatMessages(selected.tenantId,conversation.id,query);
+      const current=support?await getSupportMessages(query):await searchChatMessages(selected.tenantId,conversation.id,query);
       if(!valid()||revision!==searchRevision)return;
       searchRows=current;draw(true);setError('');
     }catch(error){if(valid()&&revision===searchRevision)setError(messageError(error,'Не удалось выполнить поиск')); }
@@ -251,17 +290,18 @@ export async function renderUserChat(root,state,{
     busy=true;
     const revision=generation;
     try{
-      if(!conversation)conversation=await openDirectConversation(selected.tenantId);
+      if(!support&&!conversation)conversation=await openDirectConversation(selected.tenantId);
       if(!valid())return;
-      if(!conversation)throw new Error('Диалог не найден');
-      const current=await getChatMessages(selected.tenantId,conversation.id);
+      if(!support&&!conversation)throw new Error('Диалог не найден');
+      const current=support?await getSupportMessages():await getChatMessages(selected.tenantId,conversation.id);
       if(!valid()||revision!==generation)return;
       const received=current.some(row=>row.direction==='outbound'&&!messages.some(before=>before.id===row.id));
       const first=!signature;
       composer.hidden=false;
       initMessageComposer(shell);
       messages=current;draw();
-      if(received)void refreshChatUnread(true);
+      if(support)void acknowledgeSupport();
+      else if(received)void refreshChatUnread(true);
       if(!sending&&!sendError)setError('');
       // Composer is measured after it becomes visible. Keep the first render
       // at the newest message once that measurement has settled.
@@ -276,7 +316,7 @@ export async function renderUserChat(root,state,{
   }
   form.addEventListener('submit',async event=>{
     event.preventDefault();
-    if(!valid()||sending||!conversation||form.dataset.attachmentsLoading==='true')return;
+    if(!valid()||sending||(!support&&!conversation)||form.dataset.attachmentsLoading==='true')return;
     const body=input.value.trim(),attachments=getAttachments();
     if(!body&&!attachments.length)return;
     if(attachments.some(file=>!(/^(image|video)\//i.test(String(file.type)))&&String(file.type).toLowerCase()!=='application/pdf')) {setError('Можно прикрепить фото, видео или PDF.');return;}
@@ -286,7 +326,7 @@ export async function renderUserChat(root,state,{
     input.readOnly=true;fileInput.disabled=true;attachmentButton.disabled=true;
     setError('');
     try{
-      const item=await sendChatMessage(selected.tenantId,conversation.id,{body,attachments});
+      const item=support?await sendSupportMessage({body,attachments}):await sendChatMessage(selected.tenantId,conversation.id,{body,attachments});
       if(!valid())return;
       messages=[...messages.filter(row=>row.id!==item.id),item];
       input.value='';
@@ -297,6 +337,7 @@ export async function renderUserChat(root,state,{
     }catch(e){sendError=true;setError(messageError(e,'Отправка не подтверждена. Проверьте переписку перед повтором.'));}
     finally{sending=false;if(valid()){sendButton.disabled=false;input.readOnly=false;fileInput.disabled=false;attachmentButton.disabled=false;clearTimeout(timer);timer=setTimeout(()=>void read(),1200);}}
   });
+  navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='va-tools:push-unread')void read();},{signal:events.signal});
   window.addEventListener('focus',()=>void read(),{signal:events.signal});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void read();},{signal:events.signal});
   setError('Загрузка…');
