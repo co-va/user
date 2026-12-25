@@ -58,7 +58,7 @@ globalThis.fetch=previous;
 const handlers={},shown=[],badges=[],events=[],opened=[];
 const self={location:{origin:'https://user.example.invalid'},addEventListener:(type,fn)=>handlers[type]=fn,
   registration:{showNotification:async(title,options)=>shown.push({title,options})},
-  navigator:{setAppBadge:async n=>badges.push(n)},clients:{matchAll:async()=>[{postMessage:event=>events.push(event)}],openWindow:async url=>opened.push(url)}};
+  navigator:{setAppBadge:async n=>badges.push(n)},clients:{matchAll:async()=>[{url:'https://user.example.invalid/',postMessage:event=>events.push(event),navigate:async url=>opened.push(url),focus:async()=>true}],openWindow:async url=>opened.push(url)}};
 runInNewContext(readFileSync(new URL('../../service-worker.js',import.meta.url),'utf8'),{self,URL});
 let pending;
 const payload={title:'Новое сообщение',body:'Один ответ',notificationId:'chat:message-1',badgeCount:3,url:'/?chat=tenant-a'};
