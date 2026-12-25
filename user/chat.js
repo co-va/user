@@ -81,7 +81,7 @@ export async function renderUserChat(root,state,{
   const setError=(value)=>{ if(valid())error.textContent=value; };
   const searchInput=shell.querySelector(thread?'[data-user-chat-search]':'[data-account-chat-search]');
   if (!thread) {
-    let rows=[],relationships=[],failed=0,loaded=false;
+    let rows=[],relationships=Array.isArray(state.relationships)?state.relationships:[],failed=0,loaded=false;
     const query=state.accountChatListQuery||={status:'all',profession:'',period:'all',sort:'newest',text:''};
     searchInput.value=query.text;
     const collator=new Intl.Collator('ru',{sensitivity:'base',numeric:true});
@@ -117,7 +117,7 @@ export async function renderUserChat(root,state,{
       host.innerHTML=v2ListEntries(visible.map(({relationship,conversation},index)=>{
         const title=contactTitle(relationship);
         const unread=Number(conversation?.unreadCount)||0;
-        return v2ListEntry({title,subtitle:conversation?conversation.body||'Вложение':'Нет переписки',
+        return v2ListEntry({title,subtitle:conversation?conversation.body||'Вложение':loaded&&!failed?'Нет переписки':'Проверяем переписку…',
           rightTop:conversation?conversationTime(conversation.lastMessageAt):'',
           rightBottom:unread>0?String(unread):'',
           className:'user-chat-row'+(unread>0?' is-unread':''),data:'data-user-chat-row="'+index+'"',aria:'Открыть чат с '+title});
@@ -146,7 +146,7 @@ export async function renderUserChat(root,state,{
       filter.querySelector('[data-user-h-menu-toggle]').classList.toggle('is-active',query.status!=='all'||Boolean(query.profession)||query.period!=='all');
       sort.querySelector('[data-user-h-menu-toggle]').classList.toggle('is-active',query.sort!=='newest');
     }
-    drawMenus();
+    drawMenus();redraw();
     searchInput.addEventListener('input',()=>{query.text=searchInput.value;redraw();});
     toolbar.addEventListener('submit',event=>{event.preventDefault();searchInput.blur();});
     shell.querySelector('[data-user-chat-create]')?.addEventListener('click',()=>void go('chat-contacts'));
