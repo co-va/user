@@ -217,12 +217,34 @@ export async function renderUserChat(root,state,{
       searchRows=current;draw(true);setError('');
     }catch(error){if(valid()&&revision===searchRevision)setError(messageError(error,'Не удалось выполнить поиск')); }
   }
+  const searchWrapper=searchInput.closest('.user-chat-thread-search');
+  const searchToggle=shell.querySelector('[data-user-chat-find]');
+  function closeThreadSearch(){
+    if(searchWrapper.hidden)return;
+    searchWrapper.hidden=true;
+    searchToggle.setAttribute('aria-expanded','false');
+    if(searchInput.value){searchInput.value='';void runThreadSearch();}
+  }
   searchInput.addEventListener('input',()=>void runThreadSearch());
-  shell.querySelector('[data-user-chat-find]').addEventListener('click',event=>{
-    const wrapper=searchInput.closest('.user-chat-thread-search');
-    wrapper.hidden=!wrapper.hidden;
-    event.currentTarget.setAttribute('aria-expanded',String(!wrapper.hidden));
-    if(wrapper.hidden){searchInput.value='';void runThreadSearch();}else searchInput.focus();
+  searchToggle.addEventListener('click',()=>{
+    if(!searchWrapper.hidden){closeThreadSearch();return;}
+    searchWrapper.hidden=false;
+    searchToggle.setAttribute('aria-expanded','true');
+    searchInput.focus();
+  });
+  const closeOrdinarySearch=()=>{if(!searchInput.value.trim())closeThreadSearch();};
+  composer.addEventListener('focusin',closeThreadSearch);
+  composer.addEventListener('click',closeThreadSearch);
+  log.addEventListener('wheel',closeOrdinarySearch,{passive:true});
+  log.addEventListener('touchmove',closeOrdinarySearch,{passive:true});
+  log.addEventListener('click',event=>{
+    if(!searchInput.value.trim()){closeThreadSearch();return;}
+    const match=event.target.closest('[data-message-id]');
+    if(!match||event.target.closest('button,a,video,input'))return;
+    const id=match.dataset.messageId;
+    if(!messages.some(row=>String(row.id)===id))return;
+    closeThreadSearch();
+    log.querySelector('[data-message-id="'+CSS.escape(id)+'"]')?.scrollIntoView({block:'center'});
   });
   async function read(){
     if(!valid()||busy||sending||document.hidden)return;
