@@ -78,7 +78,7 @@ try{
   const labels=()=>nav.locator('.user-h-control').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
   assert.deepEqual(await labels(),['Контакты','Обзор','Чат','История','Настройки']);
   const badge=nav.locator('[data-user-chat-badge]');
-  await badge.getByText('1',{exact:true}).waitFor();
+  await badge.filter({hasText:/^1$/}).waitFor();
   await page.locator('[data-global-relationship="a"]').click();
   await page.locator('[data-contact-chat]').click();
   await page.getByText('Добрый день',{exact:true}).waitFor();
@@ -100,8 +100,8 @@ try{
   await page.locator('[data-user-chat-row]').waitFor();
   assert.equal(await page.locator('[data-user-chat-row]').count(),1,'Only started chats appear');
   assert.equal(creates,0,'Listing must not create empty chats');
-  await badge.getByText('3',{exact:true}).waitFor();
-  await page.locator('.user-chat-row.is-unread .list-entry__right small').getByText('3',{exact:true}).waitFor();
+  await badge.filter({hasText:/^3$/}).waitFor();
+  await page.locator('.user-chat-row.is-unread .list-entry__right small').filter({hasText:/^3$/}).waitFor();
   await page.getByRole('button',{name:'Фильтр',exact:true}).click();
   await page.getByRole('checkbox',{name:'Прочитанные',exact:true}).click();
   await page.getByText('Ничего не найдено',{exact:true}).waitFor();
@@ -186,8 +186,8 @@ try{
   // No Push or focus event is needed to receive a recent message in the list.
   messages.c.push({id:'m-c-live-1',conversationId:'d-c',direction:'outbound',body:'Ответ специалиста',createdAt:'2026-12-24T05:43:00Z',status:'sent'});
   await serviceRow.getByText('Ответ специалиста',{exact:true}).waitFor({timeout:18000});
-  await serviceRow.locator('.list-entry__right small').getByText('1',{exact:true}).waitFor();
-  await badge.getByText('4',{exact:true}).waitFor();
+  await serviceRow.locator('.list-entry__right small').filter({hasText:/^1$/}).waitFor();
+  await badge.filter({hasText:/^4$/}).waitFor();
   failC=true;
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await page.getByText('Не удалось загрузить часть переписки. Повторяем…',{exact:true}).waitFor();
@@ -199,7 +199,7 @@ try{
   await page.getByText('Новое сообщение в открытом чате',{exact:true}).waitFor({timeout:12000});
   await page.getByRole('button',{name:'Назад в чат'}).click();
   await serviceRow.getByText('Новое сообщение в открытом чате',{exact:true}).waitFor();
-  await badge.getByText('3',{exact:true}).waitFor();
+  await badge.filter({hasText:/^3$/}).waitFor();
   assert.equal(await serviceRow.locator('.list-entry__right small').count(),0);
   assert.equal(creates,2);assert.equal(sends,1);
   assert.deepEqual(errors,[]);
