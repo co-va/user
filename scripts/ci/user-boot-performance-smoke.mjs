@@ -523,9 +523,9 @@ try {
   });
   await contactHeader.getByRole('button', {name:'Документы', exact:true}).click();
   const contactControls = page.locator('[data-account-consent-content]');
-  await contactControls.getByRole('heading', {name:'Документы', exact:true}).waitFor();
+  try{await contactControls.locator('[data-account-consent-document]').first().waitFor({timeout:8000});}catch(error){console.log('Contact documents after click:',await page.locator('body').innerText(),await page.locator('[data-v2-layer]').count(),errors);throw error;}
   assert.ok(await contactControls.evaluate((node) => node.closest('[data-v2-x-role]')), 'Documents remain in the existing X modal');
-  await contactControls.locator('h2.v2-section__title').filter({hasText:/^Документы$/}).waitFor();
+  assert.equal(await contactControls.locator('h2.v2-section__title').textContent(),'Документы');
   assert.equal(await contactControls.locator('[data-contact-notification-channel]').count(),0,'Contact documents never duplicate delivery settings');
   const contactSheet = page.locator('.modal--bottom.modal--consent-sheet');
   assert.equal(await contactSheet.evaluate(node => getComputedStyle(node).overflowY),'auto','The X sheet can scroll vertically when documents exceed the viewport');
