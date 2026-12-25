@@ -192,7 +192,6 @@ export async function renderUserChat(root,state,{
   const fileInput=form.querySelector('[data-message-attachment-input]');
   const attachmentButton=form.querySelector('[data-message-attachment]');
   const getAttachments=bindMessageAttachments(form);
-  initMessageComposer(shell);
   const draw=(force=false)=>{
     if(!valid())return;
     const query=searchInput.value.trim();
@@ -258,11 +257,17 @@ export async function renderUserChat(root,state,{
       const current=await getChatMessages(selected.tenantId,conversation.id);
       if(!valid()||revision!==generation)return;
       const received=current.some(row=>row.direction==='outbound'&&!messages.some(before=>before.id===row.id));
+      const first=!signature;
       composer.hidden=false;
+      initMessageComposer(shell);
       messages=current;draw();
       if(received)void refreshChatUnread(true);
-      initMessageComposer(shell);
       if(!sending&&!sendError)setError('');
+      // Composer is measured after it becomes visible. Keep the first render
+      // at the newest message once that measurement has settled.
+      if(first)requestAnimationFrame(()=>{
+        if(valid()&&!searchInput.value.trim())log.scrollTop=log.scrollHeight;
+      });
     }catch(e){setError(messageError(e,'Не удалось загрузить переписку. Повторяем…'));}
     finally{
       busy=false;
