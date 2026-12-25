@@ -14,10 +14,10 @@
 
 ## CI ownership
 
-- `User / Shared UI` protects the shared UI contract used by User and, after Professional cleanup, by Professional.
-- `User / Profile` protects only the approved User Profile contract.
-- `User / Record` protects only the User Record flow.
-- `User / Repository` protects repository-wide architecture, removed markers, syntax, production origin, PWA root, and read-only staging preview.
+- `Shared UI contract` in `User / Check` protects the shared UI contract used by User and, after Professional cleanup, by Professional.
+- `Profile contract` in `User / Check` protects only the approved User Profile contract.
+- `Record contract` in `User / Check` protects only the User Record flow.
+- `Repository contract` and `JavaScript syntax` in `User / Check` protect repository-wide architecture, removed markers, syntax, production origin, PWA root, and read-only staging preview.
 - A feature CI must not validate or redefine another feature's product rules.
 
 ## Shared UI

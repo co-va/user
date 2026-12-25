@@ -21,10 +21,7 @@ jobs:
   staging-smoke:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - name: Start new preview gateway for domain migration only
-        run: bash scripts/ci/user-preview-candidate.sh
-      - name: Verify preview gateway and live Core API
+      - name: Verify live Amvera staging preview
         shell: bash
         run: |
           set -euo pipefail
@@ -41,42 +38,31 @@ jobs:
               --retry-max-time 180 --connect-timeout 12 --max-time 25 "$@"
           }
 
-          preview_fetch() {
-            local path="$1"; shift
-            if [ -n "${USER_RUNTIME_CANDIDATE_PORT:-}" ]; then
-              fetch -H "Host: ${base#https://}" "$@" "http://127.0.0.1:$USER_RUNTIME_CANDIDATE_PORT$path"
-            else
-              fetch "$@" "$base$path"
-            fi
-          }
-
-          # Even during the router migration the real Amvera HTTPS host must answer.
-          fetch --fail -o /dev/null "$base/"
-          preview_fetch / --fail \
-            -D "$tmp/index.headers" -o "$tmp/index.html"
+          fetch --fail \
+            -D "$tmp/index.headers" "$base/" -o "$tmp/index.html"
           grep -qi '^x-co-va-preview: staging' "$tmp/index.headers"
           grep -q 'user/main.js' "$tmp/index.html"
 
-          preview_fetch /user/main.js --fail \
-            -D "$tmp/js.headers" -o "$tmp/main.js"
+          fetch --fail \
+            -D "$tmp/js.headers" "$base/user/main.js" -o "$tmp/main.js"
           grep -qi '^x-co-va-preview: staging' "$tmp/js.headers"
           grep -qi '^content-type:.*javascript' "$tmp/js.headers"
 
-          preview_fetch /ui/v2/v2.css --fail \
-            -D "$tmp/css.headers" -o "$tmp/v2.css"
+          fetch --fail \
+            -D "$tmp/css.headers" "$base/ui/v2/v2.css" -o "$tmp/v2.css"
           grep -qi '^x-co-va-preview: staging' "$tmp/css.headers"
           grep -qi '^content-type:.*text/css' "$tmp/css.headers"
 
-          status="$(preview_fetch /api/account/me \
+          status="$(fetch \
             -D "$tmp/api.headers" -o "$tmp/api.body" \
             -H 'Authorization: Bearer ci-invalid-user-token' \
-            -w '%{http_code}')"
+            -w '%{http_code}' "$base/api/account/me")"
           test "$status" = '401' -o "$status" = '403'
           grep -qi '^x-co-va-preview: staging' "$tmp/api.headers"
 
           # The old same-origin /api bridge remains read-only for safety.
-          blocked_status="$(preview_fetch /api/account/me -o /dev/null -w '%{http_code}' \
-            -X PUT)"
+          blocked_status="$(fetch -o /dev/null -w '%{http_code}' \
+            -X PUT "$base/api/account/me")"
           test "$blocked_status" = '405'
 
           # User's actual runtime talks directly to Core. Its CORS allowlist
