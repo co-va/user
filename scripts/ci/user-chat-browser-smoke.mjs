@@ -9,7 +9,8 @@ const contacts=[{tenantId:'a',profile:{name:'Александр',profession:'П�
 const messages={a:[{id:'m-a',conversationId:'d-a',direction:'outbound',body:'Добрый день',createdAt:'2026-12-24T05:10:00Z',status:'sent'},
   {id:'notification:fixture',direction:'system',kind:'notification',body:'Событие записи',createdAt:'2026-12-24T05:11:00Z',status:'delivered'},
   {id:'mail-fixture',direction:'outbound',channel:'EMAIL',body:'Письмо профессионала',createdAt:'2026-12-24T05:12:00Z',status:'sent'}],b:[]};
-let openedB=false,openedC=false,creates=0,sends=0,failC=false;
+const newProfessional={tenantId:'d',profile:{name:'Новый специалист',profession:'Стилист',phones:['+79991234567']},workplaces:[],programs:[],connected:false};
+let openedB=false,openedC=false,creates=0,sends=0,failC=false,adds=0,searches=0;
 const unread=id=>(messages[id]||[]).filter(row=>row.direction==='outbound'&&row.channel!=='EMAIL'&&!row.readAt).length;
 const conversation=id=>({id:'d-'+id,type:'DIRECT',tenantId:id,lastMessageAt:messages[id].at(-1)?.createdAt||null,body:messages[id].at(-1)?.body||'',unreadCount:unread(id)});
 const head=readFileSync('index.html','utf8').split('</head>')[0]+'</head>';
@@ -30,11 +31,17 @@ const server=createServer(async(req,res)=>{
     if(req.headers.authorization!=='Bearer fixture')return json(res,{},401);
     if(path==='/api/account/contacts')return json(res,contacts);
     if(path==='/api/account/record-targets')return json(res,[]);
+    if(path==='/api/account/contacts/search'){
+      searches++;return json(res,[newProfessional]);
+    }
+    if(path==='/api/account/contacts/d/consents'&&req.method==='POST'){
+      adds++; contacts.push({...newProfessional,connected:true});messages.d=[];return json(res,{pdnActive:false,consents:[]});
+    }
     if(path==='/api/account/unread-summary'){
       const byTenant=contacts.map(row=>({tenantId:row.tenantId,unreadCount:unread(row.tenantId)})).filter(row=>row.unreadCount);
       return json(res,{total:byTenant.reduce((n,row)=>n+row.unreadCount,0),byTenant});
     }
-    const match=path.match(/^\/api\/account\/contacts\/([abc])(?:\/messenger\/(.*))?$/);
+    const match=path.match(/^\/api\/account\/contacts\/([abcd])(?:\/messenger\/(.*))?$/);
     if(!match)return json(res,[]);
     const [,id,route]=match;
     if(!route)return json(res,contacts.find(row=>row.tenantId===id));
@@ -45,7 +52,7 @@ const server=createServer(async(req,res)=>{
         const include=new URL(req.url,'http://localhost').searchParams.get('includeHistorySummary')==='true';
         return json(res,include?[{...conversation(id),id:null,pendingDirect:true}]:[]);
       }
-      return json(res,id==='b'&&!openedB?[]:[conversation(id)]);
+      return json(res,(id==='b'&&!openedB)||id==='d'?[]:[conversation(id)]);
     }
     if(route==='direct'&&req.method==='POST'){assert.ok(id==='b'||id==='c');if(id==='b')openedB=true;else openedC=true;creates++;return json(res,conversation(id));}
     if(route==='conversations/d-'+id+'/messages'){
@@ -101,7 +108,8 @@ try{
     return document.querySelector('.user-h-identity h1')?.textContent;
   }),'Чат','The next screen is mounted on tap before any network wait');
   await page.locator('[data-user-chat-row]').waitFor();
-  assert.equal(await page.locator('[data-user-chat-row]').count(),1,'Only started chats appear');
+  assert.equal(await page.locator('[data-user-chat-row]').count(),2,'Every linked professional appears, even without history');
+  await page.getByRole('button',{name:'Открыть чат с Мария'}).getByText('Нет переписки',{exact:true}).waitFor();
   assert.equal(creates,0,'Listing must not create empty chats');
   await badge.filter({hasText:/^3$/}).waitFor();
   await page.locator('.user-chat-row.is-unread .list-entry__right small').filter({hasText:/^3$/}).waitFor();
@@ -112,7 +120,7 @@ try{
   await page.getByRole('checkbox',{name:'Непрочитанные',exact:true}).click();
   await page.locator('[data-user-chat-row]').waitFor();
   await page.getByRole('button',{name:'Фильтр',exact:true}).click();
-  await page.getByRole('checkbox',{name:'Все диалоги',exact:true}).click();
+  await page.getByRole('checkbox',{name:'Все контакты',exact:true}).click();
   await page.getByRole('searchbox',{name:'Поиск'}).fill('0018');
   assert.equal(await page.locator('[data-user-chat-row]').count(),1);
   await page.getByRole('searchbox',{name:'Поиск'}).fill('Мария');
@@ -123,16 +131,19 @@ try{
   await page.getByRole('searchbox',{name:'Поиск'}).fill('Несуществующий');
   await page.getByText('Ничего не найдено',{exact:true}).waitFor();
   await page.getByRole('searchbox',{name:'Поиск'}).fill('');
-  await page.getByRole('button',{name:'Создать диалог'}).click();
-  await page.getByRole('heading',{name:'Контакты',exact:true}).waitFor();
-  await page.locator('[data-user-chat-row]').nth(1).waitFor();
-  assert.equal(await page.locator('[data-user-chat-row]').count(),2);
-  // The contact picker and explicit search use the same authorized list.
-  await page.getByRole('button',{name:'Назад в чат'}).click();
-  await page.getByRole('searchbox',{name:'Поиск'}).waitFor();
+  await page.getByRole('button',{name:'Найти профессионала'}).click();
+  await page.getByRole('heading',{name:'Найти профессионала',exact:true}).waitFor();
+  assert.equal(await page.locator('[data-user-chat-row]').count(),0,'Discovery reuses Contacts search, not another list of known contacts');
+  await page.locator('[data-account-contact-search]').fill('+79991234567');
+  await page.locator('[data-found-professional="d"]').waitFor();
+  assert.equal(searches,1);assert.equal(adds,0);assert.equal(creates,0);
+  await page.locator('[data-found-professional="d"]').click();
+  await page.getByRole('button',{name:'Добавить',exact:true}).click();
+  await page.getByRole('button',{name:'Открыть чат с Новый специалист'}).getByText('Нет переписки',{exact:true}).waitFor();
+  assert.equal(adds,1);assert.equal(creates,0,'Explicitly adding a relationship does not create a chat');
   const savedA=messages.a;messages.a=[];
   await page.evaluate(async()=>{window.testState.relationships=[];window.testState.relationshipsLoaded=true;await window.renderChatFixture();});
-  await page.getByText('Откройте контакт или создайте диалог.',{exact:true}).waitFor();
+  await page.getByText('Нет переписки',{exact:true}).nth(2).waitFor();
   await page.getByRole('searchbox',{name:'Поиск'}).fill('Мария');
   await page.getByRole('button',{name:'Открыть чат с Мария'}).waitFor();
   assert.equal(creates,0,'Empty chat list and stale contacts still permit a search');
