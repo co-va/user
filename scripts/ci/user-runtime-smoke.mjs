@@ -106,7 +106,9 @@ async function verifyRuntime() {
     throw new Error(String(error?.message || error)
       + (errors.length ? '\nBrowser request failures: ' + errors.join('; ') : ''));
   } finally {
-    await page.close();
+    // Drain in-flight preview requests before closing Chromium. Errors still fail the test.
+    try { await page.unrouteAll({ behavior: 'wait' }); }
+    finally { await page.close(); }
   }
 }
 
