@@ -18,7 +18,7 @@ assert.ok(requests.every(x=>x.authorization==='Bearer test-session'));
 assert.ok(requests.every(x=>x.url.startsWith('https://example.invalid/account/contacts/tenant%201/messenger/')));
 assert.equal(requests.filter(x=>x.method==='POST').length,1);
 assert.deepEqual(JSON.parse(requests.at(-1).body),{body:'Привет',attachments:[]});
-assert.equal(directConversation([{id:'empty',type:'DIRECT'},{id:'with-history',type:'DIRECT',lastMessageAt:'2026-12-24T05:30:00Z'}]).id,'with-history');
+assert.throws(()=>directConversation([{id:'empty',type:'DIRECT'},{id:'with-history',type:'DIRECT',lastMessageAt:'2026-12-24T05:30:00Z'}]),/несколько прямых диалогов/);
 const asked=[];
 const {items,failed}=await loadDirectDialogs([{tenantId:'a'},{tenantId:'b'},{tenantId:'a'},{tenantId:'c'},{}],async id=>{
   asked.push(id);if(id==='c')throw Error('offline');
@@ -35,6 +35,8 @@ const noticeOnly=await getDirectDialogSummary('a');
 assert.equal(noticeOnly.id,null);
 assert.equal(noticeOnly.body,'Existing notice');
 assert.deepEqual((await loadDirectDialogs([{tenantId:'a'}])).items.map(x=>x.conversation),[noticeOnly]);
+globalThis.fetch=async()=>new Response(JSON.stringify([{id:'dialog',type:'DIRECT',tenantId:'a'},noticeOnly]));
+await assert.rejects(getDirectDialogSummary('a'),/противоречивое состояние/);
 let creation=0;
 globalThis.fetch=async (url,options)=>{
   if(url.endsWith('/conversations'))return new Response('[]');
