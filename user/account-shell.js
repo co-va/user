@@ -64,6 +64,7 @@ import { accountEventActions, getAccountEvents, loadAccountEvents } from '../cor
 import { getServiceUnseenState, journalHiddenSnapshot, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { getChatUnreadCount } from '../core/notifications/app-badge.js';
 import { refreshChatUnread } from '../core/chat/api.js';
+import { renderUserChat } from './chat.js';
 import {
   PERSONAL_REMINDERS_EVENT, markPersonalEntitySeen, markPersonalRemindersSeen,
   personalReminders, refreshPersonalReminders, unreadPersonalReminders,
@@ -2635,7 +2636,6 @@ export async function renderGlobalAccount(root, state, callbacks = {}) {
   root.accountOverviewDispose = null;
   root.accountChatDispose?.();
   root.accountChatDispose = null;
-  const chatRender= root.accountChatRenderSequence=(root.accountChatRenderSequence||0)+1;
 
   const handlers = {
     render: () => renderGlobalAccount(root, state, callbacks),
@@ -2665,10 +2665,7 @@ export async function renderGlobalAccount(root, state, callbacks = {}) {
     return renderGlobalJournal(root, state, handlers, { history: true });
   }
   if (['chat','chat-contacts','chat-thread'].includes(state.accountTab)) {
-    const tab=state.accountTab,session=accountSession();
-    const {renderUserChat}=await import('./chat.js');
-    assertAccountSession(session);
-    if(state.accountTab!==tab||!root.isConnected||root.accountChatRenderSequence!==chatRender)return;
+    if(!root.isConnected)return;
     return renderUserChat(root,state,{
       mountShell:options=>renderHShell(root,state,handlers,options),
       control:accountControl,contactTitle:relationshipTitle,contactProfile:relationshipProfile,
