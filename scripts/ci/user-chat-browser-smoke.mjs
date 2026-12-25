@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { resolve,sep,extname } from 'node:path';
 import { chromium } from 'playwright';
 const root=process.cwd();
-const contacts=[{tenantId:'a',profile:{name:'Александр',profession:'Парикмахер',uei:'0018'},workplaces:[],programs:[]},
+const actualPhoto='data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%201%201%22%3E%3Cpath%20fill=%22%23008080%22%20d=%22M0%200h1v1H0z%22/%3E%3C/svg%3E';
+const contacts=[{tenantId:'a',profile:{name:'Александр',profession:'Парикмахер',uei:'0018',photo:actualPhoto,photoCropX:40,photoCropY:65},workplaces:[],programs:[]},
   {tenantId:'b',profile:{name:'Мария',profession:'Стилист',uei:'0034'},workplaces:[],programs:[]}];
 const messages={a:[{id:'m-a',conversationId:'d-a',direction:'outbound',body:'Добрый день',createdAt:'2026-12-24T05:10:00Z',status:'sent'},
   {id:'notification:fixture',direction:'system',kind:'notification',body:'Событие записи',createdAt:'2026-12-24T05:11:00Z',status:'delivered'},
@@ -91,6 +92,9 @@ try{
   await page.getByText('Добрый день',{exact:true}).waitFor();
   await page.locator('.message-bubble--system').getByText('Событие записи',{exact:true}).waitFor();
   await page.locator('[data-message-id="mail-fixture"]').getByText('Email',{exact:true}).waitFor();
+  const portrait=page.locator('.user-h-header .user-chat-avatar');
+  assert.equal(await portrait.getAttribute('src'),actualPhoto,'Header uses exact selected Professional profile photo');
+  assert.equal(await portrait.evaluate(node=>getComputedStyle(node).objectPosition),'40% 65%');
   const searchToggle=page.getByRole('button',{name:'Поиск по переписке'});
   const threadSearch=page.locator('.user-chat-thread-search');
   const threadSearchInput=threadSearch.locator('[data-user-chat-search]');
@@ -106,7 +110,9 @@ try{
       return {out:node.parentElement.classList.contains('user-h-body')&&getComputedStyle(node.parentElement).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(node.closest('.user-h-shell')).backgroundColor==='rgb(47, 51, 56)',
         aligned:search.top>=head.getBoundingClientRect().bottom-1&&search.bottom<=box.top+1&&search.left>=box.left-1&&search.right<=box.right+1,
         rounded:style.borderTopLeftRadius===style.borderBottomLeftRadius&&style.borderTopRightRadius===style.borderBottomRightRadius&&parseFloat(style.borderBottomLeftRadius)>0,
-        inside:composer.left>=box.left&&composer.right<=box.right+1&&composer.bottom<=box.bottom+1};
+        inside:composer.left>=box.left&&composer.right<=box.right+1&&composer.bottom<=box.bottom+1,
+        title:getComputedStyle(head.querySelector('h1')).fontSize==='18px'&&getComputedStyle(head.querySelector('h1')).whiteSpace==='nowrap',
+        controls:head.querySelector('.user-h-identity>.user-h-control').getBoundingClientRect().width===28&&head.querySelector('.user-chat-avatar').getBoundingClientRect().width===36&&getComputedStyle(head.querySelector('.user-chat-avatar')).borderRadius==='50%'};
     });
     assert.ok(Object.values(layout).every(Boolean),JSON.stringify({width,...layout}));
   }
@@ -195,6 +201,7 @@ try{
   assert.equal(creates,0,'Empty chat list and stale contacts still permit a search');
   await page.getByRole('button',{name:'Открыть чат с Мария'}).click();
   await page.getByText('Сообщений пока нет',{exact:true}).waitFor();
+  assert.equal(await portrait.count(),0,'No invented or unrelated profile photo');
   messages.a=savedA;
   assert.equal(creates,1);
   const paperclip=page.getByRole('button',{name:'Прикрепить файл'});
