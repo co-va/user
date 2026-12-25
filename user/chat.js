@@ -6,6 +6,8 @@ import { searchField } from '../ui/inputs/index.js';
 import { emptyState } from '../ui/states/index.js';
 import { shortDate, shortDateTime, shortTime } from '../ui/utils/date-time.js';
 
+const SUPPORT_ATTACHMENT_TYPES=['image/png','image/jpeg','image/webp','image/gif','application/pdf','video/mp4','video/quicktime','video/webm'];
+
 function normalize(value) { return String(value ?? '').trim().toLocaleLowerCase('ru'); }
 function matches(value,query) {
   const hay = normalize(value);
@@ -26,7 +28,7 @@ function formatMessages(rows) {
 function messageError(error,fallback) { return accountErrorMessage(error,fallback); }
 
 export async function renderUserChat(root,state,{
-  mountShell,control,contactTitle,contactProfile,listQuery,menuOption,render
+  mountShell,control,contactTitle,contactProfile,listQuery,menuOption,render,chatMenu='',openNotifications,onListMounted
 }) {
   const session=accountSession();
   let active=true;
@@ -55,6 +57,7 @@ export async function renderUserChat(root,state,{
   };
   const search = searchField({name:'chatSearch',placeholder:'Поиск по переписке',aria:'Поиск',data:'data-user-chat-search'});
   const menuActions=Object.create(null);
+  if(!thread)menuActions['chat-notifications']=openNotifications;
   mountShell({
     title:thread?(support?'Поддержка':contactTitle(selected)):'Чат',
     identityPhoto:thread&&!support?contactProfile(selected):null,
@@ -64,7 +67,7 @@ export async function renderUserChat(root,state,{
     navigation:!thread,
     menuActions,
     tools:thread?control('search','Поиск по переписке','data-user-chat-find aria-expanded="false" aria-controls="user-chat-thread-search"')
-      :control('add','Найти профессионала','data-user-chat-create'),
+      :control('add','Найти профессионала','data-user-chat-create')+chatMenu,
     body:thread?`<div class="user-chat-thread-search" id="user-chat-thread-search" hidden>${search}</div><section class="user-chat-thread" data-user-chat-thread>
       <div class="user-chat-log" role="log" aria-live="polite" data-user-chat-log></div>
       <div class="user-chat-error" role="status" data-user-chat-error></div>
@@ -90,6 +93,7 @@ export async function renderUserChat(root,state,{
   const setError=(value)=>{ if(valid())error.textContent=value; };
   const searchInput=shell.querySelector(thread?'[data-user-chat-search]':'[data-account-chat-search]');
   if (!thread) {
+    onListMounted?.(shell);
     let rows=[],relationships=Array.isArray(state.relationships)?state.relationships:[],failed=0,loaded=false;
     let supportSummary=null,supportFailed=false;
     const query=state.accountChatListQuery||={status:'all',profession:'',period:'all',sort:'newest',text:''};
@@ -216,7 +220,7 @@ export async function renderUserChat(root,state,{
   const input=form.elements.message;
   const fileInput=form.querySelector('[data-message-attachment-input]');
   const attachmentButton=form.querySelector('[data-message-attachment]');
-  const getAttachments=bindMessageAttachments(form);
+  const getAttachments=bindMessageAttachments(form,{allowedTypes:support?SUPPORT_ATTACHMENT_TYPES:null});
   const draw=(force=false)=>{
     if(!valid())return;
     const query=searchInput.value.trim();
