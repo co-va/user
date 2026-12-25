@@ -43,8 +43,8 @@ function pushSetupModal(initialStatus = '') {
     <p>Включите уведомления, чтобы узнавать о важных событиях, даже когда приложение или вкладка закрыты.</p>
   </div>
   <div class="modal-actions">
+    ${button('Не сейчас', { data: 'data-account-push-later', variant: 'secondary' })}
     ${button('Включить', { data: 'data-account-push-enable' })}
-    ${button('Не сейчас', { data: 'data-account-push-later' })}
   </div>
   <div class="muted" data-account-push-status aria-live="polite">${escapeHtml(initialStatus)}</div>`;
 }
