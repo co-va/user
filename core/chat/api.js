@@ -1,4 +1,30 @@
 import { accountRequest, accountSession, assertAccountSession } from '../account/index.js';
+import { publishChatUnreadCount } from '../notifications/app-badge.js';
+
+let unreadRead=null;
+export async function refreshChatUnread(afterRead=false) {
+  const session=accountSession();
+  if(!session.token)return;
+  if(unreadRead?.session.token===session.token&&unreadRead.session.revision===session.revision) {
+    if(!afterRead)return unreadRead.promise;
+    unreadRead.stale=true;
+    await unreadRead.promise;
+    try{assertAccountSession(session);}catch{return;}
+    return refreshChatUnread();
+  }
+  const active={session,stale:false};
+  unreadRead=active;
+  active.promise=(async()=>{
+    try{
+      const payload=await accountRequest('/account/unread-summary',{auth:true},'Не удалось проверить непрочитанные сообщения');
+      assertAccountSession(session);
+      if(!active.stale&&Number.isInteger(payload?.total)&&payload.total>=0&&Array.isArray(payload.byTenant))
+        publishChatUnreadCount(payload.total);
+    }catch{ /* Keep the last known count on temporary failures. */ }
+    finally{if(unreadRead===active)unreadRead=null;}
+  })();
+  return active.promise;
+}
 
 const key = (value) => String(value ?? '').trim();
 const endpoint = (tenantId) => {
