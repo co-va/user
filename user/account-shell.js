@@ -2,6 +2,8 @@ import {
   accountErrorMessage,
   getAccountToken,
   getAccountConsentState,
+  getContactNotificationChannels,
+  setContactNotificationChannel,
   getGlobalAccountContact,
   getGlobalAccountPlatformState,
   getGlobalAccountRelationships,
@@ -22,7 +24,7 @@ import { exactDirectoryPhone } from './contact-search.js';
 import { formatPhone } from '../core/phone/index.js';
 import { getContactRecordContext, getRecordContacts } from '../core/record/platform-api.js';
 import { projectRecordStatuses } from '../core/record/state.js';
-import { disableWebPush, enableWebPush, getWebPushState } from '../core/notifications/web-push.js';
+import { disableWebPush, enableWebPush, getWebPushState, webPushOptedOut } from '../core/notifications/web-push.js';
 import { getAccountEmailVerification } from '../core/account/email.js';
 import {
   button,
@@ -44,6 +46,7 @@ import {
   openNotice,
   page,
   shortDateTime,
+  select,
   v2Section,
   mountModal,
 } from '../ui/user-ui.js';
@@ -100,6 +103,7 @@ const ACCOUNT_ICONS = {
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 4-5 5 5"/>',
   bell: NOTIFICATION_BELL_PATH,
+  documents: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8m-8 4h8"/>',
   info: '<circle cx="12" cy="4" r="2" fill="currentColor" stroke="none"/><path d="M9 10h3v11m-3 0h6" stroke-width="2.6"/>',
   account: '<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 10-4m1 4h7m-3-3 3 3-3 3"/>',
   key: '<circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-3-3 3-3"/>',
@@ -686,7 +690,7 @@ function renderAccountMenu(root, state, handlers) {
     if (!alive()) return;
     renderBookings();
     renderEvents();
-    syncPersonalReminderDot(root.querySelector('[data-user-h-notifications]') || root.querySelector('[data-user-h-d]'));
+    syncPersonalReminderDot(root.querySelector('[data-user-h-tab="chat"]'));
   };
   const refresh = () => { renderBookings(); renderNotes(); renderEvents(); renderPrograms(); loadPrograms(); void refreshPersonalReminders().then(personalChanged); };
   host.userOverviewRefresh = refresh;
@@ -943,23 +947,13 @@ async function openPersonalReminderNotice(notice, state, session) {
   return openNotice({ title: notice.title, message: notice.body });
 }
 
-async function openGlobalAccountControls(root, state) {
+async function openGlobalAccountDocuments(root, state) {
   const session=accountSession();
   const current=()=>{try{assertAccountSession(session);return true;}catch{return false;}};
-  const existing = root.querySelector('[data-account-controls-modal]');
-  if (existing) return existing;
-
-  const [notificationState, platformState] = await Promise.all([
-    loadGlobalNotificationState(),
-    getGlobalAccountPlatformState().catch(() => null),
-    refreshPersonalReminders(),
-  ]);
-  try{assertAccountSession(session);}catch{return null;}
-  const pushSupported = Boolean(notificationState.pushState?.supported && notificationState.pushState?.enabled);
-  const pushSubscribed = Boolean(notificationState.pushState?.subscribed);
-  const emailAvailable = notificationState.emailState?.unavailable !== true;
-  const emailVerified = emailAvailable && notificationState.emailState?.verified === true;
-  const accountEmail = String(notificationState.emailState?.email || state.account?.email || '').trim();
+  const existing=root.querySelector('[data-account-documents-modal]');
+  if(existing)return existing;
+  const platformState=await getGlobalAccountPlatformState().catch(()=>null);
+  if(!current())return null;
   const platformDocument = platformState?.document && typeof platformState.document === 'object'
     ? platformState.document
     : null;
@@ -995,8 +989,108 @@ async function openGlobalAccountControls(root, state) {
     ? documentTiles(documentCards, { layout: 'rail' })
     : emptyState('Документы недоступны', 'Не удалось загрузить документы платформы.');
 
-  const content = `<div data-account-controls-modal>
-    ${v2Section('Уведомления', notificationSettings([
+
+  const layer=mountModal(document.body,modal(`<div data-account-documents-modal>${v2Section('Документы',platformDocuments)}</div>`,{
+    variant:'x',title:'Документы',className:'modal--account-controls',
+  }));
+  layer?.querySelector('[data-account-platform-document]')?.addEventListener('click', () => {
+    if (!current()||!platformDocument) return;
+    openDocumentViewer({
+      title: platformDocument.title || 'Условия использования учетной записи',
+      version: platformDocument.version || 1,
+      content: platformDocument.content ?? platformDocument.text ?? '',
+    });
+  });
+
+  layer?.querySelector('[data-account-platform-privacy]')?.addEventListener('click', () => {
+    if (!current()||!privacyPolicy) return;
+    openDocumentViewer({
+      title: privacyPolicy.title || 'Политика обработки персональных данных',
+      version: privacyPolicy.version || 1,
+      content: privacyPolicy.content ?? privacyPolicy.text ?? '',
+    });
+  });
+
+
+  return layer;
+}
+
+async function mountContactNotificationSettings(host, tenantId) {
+  const scopeTenantId=String(tenantId||'').trim();
+  if(!host?.isConnected||!scopeTenantId)return;
+  const session=accountSession();
+  const current=()=>{try{assertAccountSession(session);return host.isConnected;}catch{return false;}};
+  host.innerHTML='<p class="muted" role="status">Загрузка…</p>';
+  const [delivery,pushState]=await Promise.all([
+    getContactNotificationChannels(scopeTenantId).catch(()=>null),
+    getWebPushState().catch(()=>null),
+  ]);
+  if(!current())return;
+  if(typeof delivery?.push!=='boolean'||typeof delivery?.email!=='boolean'){
+    host.innerHTML='<p class="muted" role="status">Не удалось загрузить настройки Push и Email.</p>';
+    return;
+  }
+  const pushAvailable=Boolean(pushState?.supported&&pushState?.enabled&&pushState?.subscribed&&!webPushOptedOut());
+  const pendingChannels=new Set();
+  host.innerHTML=notificationSettings([
+    {label:'Push',description:pushAvailable?'Push от этого профессионала.':'Сначала включите Push приложения в уведомлениях чата на этом устройстве.',
+      checked:pushAvailable&&delivery.push,disabled:!pushAvailable,data:'data-contact-notification-channel="PUSH"'},
+    {label:'Email',description:'Письма от этого профессионала. Не влияет на письма платформы.',
+      checked:delivery.email,data:'data-contact-notification-channel="EMAIL"'},
+  ]);
+  host.querySelectorAll('[data-contact-notification-channel]').forEach(control=>{
+    control.addEventListener('change',async()=>{
+      if(!current())return;
+      const channel=control.dataset.contactNotificationChannel,key=channel.toLowerCase();
+      if(pendingChannels.has(channel)||typeof delivery[key]!=='boolean'||(channel==='PUSH'&&!pushAvailable))return;
+      pendingChannels.add(channel);
+      const previous=delivery[key],requested=control.checked;
+      const status=host.querySelector('[data-notification-status]');
+      control.checked=previous;control.disabled=true;
+      if(status)status.textContent='';
+      try{
+        const saved=await setContactNotificationChannel(scopeTenantId,channel,requested);
+        if(typeof saved?.enabled!=='boolean')throw new Error('Сервер не подтвердил изменение');
+        delivery[key]=saved.enabled;
+        if(current())control.checked=saved.enabled;
+      }catch(error){
+        if(current()){control.checked=previous;if(status)status.textContent=accountErrorMessage(error,'Не удалось изменить уведомления');}
+      }finally{
+        pendingChannels.delete(channel);
+        if(current()){control.checked=delivery[key];control.disabled=false;}
+      }
+    });
+  });
+}
+
+async function renderGlobalChatNotifications(root,state,handlers) {
+  const session=accountSession();
+  renderHShell(root,state,handlers,{
+    title:'Уведомления',backTab:'chat',backLabel:'Назад в чат',navigation:false,
+    body:'<section class="user-chat-notifications" data-account-notification-controls aria-busy="true"><div class="muted" role="status">Загрузка…</div></section>',
+  });
+  const host=root.querySelector('[data-account-notification-controls]');
+  const current=()=>{try{assertAccountSession(session);return host?.isConnected&&state.accountTab==='chat-notifications';}catch{return false;}};
+  const [notificationState,relationships]=await Promise.all([
+    loadGlobalNotificationState(),
+    state.relationshipsLoaded?Promise.resolve(state.relationships||[]):refreshRelationships(state).catch(()=>null),
+    refreshPersonalReminders(),
+  ]);
+  if(!current())return;
+  const pushSupported=Boolean(notificationState.pushState?.supported&&notificationState.pushState?.enabled);
+  const pushSubscribed=Boolean(notificationState.pushState?.subscribed);
+  const emailAvailable=notificationState.emailState?.unavailable!==true;
+  const emailVerified=emailAvailable&&notificationState.emailState?.verified===true;
+  const accountEmail=String(notificationState.emailState?.email||state.account?.email||'').trim();
+  const contacts=[...new Map((Array.isArray(relationships)?relationships:[]).filter(row=>row?.tenantId).map(row=>[String(row.tenantId),row])).values()]
+    .sort((a,b)=>relationshipTitle(a).localeCompare(relationshipTitle(b),'ru'));
+  const professionalSettings=contacts.length
+    ? select({name:'notificationProfessional',aria:'Профессионал',placeholder:'Выберите профессионала',searchable:true,
+        options:contacts.map(row=>({value:String(row.tenantId),label:relationshipTitle(row),meta:String(relationshipProfile(row).uei||'')}))})+'<div data-contact-notification-host></div>'
+    : '<p class="muted">'+(relationships===null?'Не удалось загрузить профессионалов.':'Нет связанных профессионалов.')+'</p>';
+  host.removeAttribute('aria-busy');
+  host.innerHTML=`
+    ${v2Section('Приложение', notificationSettings([
       {
         label: 'Push',
         description: pushSupported ? 'Push-уведомления на этом устройстве.' : 'Push на этом устройстве сейчас недоступны.',
@@ -1016,16 +1110,20 @@ async function openGlobalAccountControls(root, state) {
         data: 'data-account-notification-email-status',
       },
     ]) + '<div data-user-personal-reminder-history>' + personalReminderHistoryMarkup() + '</div>')}
-    ${v2Section('Документы', platformDocuments)}
-  </div>`;
 
-  const layer = mountModal(document.body, modal(content, {
-    variant: 'x',
-    title: 'Документы / Уведомления',
-    className: 'modal--account-controls',
-  }));
-
-  const reminderHistory = layer?.querySelector('[data-user-personal-reminder-history]');
+    ${v2Section('Профессионалы',professionalSettings)}`;
+  const selection=host.querySelector('[name="notificationProfessional"]');
+  const contactHost=host.querySelector('[data-contact-notification-host]');
+  function mountSelected(){
+    if(!current()||!contactHost)return;
+    contactHost.replaceChildren();
+    const selected=contacts.find(row=>String(row.tenantId)===selection?.value);
+    if(!selected)return;
+    const target=document.createElement('div');contactHost.append(target);
+    void mountContactNotificationSettings(target,selected.tenantId);
+  }
+  selection?.addEventListener('change',mountSelected);
+  const reminderHistory = host.querySelector('[data-user-personal-reminder-history]');
   reminderHistory?.addEventListener('click', async (event) => {
     const target = event.target.closest('[data-user-reminder-notice]');
     if (!target || target.disabled || !current()) return;
@@ -1038,49 +1136,28 @@ async function openGlobalAccountControls(root, state) {
     } finally {
       if (current() && reminderHistory.isConnected) {
         reminderHistory.innerHTML = personalReminderHistoryMarkup();
-        syncPersonalReminderDot(document.querySelector('[data-user-h-notifications]'));
+        syncPersonalReminderDot(root.querySelector('[data-user-h-tab="chat"]'));
       }
     }
   });
 
-  layer?.querySelector('[data-account-notification-push]')?.addEventListener('change', async (event) => {
+
+  host.querySelector('[data-account-notification-push]')?.addEventListener('change',async event=>{
     if(!current())return;
-    const control = event.currentTarget;
-    control.disabled = true;
-    const status = layer.querySelector('[data-notification-status]');
-    if (status) status.textContent = 'Сохраняем…';
-    try {
-      if (control.checked) await enableWebPush();
+    const control=event.currentTarget;
+    control.disabled=true;
+    const status=control.closest('.app-notification-list')?.querySelector('[data-notification-status]');
+    if(status)status.textContent='Сохраняем…';
+    try{
+      if(control.checked)await enableWebPush();
       else await disableWebPush();
-      if (current()&&status) status.textContent = 'Сохранено.';
-    } catch (error) {
+      if(current()){if(status)status.textContent='Сохранено.';mountSelected();}
+    }catch(error){
       if(!current())return;
-      control.checked = !control.checked;
-      if (status) status.textContent = accountErrorMessage(error, 'Не удалось изменить Push');
-    } finally {
-      if(current())control.disabled = !pushSupported;
-    }
+      control.checked=!control.checked;
+      if(status)status.textContent=accountErrorMessage(error,'Не удалось изменить Push');
+    }finally{if(current())control.disabled=!pushSupported;}
   });
-
-  layer?.querySelector('[data-account-platform-document]')?.addEventListener('click', () => {
-    if (!current()||!platformDocument) return;
-    openDocumentViewer({
-      title: platformDocument.title || 'Условия использования учетной записи',
-      version: platformDocument.version || 1,
-      content: platformDocument.content ?? platformDocument.text ?? '',
-    });
-  });
-
-  layer?.querySelector('[data-account-platform-privacy]')?.addEventListener('click', () => {
-    if (!current()||!privacyPolicy) return;
-    openDocumentViewer({
-      title: privacyPolicy.title || 'Политика обработки персональных данных',
-      version: privacyPolicy.version || 1,
-      content: privacyPolicy.content ?? privacyPolicy.text ?? '',
-    });
-  });
-
-  return layer;
 }
 
 function confirmDeleteAccount(state, handlers) {
@@ -1119,7 +1196,7 @@ function renderGlobalProfile(root, state, handlers, { settings = false } = {}) {
   renderHShell(root, state, handlers, {
     title: 'Профиль',
     tools: [
-      accountControl('bell', 'Документы и уведомления', 'data-user-h-notifications'),
+      accountControl('documents', 'Документы', 'data-user-h-documents'),
       accountMenu('account', 'Действия профиля', [
         accountOption('password', 'Изменить пароль', { icon: 'key' }),
         accountOption('logout', 'Выйти', { icon: 'exit', danger: true }),
@@ -1133,10 +1210,7 @@ function renderGlobalProfile(root, state, handlers, { settings = false } = {}) {
       delete: () => confirmDeleteAccount(state, handlers),
     },
   });
-  const notifications = root.querySelector('[data-user-h-notifications]');
-  syncPersonalReminderDot(notifications);
-  void refreshPersonalReminders().then(() => syncPersonalReminderDot(notifications));
-  notifications?.addEventListener('click', () => void openGlobalAccountControls(document.body, state));
+  root.querySelector('[data-user-h-documents]')?.addEventListener('click', () => void openGlobalAccountDocuments(document.body, state));
   root.querySelector('[data-account-profile-card]')?.addEventListener('click', () => openProfileCardEditor(root, state, handlers));
   if (settings) root.querySelector('.user-h-tools [data-user-h-menu-toggle]')?.click();
 }
@@ -2582,7 +2656,7 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
   renderHShell(root, state, handlers, {
     title: relationshipTitle(relationship),
     showBack: false,
-    tools: accountControl('chat', 'Чат с профессионалом', 'data-contact-chat') + accountControl('bell', 'Уведомления и документы', 'data-contact-controls'),
+    tools: accountControl('chat', 'Чат с профессионалом', 'data-contact-chat') + accountControl('documents', 'Документы', 'data-contact-controls'),
     headerActions: `<div class="user-overview-actions user-contact-profile-actions" data-v2-q-cover-row>
       <span data-global-contact-record-slot hidden>${button('Записаться', {
         className: 'ui-button--header-action', data: 'data-global-contact-record',
@@ -2697,6 +2771,9 @@ export async function renderGlobalAccount(root, state, callbacks = {}) {
       mountShell:options=>renderHShell(root,state,handlers,options),
       control:accountControl,contactTitle:relationshipTitle,contactProfile:relationshipProfile,
       listQuery:accountListQuery,menuOption:accountOption,
+      chatMenu:`<div data-user-chat-menu>${accountMenu('more','Действия чата',accountOption('chat-notifications','Уведомления'))}</div>`,
+      openNotifications:()=>{state.accountTab='chat-notifications';return handlers.render();},
+      onListMounted:shell=>{const control=shell.querySelector('[data-user-chat-menu] [data-user-h-menu-toggle]');syncPersonalReminderDot(control);void refreshPersonalReminders().then(()=>syncPersonalReminderDot(control));},
       render:handlers.render,
     });
   }
