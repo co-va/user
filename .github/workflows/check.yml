@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - staging
-      - main
   pull_request:
     branches:
       - main
@@ -114,10 +113,10 @@ jobs:
           node scripts/ci/user-email-verification-smoke.mjs
           node scripts/ci/user-notification-settings-smoke.mjs
 
-      - name: Start new preview gateway for domain migration only
-        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
-        run: bash scripts/ci/user-preview-candidate.sh
-
-      - name: User browser login and expired session (PR and deployed main)
-        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+      # Staging Smoke already checks live Amvera HTTPS/HTML/JS/API on every
+      # push. Run the full live browser login/expired-session scenario at
+      # the PR gate, not simultaneously for the same SHA on push and PR.
+      # This retains both required real-service and Chromium protections.
+      - name: Live User browser login and expired session (PR gate)
+        if: github.event_name != 'push'
         run: node scripts/ci/user-runtime-smoke.mjs
