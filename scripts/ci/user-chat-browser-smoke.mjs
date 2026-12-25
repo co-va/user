@@ -10,7 +10,8 @@ const messages={a:[{id:'m-a',conversationId:'d-a',direction:'outbound',body:'Д�
   {id:'notification:fixture',direction:'system',kind:'notification',body:'Событие записи',createdAt:'2026-12-24T05:11:00Z',status:'delivered'},
   {id:'mail-fixture',direction:'outbound',channel:'EMAIL',body:'Письмо профессионала',createdAt:'2026-12-24T05:12:00Z',status:'sent'}],b:[]};
 let openedB=false,openedC=false,creates=0,sends=0,failC=false;
-const conversation=id=>({id:'d-'+id,type:'DIRECT',tenantId:id,lastMessageAt:messages[id].at(-1)?.createdAt||null,body:messages[id].at(-1)?.body||'',unreadCount:id==='a'?1:0});
+const unread=id=>(messages[id]||[]).filter(row=>row.direction==='outbound'&&row.channel!=='EMAIL'&&!row.readAt).length;
+const conversation=id=>({id:'d-'+id,type:'DIRECT',tenantId:id,lastMessageAt:messages[id].at(-1)?.createdAt||null,body:messages[id].at(-1)?.body||'',unreadCount:unread(id)});
 const head=readFileSync('index.html','utf8').split('</head>')[0]+'</head>';
 const fixture=head+`<body><main id="app" class="app-shell"><div id="user-content"></div></main>
 <script type="module">
@@ -29,6 +30,10 @@ const server=createServer(async(req,res)=>{
     if(req.headers.authorization!=='Bearer fixture')return json(res,{},401);
     if(path==='/api/account/contacts')return json(res,contacts);
     if(path==='/api/account/record-targets')return json(res,[]);
+    if(path==='/api/account/unread-summary'){
+      const byTenant=contacts.map(row=>({tenantId:row.tenantId,unreadCount:unread(row.tenantId)})).filter(row=>row.unreadCount);
+      return json(res,{total:byTenant.reduce((n,row)=>n+row.unreadCount,0),byTenant});
+    }
     const match=path.match(/^\/api\/account\/contacts\/([abc])(?:\/messenger\/(.*))?$/);
     if(!match)return json(res,[]);
     const [,id,route]=match;
@@ -44,7 +49,10 @@ const server=createServer(async(req,res)=>{
     }
     if(route==='direct'&&req.method==='POST'){assert.ok(id==='b'||id==='c');if(id==='b')openedB=true;else openedC=true;creates++;return json(res,conversation(id));}
     if(route==='conversations/d-'+id+'/messages'){
-      if(req.method==='GET')return json(res,messages[id]);
+      if(req.method==='GET'){
+        for(const row of messages[id])if(row.direction==='outbound'&&row.channel!=='EMAIL'&&!row.readAt)row.readAt='2026-12-24T05:30:00Z';
+        return json(res,messages[id]);
+      }
       if(req.method==='POST'){
         const chunks=[];for await(const chunk of req)chunks.push(chunk);
         const {body,attachments}=JSON.parse(Buffer.concat(chunks).toString());sends++;
@@ -69,6 +77,8 @@ try{
   const nav=page.getByRole('navigation',{name:'Меню'});
   const labels=()=>nav.locator('.user-h-control').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
   assert.deepEqual(await labels(),['Контакты','Обзор','Чат','История','Настройки']);
+  const badge=nav.locator('[data-user-chat-badge]');
+  await badge.getByText('1',{exact:true}).waitFor();
   await page.locator('[data-global-relationship="a"]').click();
   await page.locator('[data-contact-chat]').click();
   await page.getByText('Добрый день',{exact:true}).waitFor();
@@ -84,10 +94,14 @@ try{
   assert.equal(creates,0);
   await page.getByRole('button',{name:'Назад в контакт'}).click();
   await page.locator('[data-contact-chat]').waitFor();
+  await badge.waitFor({state:'hidden'});
+  for(let i=1;i<=3;i++)messages.a.push({id:'a-new-'+i,conversationId:'d-a',direction:'outbound',body:'Входящее '+i,createdAt:'2026-12-24T05:13:00Z',status:'sent'});
   await nav.getByRole('button',{name:'Чат',exact:true}).click();
   await page.locator('[data-user-chat-row]').waitFor();
   assert.equal(await page.locator('[data-user-chat-row]').count(),1,'Only started chats appear');
   assert.equal(creates,0,'Listing must not create empty chats');
+  await badge.getByText('3',{exact:true}).waitFor();
+  await page.locator('.user-chat-row.is-unread .list-entry__right small').getByText('3',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Фильтр',exact:true}).click();
   await page.getByRole('checkbox',{name:'Прочитанные',exact:true}).click();
   await page.getByText('Ничего не найдено',{exact:true}).waitFor();
@@ -133,7 +147,7 @@ try{
   await page.locator('[data-message-attachment-preview]').getByText('Документ.pdf').waitFor();
   await page.locator('[data-message-send]').click();
   await page.getByText('Сообщение для Марии',{exact:true}).waitFor();
-  assert.equal(sends,1);assert.equal(messages.a.length,3);assert.equal(messages.b.length,1);assert.equal(messages.b[0].attachments[0].name,'Документ.pdf');
+  assert.equal(sends,1);assert.equal(messages.a.length,6);assert.equal(messages.b.length,1);assert.equal(messages.b[0].attachments[0].name,'Документ.pdf');
   await page.getByRole('button',{name:'Назад в чат'}).click();
   await page.getByRole('searchbox',{name:'Поиск'}).fill('');
   await page.locator('[data-user-chat-row]').nth(1).waitFor();
@@ -172,6 +186,8 @@ try{
   // No Push or focus event is needed to receive a recent message in the list.
   messages.c.push({id:'m-c-live-1',conversationId:'d-c',direction:'outbound',body:'Ответ специалиста',createdAt:'2026-12-24T05:43:00Z',status:'sent'});
   await serviceRow.getByText('Ответ специалиста',{exact:true}).waitFor({timeout:18000});
+  await serviceRow.locator('.list-entry__right small').getByText('1',{exact:true}).waitFor();
+  await badge.getByText('4',{exact:true}).waitFor();
   failC=true;
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await page.getByText('Не удалось загрузить часть переписки. Повторяем…',{exact:true}).waitFor();
@@ -183,6 +199,8 @@ try{
   await page.getByText('Новое сообщение в открытом чате',{exact:true}).waitFor({timeout:12000});
   await page.getByRole('button',{name:'Назад в чат'}).click();
   await serviceRow.getByText('Новое сообщение в открытом чате',{exact:true}).waitFor();
+  await badge.getByText('3',{exact:true}).waitFor();
+  assert.equal(await serviceRow.locator('.list-entry__right small').count(),0);
   assert.equal(creates,2);assert.equal(sends,1);
   assert.deepEqual(errors,[]);
   console.log('PASS User Chat: actual contact and bottom-menu navigation, both modes, name/code search, one shared dialog, one send, 320/390/1280 layout; isolated test API');
