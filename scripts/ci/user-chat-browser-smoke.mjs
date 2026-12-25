@@ -364,10 +364,11 @@ try{
   assert.equal(await official.count(),1);assert.equal(await page.locator('[data-user-chat-row]').count(),0);
   assert.equal(supportReceipts.length,0,'List search never acknowledges support history');
   await page.getByRole('searchbox',{name:'Поиск'}).fill('');
+  const firstSupportReceipt=page.waitForResponse(r=>r.url().endsWith('/account/support/read')&&r.ok());
   await official.click();
   await page.getByText('Ответ поддержки',{exact:true}).waitFor();
   await page.locator('.message-bubble--system').getByText('Техническое уведомление',{exact:true}).waitFor();
-  await page.waitForResponse(r=>r.url().endsWith('/account/support/read')&&r.ok()).catch(()=>{});
+  await firstSupportReceipt;
   assert.deepEqual(supportReceipts,[['support-admin','support-system']],'Read only the received IDs actually loaded in this support thread');
 
   supportArchive.push({...supportMessage('support-old-unloaded','outbound','Старое обращение поддержки'),createdAt:'2020-01-01T10:00:00Z'});
