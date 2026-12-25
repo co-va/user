@@ -18,9 +18,9 @@ function conversationPath(tenantId, conversationId) {
   return endpoint(tenantId) + '/conversations/' + encodeURIComponent(id);
 }
 export function directConversation(rows) {
-  return list(rows).filter(item => item.type === 'DIRECT')
-    .sort((a,b) => (Date.parse(b.lastMessageAt)||0)-(Date.parse(a.lastMessageAt)||0)
-      || (Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0))[0] || null;
+  const dialogs = list(rows).filter(item => item.type === 'DIRECT');
+  if (dialogs.length > 1) throw new Error('Сервер вернул несколько прямых диалогов');
+  return dialogs[0] || null;
 }
 export async function getDirectConversation(tenantId) {
   const rows = await accountRequest(endpoint(tenantId) + '/conversations', { auth: true }, 'Не удалось открыть диалог');
@@ -34,7 +34,9 @@ export async function getDirectDialogSummary(tenantId) {
   if(!Array.isArray(rows))throw new Error('Сервер не подтвердил данные переписки');
   const pending=rows.filter(row=>row?.pendingDirect===true);
   if(pending.length>1||pending.some(row=>row.id!==null||row.type!=='DIRECT'||key(row.tenantId)!==key(tenantId)||!Number.isFinite(Date.parse(row.lastMessageAt))))throw new Error('Сервер не подтвердил историю');
-  return directConversation(rows.filter(row=>row?.pendingDirect!==true))||pending[0]||null;
+  const dialog=directConversation(rows.filter(row=>row?.pendingDirect!==true));
+  if(dialog&&pending.length)throw new Error('Сервер вернул противоречивое состояние диалога');
+  return dialog||pending[0]||null;
 }
 export async function openDirectConversation(tenantId) {
   const session=accountSession();
