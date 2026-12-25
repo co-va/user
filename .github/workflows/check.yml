@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - staging
+      - verification/platform-support-user-notifications-v2
   pull_request:
     branches:
       - main
