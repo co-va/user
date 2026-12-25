@@ -13,6 +13,7 @@ const messages={a:[{id:'m-a',conversationId:'d-a',direction:'outbound',body:'Д�
 const newProfessional={tenantId:'d',profile:{name:'Новый специалист',profession:'Стилист',phones:['+79991234567']},workplaces:[],programs:[],connected:false};
 let openedB=false,openedC=false,creates=0,sends=0,failC=false,adds=0,searches=0;
 const supportRows=[], supportArchive=[], supportPosts=[], supportReceipts=[];
+let supportUnavailable=false;
 const supportUnread=()=>[...supportRows,...supportArchive].filter(row=>row.direction!=='inbound'&&!row.readAt).length;
 const supportMessage=(id,direction,body,kind='message')=>({id,conversationId:'support',direction,kind,body,attachments:[],createdAt:new Date().toISOString(),channel:'IN_APP',status:'delivered'});
 const unread=id=>(messages[id]||[]).filter(row=>row.direction==='outbound'&&row.channel!=='EMAIL'&&!row.readAt).length;
@@ -38,6 +39,7 @@ const server=createServer(async(req,res)=>{
     if(path==='/api/account/platform-state')return json(res,{accepted:true,acceptedVersion:1,document:{key:'account-terms',title:'Условия',version:1,content:'Тестовые условия'}});
     if(path==='/api/account/email-verification/status')return json(res,{verified:true,email:'fixture@example.com'});
     if(path==='/api/account/contacts')return json(res,contacts);
+    if(supportUnavailable&&path.startsWith('/api/account/support'))return json(res,{message:'Поддержка временно недоступна'},404);
     if(path==='/api/account/support'){
       assert.equal(req.method,'GET');
       const last=supportRows.at(-1);
@@ -406,6 +408,15 @@ try{
     await linked.getByRole('button',{name:'Открыть чат поддержки'}).waitFor();
     assert.equal(await linked.locator('[data-user-support-row]').count(),1);
   }finally{await linked.close();}
+  supportUnavailable=true;
+  await page.getByRole('button',{name:'Назад в чат'}).click();
+  await official.getByText('Не удалось загрузить переписку',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Открыть чат с Мария'}).waitFor();
+  await official.click();
+  await page.getByText('Поддержка временно недоступна',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-message-composer]').isVisible(),false,'Never offer sends before support API confirms the dialogue');
+  assert.equal(await page.getByText('Сообщений пока нет',{exact:true}).count(),0,'An unavailable API is not an empty history');
+  assert.equal(supportPosts.length,1);
   assert.deepEqual(errors,[]);
   console.log('PASS User Support: first official dialogue without contacts, screenshots and native send, account-scoped reads/search, aggregated badge, push deep link, no professional leakage');
   console.log('PASS User Chat: actual contact and bottom-menu navigation, both modes, name/code search, one shared dialog, one send, 320/390/1280 layout; isolated test API');
