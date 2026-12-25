@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
-const base = process.env.USER_RUNTIME_BASE || 'https://user-volokovykh.msk1.amvera.tech/';
+const base = process.env.USER_RUNTIME_BASE || 'https://user-volokovykh.msk1.amvera.dev/';
+const candidatePort = process.env.USER_RUNTIME_CANDIDATE_PORT;
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 const maxAttempts = 4;
 
@@ -16,14 +17,33 @@ async function verifyRuntime() {
       }
     });
 
+    // During the one-time domain migration, keep the browser's real HTTPS
+    // origin and send only preview-host requests to the actual candidate nginx.
+    // Core API requests still go directly over the network, including CORS.
+    if (candidatePort) {
+      assert.equal(new URL(base).origin, 'https://user-volokovykh.msk1.amvera.dev');
+      assert.equal(candidatePort, '18080');
+      await page.route(new URL(base).origin + '/**', async (route) => {
+        const url = new URL(route.request().url());
+        const response = await route.fetch({
+          url: 'http://127.0.0.1:' + candidatePort + url.pathname + url.search,
+          headers: { ...route.request().headers(), host: url.host },
+          maxRedirects: 0,
+        });
+        await route.fulfill({ response });
+      });
+    }
     const response = await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 20_000 });
     assert.equal(response?.status(), 200, 'User HTML must return 200');
+    if (new URL(base).hostname.endsWith('.amvera.dev')) {
+      assert.equal(response.headers()['x-co-va-preview'], 'staging', 'Expected the staging preview gateway');
+    }
     await page.locator('[data-global-account-entry]').waitFor({ state: 'visible', timeout: 18_000 });
     assert.equal(await page.locator('.app-bootstrap').count(), 0, 'User must not remain on Loading');
     assert.equal(errors.length, 0, 'User bootstrap errors: ' + errors.join('; '));
     console.log('PASS: anonymous User runtime renders interactive login at ' + base);
 
-    if (new URL(base).hostname.endsWith('.amvera.tech')) {
+    if (new URL(base).hostname.endsWith('.amvera.dev')) {
       // This test actually runs in the preview browser and proves that
       // authenticated write routes reach the Core API, not preview's 405.
       const writeProbe = await page.evaluate(async () => {
@@ -86,7 +106,10 @@ async function verifyRuntime() {
     throw new Error(String(error?.message || error)
       + (errors.length ? '\nBrowser request failures: ' + errors.join('; ') : ''));
   } finally {
-    await page.close();
+    // All scenario assertions have run. Cancel only outstanding route callbacks
+    // during teardown, as Playwright recommends for closing an intercepted page.
+    try { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
+    finally { await page.close(); }
   }
 }
 

@@ -91,6 +91,7 @@ function createState(initial = {}) {
       ? new Date(`${journalDate}T12:00:00`)
       : null,
     accountTab: tab,
+    accountChatTargetTenantId: tab==='chat'?String(initial.tenantId||'').trim():'',
     accountSelectedContactTenantId: tab === 'contact-detail' ? String(initial.tenantId || '') : '',
   };
 }
@@ -165,6 +166,9 @@ function shellCallbacks(root, state) {
       root.accountJournalDispose = null;
       root.accountOverviewDispose?.();
       root.accountOverviewDispose = null;
+      root.accountChatDispose?.();
+      root.accountChatDispose = null;
+      delete state.accountChatTargetTenantId; delete state.accountChatContact; delete state.accountChatConversation; delete state.accountChatReturn; delete state.accountChatListQuery; delete state.accountChatContactQuery;
       root.accountRecordEvents?.abort();
       state.error = '';
       renderEntry(root, state);
@@ -251,6 +255,14 @@ async function renderHome(root, state) {
       void renderShell(root, state, shellCallbacks(root, state));
     }
   }, { signal: events.signal });
+  if(state.accountTab==='chat'&&state.accountChatTargetTenantId){
+    const target=state.accountChatTargetTenantId;
+    delete state.accountChatTargetTenantId;
+    const relationships=await loadRelationships(state).catch(()=>[]);
+    if(!root.isConnected||root.userRelationshipState!==state||!state.account)return;
+    const contact=relationships.find(row=>String(row.tenantId)===target);
+    if(contact){state.accountChatContact=contact;state.accountChatConversation=null;state.accountChatReturn='chat';state.accountTab='chat-thread';}
+  }
   if (state.accountTab === 'contacts' || state.accountTab === 'contact-detail') {
     await loadRelationships(state).catch(() => { state.relationshipsError = true; });
   }
@@ -540,6 +552,8 @@ export async function renderUser(root, initial = {}) {
   root.accountRecordEvents?.abort();
   root.accountOverviewDispose?.();
   root.accountOverviewDispose = null;
+  root.accountChatDispose?.();
+  root.accountChatDispose = null;
   root.userRelationshipState = state;
   if (!getAccountToken()) {
     renderEntry(root, state);

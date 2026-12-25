@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { resolveApiBase, resolveRuntimeEnvironment } from '../../core/environment.js';
 import path from 'node:path';
 import { ROOT, assert, read, textFiles, finish } from './guard-lib.mjs';
 
@@ -19,13 +20,17 @@ assert(environment.includes("export const USER_ORIGIN = 'https://user.va-tools.r
 assert(environment.includes('export const AMVERA_PREVIEW_API_BASE = PRODUCTION_API_BASE;'), 'User preview must use the Core CORS-authorized direct API, not read-only /api');
 assert(environment.includes("if (host.endsWith(AMVERA_SUFFIX)) return AMVERA_PREVIEW_API_BASE;"), 'Amvera preview must stay on preview API bridge');
 
+assert(resolveApiBase({ hostname: 'user-volokovykh.msk1.amvera.dev' }) === 'https://api.va-tools.ru', 'New User preview must call Core directly');
+assert(resolveRuntimeEnvironment({ hostname: 'user-volokovykh.msk1.amvera.dev' }) === 'staging', 'New User preview must remain staging');
+assert(resolveApiBase({ hostname: 'user.va-tools.ru' }) === 'https://api.va-tools.ru', 'Existing User production API must remain unchanged');
+
 const manifest = JSON.parse(read('manifest.webmanifest'));
 assert(manifest.start_url === '/', 'Installed User app must open root /');
 assert(manifest.scope === '/', 'Installed User app scope must remain /');
 
 const nginx = read('nginx.conf');
 assert(nginx.includes('server_name user.va-tools.ru _;'), 'Production User host missing');
-assert(nginx.includes('server_name ~^.+\\.amvera\\.tech$;'), 'Amvera staging preview host missing');
+assert(nginx.includes('server_name ~^.+\\.amvera\\.dev$;'), 'Amvera staging preview host missing');
 assert(nginx.includes("if ($request_method !~ ^(GET|HEAD)$) { return 405; }"), 'The obsolete local preview API bridge must remain read-only');
 assert(nginx.includes('proxy_pass https://api.va-tools.ru/;'), 'Legacy preview fallback bridge must not point to a different API');
 assert(nginx.includes('location = /api/account/login'), 'Preview login exception missing');

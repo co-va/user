@@ -1,0 +1,86 @@
+import { accountRequest, accountSession, assertAccountSession } from '../account/index.js';
+
+const key = (value) => String(value ?? '').trim();
+const endpoint = (tenantId) => {
+  const tenant = key(tenantId);
+  if (!tenant) throw new Error('Не указан контакт');
+  return '/account/contacts/' + encodeURIComponent(tenant) + '/messenger';
+};
+const list = (value) => {
+  if (!Array.isArray(value) || value.some(item => !item || typeof item !== 'object' || !key(item.id))) {
+    throw new Error('Сервер не подтвердил данные переписки');
+  }
+  return value;
+};
+function conversationPath(tenantId, conversationId) {
+  const id = key(conversationId);
+  if (!id) throw new Error('Не указан диалог');
+  return endpoint(tenantId) + '/conversations/' + encodeURIComponent(id);
+}
+export function directConversation(rows) {
+  return list(rows).filter(item => item.type === 'DIRECT')
+    .sort((a,b) => (Date.parse(b.lastMessageAt)||0)-(Date.parse(a.lastMessageAt)||0)
+      || (Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0))[0] || null;
+}
+export async function getDirectConversation(tenantId) {
+  const rows = await accountRequest(endpoint(tenantId) + '/conversations', { auth: true }, 'Не удалось открыть диалог');
+  return directConversation(rows);
+}
+// A verified service history without a direct conversation is a real
+// summary, not an invented conversation ID. Opening it explicitly creates
+// the canonical conversation through the same endpoint as a contact.
+export async function getDirectDialogSummary(tenantId) {
+  const rows=await accountRequest(endpoint(tenantId)+'/conversations?includeHistorySummary=true',{auth:true},'Не удалось загрузить диалог');
+  if(!Array.isArray(rows))throw new Error('Сервер не подтвердил данные переписки');
+  const pending=rows.filter(row=>row?.pendingDirect===true);
+  if(pending.length>1||pending.some(row=>row.id!==null||row.type!=='DIRECT'||key(row.tenantId)!==key(tenantId)||!Number.isFinite(Date.parse(row.lastMessageAt))))throw new Error('Сервер не подтвердил историю');
+  return directConversation(rows.filter(row=>row?.pendingDirect!==true))||pending[0]||null;
+}
+export async function openDirectConversation(tenantId) {
+  const session=accountSession();
+  const existing=await getDirectConversation(tenantId);
+  assertAccountSession(session);
+  if(existing)return existing;
+  const result=await accountRequest(endpoint(tenantId)+'/direct',{auth:true,method:'POST'},'Не удалось создать диалог');
+  if(!key(result?.id)||result.type!=='DIRECT'||key(result.tenantId)!==key(tenantId))throw new Error('Сервер не подтвердил диалог');
+  return result;
+}
+export async function getChatMessages(tenantId, conversationId) {
+  return list(await accountRequest(conversationPath(tenantId, conversationId) + '/messages?limit=1000',
+    { auth: true }, 'Не удалось загрузить сообщения'));
+}
+export async function searchChatMessages(tenantId, conversationId, query) {
+  const params=new URLSearchParams({conversationId:key(conversationId),q:key(query)});
+  if(!params.get('conversationId')||!params.get('q'))return [];
+  return list(await accountRequest(endpoint(tenantId)+'/search?'+params,{auth:true},'Не удалось выполнить поиск по переписке')).reverse();
+}
+export async function sendChatMessage(tenantId, conversationId, { body='', attachments=[] }={}) {
+  const result = await accountRequest(conversationPath(tenantId, conversationId) + '/messages',
+    { auth: true, method: 'POST', body: JSON.stringify({body,attachments}) }, 'Не удалось отправить сообщение');
+  if (!key(result?.id) || key(result?.conversationId) !== key(conversationId) || result.direction !== 'inbound') {
+    throw new Error('Сервер не подтвердил отправку сообщения. Проверьте переписку.');
+  }
+  return result;
+}
+export async function loadDirectDialogs(relationships, load = getDirectDialogSummary) {
+  const session = accountSession();
+  const unique = [...new Map(relationships.filter(row => key(row?.tenantId)).map(row => [key(row.tenantId),row])).values()];
+  const items = [], failed = [];
+  // Do not open arbitrary professionals or make a flood of parallel requests.
+  // The canonical list does not create conversations. Only actual history is listed.
+  for (let i=0;i<unique.length;i+=3) {
+    assertAccountSession(session);
+    await Promise.all(unique.slice(i,i+3).map(async relationship => {
+      try {
+        const conversation = await load(relationship.tenantId);
+        assertAccountSession(session);
+        if (conversation?.lastMessageAt) items.push({relationship,conversation});
+      } catch {
+        assertAccountSession(session);
+        failed.push(relationship.tenantId);
+      }
+    }));
+  }
+  items.sort((a,b) => (Date.parse(b.conversation.lastMessageAt)||0)-(Date.parse(a.conversation.lastMessageAt)||0));
+  return {items,failed};
+}

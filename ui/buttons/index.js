@@ -17,6 +17,7 @@ export function button(label, { className = '', data = '', type = 'button', aria
 // A single Compact control: one 28×28 invisible surface, icon varies by intent.
 // Compatibility helpers below never render their own markup or geometry.
 export const NOTIFICATION_BELL_PATH = '<path d="M18 8a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8Zm-8 12a2 2 0 0 0 4 0"/>';
+export const attachmentIcon = () => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8.5 12.5 6.2-6.2a3.2 3.2 0 0 1 4.5 4.5l-8.3 8.3a5 5 0 0 1-7.1-7.1l8.1-8.1"></path></svg>';
 export const notificationBellIcon = () => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NOTIFICATION_BELL_PATH}</svg>`;
 const COMPACT_ICONS = Object.freeze({
   add: '+',

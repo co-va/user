@@ -116,5 +116,6 @@ if (isPasswordResetLocation()) {
   installPasswordRecoveryRequest();
   installRecordRuntimeLoader();
   installRecordRefreshTriggers();
-  await renderUser();
+  const chatTenantId=new URLSearchParams(location.search).get('chat')?.trim();
+  await renderUser(chatTenantId?{tab:'chat',tenantId:chatTenantId}:{});
 }

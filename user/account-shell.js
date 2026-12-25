@@ -102,6 +102,8 @@ const ACCOUNT_ICONS = {
   key: '<circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-3-3 3-3"/>',
   exit: '<path d="M11 4H4v16h7m-1-8h11m-4-4 4 4-4 4"/>',
   trash: '<path d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
+  chat: '<path d="M12 4c-4.7 0-8 2.8-8 6.7 0 2.5 1.4 4.6 3.8 5.8L7.2 20l3.6-2.1c.4.1.8.1 1.2.1 4.7 0 8-2.8 8-7.3S16.7 4 12 4Z"/>',
+  add: '<path d="M12 5v14M5 12h14"/>',
   search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',
 };
 
@@ -178,13 +180,13 @@ function bindAccountMenus(root, actions) {
   });
 }
 
-function renderHShell(root, state, handlers, { title = '', body = '', tools = '', headerActions = '', home = false, showBack = true, backTab = 'home', menuActions = {} } = {}) {
+function renderHShell(root, state, handlers, { title = '', body = '', tools = '', headerActions = '', home = false, showBack = true, backTab = 'home', backLabel = '', navigation = true, menuActions = {} } = {}) {
   const photo = accountPhoto(state);
   const avatar = `<button type="button" class="user-h-avatar" data-user-h-tab="profile" aria-label="Профиль">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : accountIcon('profile')}</button>`;
   root.innerHTML = `<section class="v2-app user-h-shell" data-v2-app data-user-h-shell>
     <header class="user-h-header${headerActions ? ' user-h-header--two-rows' : ''}" data-v2-header>
       <div class="user-h-identity">
-        ${home ? avatar : showBack ? accountControl('back', backTab === 'contacts' ? 'Назад в контакты' : journalEnabled(state) ? 'Назад в журнал' : 'Назад в обзор', `data-user-h-tab="${backTab}"`) : ''}
+        ${home ? avatar : showBack ? accountControl('back', backLabel || (backTab === 'contacts' ? 'Назад в контакты' : journalEnabled(state) ? 'Назад в журнал' : 'Назад в обзор'), `data-user-h-tab="${backTab}"`) : ''}
         <h1>${escapeHtml(title || accountName(state))}</h1>
       </div>
       ${tools ? `<div class="user-h-tools">${tools}</div>` : ''}
@@ -193,7 +195,7 @@ function renderHShell(root, state, handlers, { title = '', body = '', tools = ''
     <div class="v2-y-host" data-v2-y-host hidden></div>
     <div class="v2-app__stage user-h-stage">
       <main class="user-h-body">${body}</main>
-      ${accountNavigation(state)}
+      ${navigation ? accountNavigation(state) : ''}
     </div>
   </section>`;
   root.querySelectorAll('[data-user-h-tab]').forEach((control) => control.addEventListener('click', () => {
@@ -219,11 +221,11 @@ function renderHShell(root, state, handlers, { title = '', body = '', tools = ''
 function accountNavigation(state) {
   const tab = (id, icon, label) => accountControl(icon, label,
     `data-user-h-tab="${id}"${(state.accountTab === id || (id === 'contacts' && state.accountTab === 'contact-detail')) ? ' aria-current="page"' : ''}`, { caption: true });
-  return `<nav class="user-h-navigation" aria-label="Меню">
+  return `<nav class="user-h-navigation" data-user-nav-count="${journalEnabled(state)?4:5}" aria-label="Меню">
     ${tab('contacts', 'contacts', 'Контакты')}
     ${journalEnabled(state)
-      ? tab('journal', 'calendar', 'Журнал')
-      : tab('home', 'overview', 'Обзор') + tab('history', 'history', 'История')}
+      ? tab('journal', 'calendar', 'Журнал') + tab('chat', 'chat', 'Чат')
+      : tab('home', 'overview', 'Обзор') + tab('chat', 'chat', 'Чат') + tab('history', 'history', 'История')}
     ${accountMenu('settings', 'Настройки', [
       accountOption('integrations', 'Интеграции'),
       accountOption('journal', 'Личный журнал', { checked: journalEnabled(state) }),
@@ -1155,9 +1157,9 @@ const HISTORY_SORT = [
   ['newest', 'Сначала новые'], ['oldest', 'Сначала старые'],
 ];
 
-function accountListQuery({ section, placeholder, status = '', hidden = false }) {
-  const label = section === 'contact' ? 'Поиск по имени, телефону или email'
-    : section === 'journal' ? 'Поиск в журнале' : 'Поиск в истории';
+function accountListQuery({ section, placeholder, status = '', hidden = false, aria = '' }) {
+  const label = aria || (section === 'contact' ? 'Поиск по имени, телефону или email'
+    : section === 'journal' ? 'Поиск в журнале' : 'Поиск в истории');
   return `<form class="user-account-query user-${section}-search" data-user-${section}-search role="search"${hidden ? ' hidden' : ''}>
     <div class="ui-header-query">
       ${searchField({ name: section === 'contact' ? 'accountContactSearch' : 'accountHistorySearch', placeholder, aria: label, data: `data-account-${section}-search` })}
@@ -2550,7 +2552,7 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
   renderHShell(root, state, handlers, {
     title: relationshipTitle(relationship),
     showBack: false,
-    tools: accountControl('bell', 'Уведомления и документы', 'data-contact-controls'),
+    tools: accountControl('chat', 'Чат с профессионалом', 'data-contact-chat') + accountControl('bell', 'Уведомления и документы', 'data-contact-controls'),
     headerActions: `<div class="user-overview-actions user-contact-profile-actions" data-v2-q-cover-row>
       <span data-global-contact-record-slot hidden>${button('Записаться', {
         className: 'ui-button--header-action', data: 'data-global-contact-record',
@@ -2568,6 +2570,14 @@ async function openGlobalContactDetail(root, state, handlers, found = null) {
   const host = screen.querySelector('[data-contact-detail-content]');
   screen.querySelector('[data-global-contact-record]').addEventListener('click', () => handlers.onStartRecord?.(tenantId));
   screen.querySelector('[data-contact-controls]').addEventListener('click', () => void openContactConsentX(state, handlers, relationship, screen));
+
+  screen.querySelector('[data-contact-chat]').addEventListener('click', () => {
+    state.accountChatContact = relationship;
+    state.accountChatConversation = null;
+    state.accountChatReturn = 'contact-detail';
+    state.accountTab = 'chat-thread';
+    void handlers.render();
+  });
 
   const recordAllowed = getContactRecordAllowed(tenantId);
   try {
@@ -2618,6 +2628,9 @@ export async function renderGlobalAccount(root, state, callbacks = {}) {
   disposeGlobalAccountJournal(root);
   root.accountOverviewDispose?.();
   root.accountOverviewDispose = null;
+  root.accountChatDispose?.();
+  root.accountChatDispose = null;
+  const chatRender= root.accountChatRenderSequence=(root.accountChatRenderSequence||0)+1;
 
   const handlers = {
     render: () => renderGlobalAccount(root, state, callbacks),
@@ -2645,6 +2658,18 @@ export async function renderGlobalAccount(root, state, callbacks = {}) {
   if (state.accountTab === 'history' || state.accountTab === 'journal') {
     state.accountTab = 'history';
     return renderGlobalJournal(root, state, handlers, { history: true });
+  }
+  if (['chat','chat-contacts','chat-thread'].includes(state.accountTab)) {
+    const tab=state.accountTab,session=accountSession();
+    const {renderUserChat}=await import('./chat.js');
+    assertAccountSession(session);
+    if(state.accountTab!==tab||!root.isConnected||root.accountChatRenderSequence!==chatRender)return;
+    return renderUserChat(root,state,{
+      mountShell:options=>renderHShell(root,state,handlers,options),
+      control:accountControl,contactTitle:relationshipTitle,contactProfile:relationshipProfile,
+      listQuery:accountListQuery,menuOption:accountOption,
+      render:handlers.render,
+    });
   }
   if (state.accountTab === 'contact-detail') return openGlobalContactDetail(root, state, handlers);
   if (state.accountTab === 'contacts') return renderGlobalContacts(root, state, handlers);
