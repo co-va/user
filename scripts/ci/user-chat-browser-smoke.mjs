@@ -12,9 +12,13 @@ const messages={a:[{id:'m-a',conversationId:'d-a',direction:'outbound',body:'Д�
   {id:'mail-fixture',direction:'outbound',channel:'EMAIL',body:'Письмо профессионала',createdAt:'2026-12-24T05:12:00Z',status:'sent'}],b:[]};
 const newProfessional={tenantId:'d',profile:{name:'Новый специалист',profession:'Стилист',phones:['+79991234567']},workplaces:[],programs:[],connected:false};
 let openedB=false,openedC=false,creates=0,sends=0,failC=false,adds=0,searches=0;
+const supportRows=[], supportArchive=[], supportPosts=[], supportReceipts=[];
+const supportUnread=()=>[...supportRows,...supportArchive].filter(row=>row.direction!=='inbound'&&!row.readAt).length;
+const supportMessage=(id,direction,body,kind='message')=>({id,conversationId:'support',direction,kind,body,attachments:[],createdAt:new Date().toISOString(),channel:'IN_APP',status:'delivered'});
 const unread=id=>(messages[id]||[]).filter(row=>row.direction==='outbound'&&row.channel!=='EMAIL'&&!row.readAt).length;
 const conversation=id=>({id:'d-'+id,type:'DIRECT',tenantId:id,lastMessageAt:messages[id].at(-1)?.createdAt||null,body:messages[id].at(-1)?.body||'',unreadCount:unread(id)});
-const head=readFileSync('index.html','utf8').split('</head>')[0]+'</head>';
+const appHtml=readFileSync('index.html','utf8');
+const head=appHtml.split('</head>')[0]+'</head>';
 const fixture=head+`<body><main id="app" class="app-shell"><div id="user-content"></div></main>
 <script type="module">
 window.__USER_API_BASE__='/api';localStorage.setItem('user.account.token','fixture');
@@ -26,11 +30,39 @@ await window.renderChatFixture();window.fixtureReady=true;
 </script></body></html>`;
 function json(res,value,status=200){res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(value));}
 const server=createServer(async(req,res)=>{
-  const path=new URL(req.url,'http://localhost').pathname;
-  if(path==='/'){res.writeHead(200,{'Content-Type':'text/html'}).end(fixture);return;}
+  const url=new URL(req.url,'http://localhost'),path=url.pathname;
+  if(path==='/'){res.writeHead(200,{'Content-Type':'text/html'}).end(url.searchParams.get('support')==='1'?appHtml:fixture);return;}
   if(path.startsWith('/api/')){
     if(req.headers.authorization!=='Bearer fixture')return json(res,{},401);
+    if(path==='/api/account/me')return json(res,{id:'fixture',name:'Тест',email:'fixture@example.com',phone:'+79995550000'});
+    if(path==='/api/account/platform-state')return json(res,{accepted:true,acceptedVersion:1,document:{key:'account-terms',title:'Условия',version:1}});
+    if(path==='/api/account/email-verification/status')return json(res,{verified:true,email:'fixture@example.com'});
     if(path==='/api/account/contacts')return json(res,contacts);
+    if(path==='/api/account/support'){
+      assert.equal(req.method,'GET');
+      const last=supportRows.at(-1);
+      return json(res,{id:'support',title:'Поддержка',body:last?.body||'',lastMessageAt:last?.createdAt||null,unreadCount:supportUnread()});
+    }
+    if(path==='/api/account/support/messages'){
+      if(req.method==='GET'){
+        const q=url.searchParams.get('q');
+        return json(res,q?[...supportArchive,...supportRows].filter(row=>row.body.includes(q)):supportRows);
+      }
+      if(req.method==='POST'){
+        const chunks=[];for await(const chunk of req)chunks.push(chunk);
+        const body=JSON.parse(Buffer.concat(chunks).toString());supportPosts.push(body);
+        const row={...supportMessage('support-own-'+supportPosts.length,'inbound',body.body),attachments:body.attachments};
+        supportRows.push(row);return json(res,row);
+      }
+    }
+    if(path==='/api/account/support/read'){
+      assert.equal(req.method,'POST');
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      const {messageIds}=JSON.parse(Buffer.concat(chunks).toString());supportReceipts.push(messageIds);
+      for(const row of supportRows)if(messageIds.includes(row.id)&&row.direction!=='inbound')row.readAt='2026-12-25T05:30:00Z';
+      return json(res,{unreadCount:supportUnread()});
+    }
+    if(path.startsWith('/api/account/contacts/support'))assert.fail('Support must never use a tenant contact route');
     if(path==='/api/account/record-targets')return json(res,[]);
     if(path==='/api/account/contacts/search'){
       searches++;return json(res,[newProfessional]);
@@ -40,7 +72,7 @@ const server=createServer(async(req,res)=>{
     }
     if(path==='/api/account/unread-summary'){
       const byTenant=contacts.map(row=>({tenantId:row.tenantId,unreadCount:unread(row.tenantId)})).filter(row=>row.unreadCount);
-      return json(res,{total:byTenant.reduce((n,row)=>n+row.unreadCount,0),byTenant});
+      return json(res,{total:byTenant.reduce((n,row)=>n+row.unreadCount,0)+supportUnread(),supportUnreadCount:supportUnread(),byTenant});
     }
     const match=path.match(/^\/api\/account\/contacts\/([abcd])(?:\/messenger\/(.*))?$/);
     if(!match)return json(res,[]);
@@ -297,6 +329,83 @@ try{
   await badge.filter({hasText:/^3$/}).waitFor();
   assert.equal(await serviceRow.locator('.list-entry__right small').count(),0);
   assert.equal(creates,2);assert.equal(sends,1);
+  const official=page.getByRole('button',{name:'Открыть чат поддержки'});
+  await official.getByText('Напишите в поддержку').waitFor();
+  assert.equal(await official.count(),1);
+  assert.equal(await page.locator('[data-user-support-row]').evaluate(row=>row===row.parentElement.firstElementChild),true,'Official support remains first independently of sorting');
+  assert.equal(supportPosts.length,0);assert.equal(supportReceipts.length,0);
+
+  const savedContacts=contacts.splice(0);
+  await page.evaluate(async()=>{window.testState.relationships=[];await window.renderChatFixture();});
+  await official.getByText('Напишите в поддержку').waitFor();
+  assert.equal(await page.locator('[data-user-chat-row]').count(),0,'Support appears even without any linked professional');
+  await official.click();
+  await page.getByRole('heading',{name:'Поддержка',exact:true}).waitFor();
+  await page.getByText('Сообщений пока нет',{exact:true}).waitFor();
+  assert.equal(supportPosts.length,0);assert.equal(supportReceipts.length,0);
+  assert.equal(await page.locator('.user-chat-avatar').count(),0);
+  await page.locator('[data-message-composer] textarea').fill('Нужна помощь');
+  await page.locator('[data-message-attachment-input]').setInputFiles({name:'Скриншот.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0BsAAAAASUVORK5CYII=','base64')});
+  await page.getByText('Скриншот.png',{exact:true}).waitFor();
+  await page.locator('[data-message-send]').click();
+  await page.getByText('Нужна помощь',{exact:true}).waitFor();
+  assert.equal(supportPosts.length,1);assert.equal(supportPosts[0].attachments[0].name,'Скриншот.png');
+  assert.equal(supportRows.length,1);assert.equal(creates,2);assert.equal(sends,1);
+  await page.getByRole('button',{name:'Назад в чат'}).click();
+  await official.getByText('Нужна помощь',{exact:true}).waitFor();
+  contacts.push(...savedContacts);
+  supportRows.push(supportMessage('support-admin','outbound','Ответ поддержки'),supportMessage('support-system','system','Техническое уведомление','notification'));
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await official.getByText('Техническое уведомление',{exact:true}).waitFor({timeout:18000});
+  await official.locator('.list-entry__right small').filter({hasText:/^2$/}).waitFor();
+  await badge.filter({hasText:/^5$/}).waitFor();
+  assert.equal(supportReceipts.length,0,'List preview never acknowledges support history');
+  await page.getByRole('searchbox',{name:'Поиск'}).fill('Поддержка');
+  assert.equal(await official.count(),1);assert.equal(await page.locator('[data-user-chat-row]').count(),0);
+  assert.equal(supportReceipts.length,0,'List search never acknowledges support history');
+  await page.getByRole('searchbox',{name:'Поиск'}).fill('');
+  await official.click();
+  await page.getByText('Ответ поддержки',{exact:true}).waitFor();
+  await page.locator('.message-bubble--system').getByText('Техническое уведомление',{exact:true}).waitFor();
+  await page.waitForResponse(r=>r.url().endsWith('/account/support/read')&&r.ok()).catch(()=>{});
+  assert.deepEqual(supportReceipts,[['support-admin','support-system']],'Read only the received IDs actually loaded in this support thread');
+
+  supportArchive.push({...supportMessage('support-old-unloaded','outbound','Старое обращение поддержки'),createdAt:'2020-01-01T10:00:00Z'});
+  await page.getByRole('button',{name:'Поиск по переписке'}).click();
+  await page.locator('.user-chat-thread-search input').fill('Старое обращение');
+  await page.getByText('Старое обращение поддержки',{exact:true}).waitFor();
+  assert.equal(supportReceipts.length,1,'Server-side search is read-only');
+  supportRows.push(supportMessage('support-live','outbound','Новое сообщение поддержки'));
+  const polled=page.waitForResponse(r=>r.url().includes('/account/support/messages?limit=300')&&!r.url().includes('&q=')&&r.request().method()==='GET'&&r.ok());
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await polled;
+  assert.equal(supportReceipts.length,1,'Ordinary history polling while search is active does not mark unshown messages read');
+  const readLatest=page.waitForResponse(r=>r.url().endsWith('/account/support/read')&&r.ok());
+  await page.getByRole('button',{name:'Поиск по переписке'}).click();
+  await page.getByText('Новое сообщение поддержки',{exact:true}).waitFor();
+  await readLatest;
+  assert.deepEqual(supportReceipts.at(-1),['support-live']);
+  await page.getByRole('button',{name:'Назад в чат'}).click();
+  await official.locator('.list-entry__right small').filter({hasText:/^1$/}).waitFor();
+  await badge.filter({hasText:/^4$/}).waitFor();
+  await page.getByRole('button',{name:'Открыть чат с Мария'}).click();
+  await page.getByText('Сообщение для Марии',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Нужна помощь',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Ответ поддержки',{exact:true}).count(),0,'Professional thread cannot expose support data');
+  assert.equal(creates,2);assert.equal(sends,1);assert.equal(supportPosts.length,1);
+
+  const linked=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
+  try{
+    await linked.addInitScript(()=>{window.__USER_API_BASE__='/api';localStorage.setItem('user.account.token','fixture');});
+    await linked.goto('http://127.0.0.1:'+server.address().port+'/?support=1');
+    await linked.getByRole('heading',{name:'Поддержка',exact:true}).waitFor({timeout:15000});
+    await linked.getByText('Новое сообщение поддержки',{exact:true}).waitFor();
+    assert.equal(await linked.getByText('Сообщение для Марии',{exact:true}).count(),0);
+    await linked.getByRole('button',{name:'Назад в чат'}).click();
+    await linked.getByRole('button',{name:'Открыть чат поддержки'}).waitFor();
+    assert.equal(await linked.locator('[data-user-support-row]').count(),1);
+  }finally{await linked.close();}
   assert.deepEqual(errors,[]);
+  console.log('PASS User Support: first official dialogue without contacts, screenshots and native send, account-scoped reads/search, aggregated badge, push deep link, no professional leakage');
   console.log('PASS User Chat: actual contact and bottom-menu navigation, both modes, name/code search, one shared dialog, one send, 320/390/1280 layout; isolated test API');
 }finally{await browser.close();await new Promise(r=>server.close(r));}
