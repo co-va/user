@@ -31,7 +31,7 @@ jobs:
           node-version: '22'
       - name: Verify the staging preview against this staging commit
         env:
-          USER_PREVIEW_BASE: https://user-volokovykh.msk1.amvera.tech
+          USER_PREVIEW_BASE: https://user-volokovykh.msk1.amvera.dev
         run: node scripts/ci/staging-asset-integrity.mjs
       - name: Check out the actual production source revision
         uses: actions/checkout@v4

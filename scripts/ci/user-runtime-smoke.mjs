@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
-const base = process.env.USER_RUNTIME_BASE || 'https://user-volokovykh.msk1.amvera.tech/';
+const base = process.env.USER_RUNTIME_BASE || 'https://user-volokovykh.msk1.amvera.dev/';
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 const maxAttempts = 4;
 
@@ -23,7 +23,7 @@ async function verifyRuntime() {
     assert.equal(errors.length, 0, 'User bootstrap errors: ' + errors.join('; '));
     console.log('PASS: anonymous User runtime renders interactive login at ' + base);
 
-    if (new URL(base).hostname.endsWith('.amvera.tech')) {
+    if (new URL(base).hostname.endsWith('.amvera.dev')) {
       // This test actually runs in the preview browser and proves that
       // authenticated write routes reach the Core API, not preview's 405.
       const writeProbe = await page.evaluate(async () => {

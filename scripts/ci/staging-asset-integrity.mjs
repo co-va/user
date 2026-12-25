@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir, access } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
-const base = (process.env.USER_PREVIEW_BASE || 'https://user-volokovykh.msk1.amvera.tech').replace(/\/$/, '');
+const base = (process.env.USER_PREVIEW_BASE || 'https://user-volokovykh.msk1.amvera.dev').replace(/\/$/, '');
 const built = await access('dist/index.html').then(() => true).catch(() => false);
 const prefix = built ? 'dist/' : '';
 const html = (await readFile(prefix + 'index.html')).toString('utf8');
