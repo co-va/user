@@ -48,6 +48,7 @@ export async function renderUserChat(root,state,{
   const menuActions=Object.create(null);
   mountShell({
     title:thread?contactTitle(selected):'Чат',
+    identityPhoto:thread?contactProfile(selected):null,
     showBack:thread,
     backTab:thread?(state.accountChatReturn||'chat'):'chat',
     backLabel:thread&&state.accountChatReturn==='contact-detail'?'Назад в контакт':'Назад в чат',
