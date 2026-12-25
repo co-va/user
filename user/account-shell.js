@@ -1481,6 +1481,12 @@ function openFoundProfessional(root, state, handlers, relationship) {
       root.querySelector('[data-account-contact-list]')?.userContactSearchRefresh?.();
       control.textContent = 'Добавлено';
       await refreshRelationships(state).catch(() => []);
+      if(state.accountTab==='chat-contacts'&&layer.isConnected){
+        layer.v2Close?.();
+        state.accountTab='chat';
+        void handlers.render();
+        return;
+      }
       root.querySelector('[data-account-contact-list]')?.userContactSearchRefresh?.();
     } catch (error) {
       control.disabled = false;
@@ -1522,10 +1528,14 @@ function openFoundProfessional(root, state, handlers, relationship) {
 }
 
 async function renderGlobalContacts(root, state, handlers) {
+  const mode=state.accountTab, discovery=mode==='chat-contacts';
   const menuActions = Object.create(null);
   renderHShell(root, state, handlers, {
-    title: 'Контакты',
-    showBack: false,
+    title: discovery?'Найти профессионала':'Контакты',
+    showBack: discovery,
+    backTab: 'chat',
+    backLabel: 'Назад в чат',
+    navigation: !discovery,
     menuActions,
     body: `${accountListQuery({
       section: 'contact',
@@ -1548,8 +1558,8 @@ async function renderGlobalContacts(root, state, handlers) {
   const filterPanel = form.querySelector('[data-user-contact-filter] [data-user-h-dropdown]');
   const sortPanel = form.querySelector('[data-user-contact-sort] [data-user-h-dropdown]');
   const collator = new Intl.Collator('ru', { sensitivity: 'base' });
-  let profession = state.contactSearchProfession || '';
-  let sort = state.contactSearchSort || '';
+  let profession = discovery?'':state.contactSearchProfession || '';
+  let sort = discovery?'':state.contactSearchSort || '';
   let directoryResultPhone = '';
   let directoryResult = null;
 
@@ -1567,14 +1577,14 @@ async function renderGlobalContacts(root, state, handlers) {
     }
     filterPanel.innerHTML = ['', ...professions].map((value, index) => {
       const id = 'profession-' + index;
-      menuActions[id] = () => { state.contactSearchProfession = profession = value; update({ immediate: true }); };
+      menuActions[id] = () => { profession=value;if(!discovery)state.contactSearchProfession=value;update({ immediate: true }); };
       return accountOption(id, value || 'Все профессии', { checked: value === profession });
     }).join('');
     sortPanel.innerHTML = [
       ['', 'По умолчанию'], ['asc', 'Имя: от А до Я'], ['desc', 'Имя: от Я до А'],
     ].map(([value, label], index) => {
       const id = 'sort-' + index;
-      menuActions[id] = () => { state.contactSearchSort = sort = value; update({ immediate: true }); };
+      menuActions[id] = () => { sort=value;if(!discovery)state.contactSearchSort=value;update({ immediate: true }); };
       return accountOption(id, label, { checked: value === sort });
     }).join('');
     form.querySelector('[data-user-contact-filter] [data-user-h-menu-toggle]').classList.toggle('is-active', Boolean(profession));
@@ -1617,7 +1627,7 @@ async function renderGlobalContacts(root, state, handlers) {
     }
     try {
       const result = await pending;
-      if (version !== revision || !host.isConnected || state.accountTab !== 'contacts') return;
+      if (version !== revision || !host.isConnected || state.accountTab !== mode) return;
       const seen = new Set();
       directoryResultPhone = phone;
       directoryResult = (Array.isArray(result) ? result : []).filter((item) => {
@@ -1626,9 +1636,13 @@ async function renderGlobalContacts(root, state, handlers) {
         seen.add(id);
         return true;
       });
+      if(discovery&&directoryResult.some(item=>item.connected||state.relationships?.some(r=>r.tenantId===item.tenantId))){
+        directoryResult=directoryResult.filter(item=>!item.connected&&!state.relationships?.some(r=>r.tenantId===item.tenantId));
+        if(!directoryResult.length){host.replaceChildren();announce('Этот профессионал уже есть в списке чата.');return;}
+      }
       showDirectory(directoryResult);
     } catch (error) {
-      if (version !== revision || !host.isConnected || state.accountTab !== 'contacts') return;
+      if (version !== revision || !host.isConnected || state.accountTab !== mode) return;
       announce(accountErrorMessage(error, 'Не удалось выполнить поиск. Попробуйте ещё раз.'));
     }
   }
@@ -1646,7 +1660,16 @@ async function renderGlobalContacts(root, state, handlers) {
       announce(state.relationshipsError ? 'Не удалось загрузить контакты. Откройте раздел ещё раз.' : 'Загружаем контакты…');
       return;
     }
+    if(discovery&&!value){
+      host.innerHTML=emptyState('Поиск профессионала','Введите полный номер телефона специалиста.');
+      return;
+    }
     const local = relationships.filter((item) => displayContactMatches(item, value));
+    if(discovery&&local.length){
+      host.replaceChildren();
+      announce('Этот профессионал уже есть в списке чата.');
+      return;
+    }
     if (local.length) {
       const visible = visibleContacts(local);
       if (visible.length) showCards(visible);
@@ -1671,7 +1694,7 @@ async function renderGlobalContacts(root, state, handlers) {
     announce('Ищем специалиста…');
     if (immediate) void findDirectory(phone, version);
     else timer = setTimeout(() => {
-      if (version === revision && host.isConnected && state.accountTab === 'contacts') void findDirectory(phone, version);
+      if (version === revision && host.isConnected && state.accountTab === mode) void findDirectory(phone, version);
     }, 500);
   }
 
@@ -2664,7 +2687,8 @@ export async function renderGlobalAccount(root, state, callbacks = {}) {
     state.accountTab = 'history';
     return renderGlobalJournal(root, state, handlers, { history: true });
   }
-  if (['chat','chat-contacts','chat-thread'].includes(state.accountTab)) {
+  if (state.accountTab==='chat-contacts')return renderGlobalContacts(root,state,handlers);
+  if (['chat','chat-thread'].includes(state.accountTab)) {
     if(!root.isConnected)return;
     return renderUserChat(root,state,{
       mountShell:options=>renderHShell(root,state,handlers,options),
