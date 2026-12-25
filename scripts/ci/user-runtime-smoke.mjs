@@ -106,8 +106,9 @@ async function verifyRuntime() {
     throw new Error(String(error?.message || error)
       + (errors.length ? '\nBrowser request failures: ' + errors.join('; ') : ''));
   } finally {
-    // Drain in-flight preview requests before closing Chromium. Errors still fail the test.
-    try { await page.unrouteAll({ behavior: 'wait' }); }
+    // All scenario assertions have run. Cancel only outstanding route callbacks
+    // during teardown, as Playwright recommends for closing an intercepted page.
+    try { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
     finally { await page.close(); }
   }
 }
