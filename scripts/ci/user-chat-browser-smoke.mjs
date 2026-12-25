@@ -13,7 +13,8 @@ const messages={a:[{id:'m-a',conversationId:'d-a',direction:'outbound',body:'Д�
 const newProfessional={tenantId:'d',profile:{name:'Новый специалист',profession:'Стилист',phones:['+79991234567']},workplaces:[],programs:[],connected:false};
 let openedB=false,openedC=false,creates=0,sends=0,failC=false,adds=0,searches=0;
 const supportRows=[], supportArchive=[], supportPosts=[], supportReceipts=[];
-let supportUnavailable=false;
+let supportUnavailable=false,loseSupportResponse=true;
+const supportByClientId=new Map();
 const supportUnread=()=>[...supportRows,...supportArchive].filter(row=>row.direction!=='inbound'&&!row.readAt).length;
 const supportMessage=(id,direction,body,kind='message')=>({id,conversationId:'support',direction,kind,body,attachments:[],createdAt:new Date().toISOString(),channel:'IN_APP',status:'delivered'});
 const unread=id=>(messages[id]||[]).filter(row=>row.direction==='outbound'&&row.channel!=='EMAIL'&&!row.readAt).length;
@@ -53,8 +54,12 @@ const server=createServer(async(req,res)=>{
       if(req.method==='POST'){
         const chunks=[];for await(const chunk of req)chunks.push(chunk);
         const body=JSON.parse(Buffer.concat(chunks).toString());supportPosts.push(body);
+        assert.match(body.clientMessageId,/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+        if(supportByClientId.has(body.clientMessageId))return json(res,supportByClientId.get(body.clientMessageId));
         const row={...supportMessage('support-own-'+supportPosts.length,'inbound',body.body),attachments:body.attachments};
-        supportRows.push(row);return json(res,row);
+        supportRows.push(row);supportByClientId.set(body.clientMessageId,row);
+        if(loseSupportResponse){loseSupportResponse=false;return json(res,{message:'Ответ отправки потерян'},503);}
+        return json(res,row);
       }
     }
     if(path==='/api/account/support/read'){
@@ -361,8 +366,13 @@ try{
   await page.locator('[data-message-attachment-input]').setInputFiles({name:'Скриншот.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0BsAAAAASUVORK5CYII=','base64')});
   await page.getByText('Скриншот.png',{exact:true}).waitFor();
   await page.locator('[data-message-send]').click();
+  await page.getByText('Ответ отправки потерян',{exact:true}).waitFor();
+  assert.equal(supportPosts.length,1);assert.equal(supportRows.length,1);
+  assert.equal(await page.locator('[data-message-composer] textarea').inputValue(),'Нужна помощь');
+  await page.locator('[data-message-send]').click();
   await page.getByText('Нужна помощь',{exact:true}).waitFor();
-  assert.equal(supportPosts.length,1);assert.equal(supportPosts[0].attachments[0].name,'Скриншот.png');
+  assert.equal(supportPosts.length,2);assert.deepEqual(supportPosts[1],supportPosts[0],'Ambiguous send retry must retain the exact client ID and attachment payload');
+  assert.equal(supportPosts[0].attachments[0].name,'Скриншот.png');
   assert.equal(supportRows.length,1);assert.equal(creates,2);assert.equal(sends,1);
   await page.getByRole('button',{name:'Назад в чат'}).click();
   await official.getByText('Нужна помощь',{exact:true}).waitFor();
@@ -406,7 +416,7 @@ try{
   await page.getByText('Сообщение для Марии',{exact:true}).waitFor();
   assert.equal(await page.getByText('Нужна помощь',{exact:true}).count(),0);
   assert.equal(await page.getByText('Ответ поддержки',{exact:true}).count(),0,'Professional thread cannot expose support data');
-  assert.equal(creates,2);assert.equal(sends,1);assert.equal(supportPosts.length,1);
+  assert.equal(creates,2);assert.equal(sends,1);assert.equal(supportPosts.length,2);
 
   const linked=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
   try{
