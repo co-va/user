@@ -371,7 +371,7 @@ export async function renderUserChat(root,state,{
     if(!valid()||sending||(!support&&!conversation)||form.dataset.attachmentsLoading==='true')return;
     const rawBody=input.value,body=rawBody.trim(),attachments=getAttachments();
     if(!body&&!attachments.length)return;
-    if(attachments.some(file=>support?!SUPPORT_ATTACHMENT_TYPES.includes(String(file.type).toLowerCase()):!(/^(image|video)\\//i.test(String(file.type)))&&String(file.type).toLowerCase()!=='application/pdf')) {setError(support?'Для поддержки доступны PNG, JPEG, WebP, GIF, PDF, MP4, MOV и WebM.':'Можно прикрепить фото, видео или PDF.');return;}
+    if(attachments.some(file=>support?!SUPPORT_ATTACHMENT_TYPES.includes(String(file.type).toLowerCase()):!(/^(image|video)\//i.test(String(file.type)))&&String(file.type).toLowerCase()!=='application/pdf')) {setError(support?'Для поддержки доступны PNG, JPEG, WebP, GIF, PDF, MP4, MOV и WebM.':'Можно прикрепить фото, видео или PDF.');return;}
     generation++;sendError=false;
     if(support){
       const draft=JSON.stringify({body,attachments});
