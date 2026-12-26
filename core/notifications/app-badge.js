@@ -12,11 +12,17 @@ function stateTotal(key) {
 }
 
 export function getApplicationBadgeCount() {
-  const chat = Math.max(stateTotal(CHAT_UNREAD_KEY), stateTotal(ACCOUNT_UNREAD_KEY));
-  return chat + stateTotal(SERVICE_UNSEEN_KEY);
+  return getChatUnreadCount() + stateTotal(SERVICE_UNSEEN_KEY);
 }
 
+export function getChatUnreadCount() { return stateTotal(ACCOUNT_UNREAD_KEY); }
+
 export function syncApplicationBadge() {
+  const unread=getChatUnreadCount();
+  if(typeof document!=='undefined') document.querySelectorAll('[data-user-chat-badge]').forEach(node=>{
+    node.hidden=unread===0;
+    node.textContent=unread>99?'99+':String(unread);
+  });
   if (typeof navigator === 'undefined') return getApplicationBadgeCount();
   const total = getApplicationBadgeCount();
   if (total > 0 && typeof navigator.setAppBadge === 'function') {
@@ -29,7 +35,7 @@ export function syncApplicationBadge() {
 
 export function publishChatUnreadCount(value) {
   const total = count(value);
-  if (typeof globalThis !== 'undefined') globalThis[CHAT_UNREAD_KEY] = { total };
+  if (typeof globalThis !== 'undefined') globalThis[ACCOUNT_UNREAD_KEY] = { total };
   syncApplicationBadge();
   return total;
 }

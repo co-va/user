@@ -128,7 +128,9 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
   outline-offset: -2px;
 }
 .user-h-navigation .user-h-control[aria-current="page"] { background: rgba(255,255,255,.09); }
-.user-h-navigation .user-h-control { width: 100%; flex-direction: column; font-size: 12px; text-align: center; padding-inline: 3px; }
+.user-h-navigation .user-h-control { position: relative; width: 100%; flex-direction: column; font-size: 12px; text-align: center; padding-inline: 3px; }
+.user-h-navigation .v2-header__badge { top: 0; right: 4px; }
+.user-h-navigation .v2-header__badge[hidden] { display: none; }
 .user-h-avatar {
   width: 48px;
   height: 48px;

@@ -1,6 +1,7 @@
 import { accountRequest, accountSession, assertAccountSession } from '../account/index.js';
 import { createAccountCacheScope } from '../account/session-cache.js';
 import { publishServiceUnseen } from './app-badge.js';
+import { refreshChatUnread } from '../chat/api.js';
 
 const SERVICE_UNSEEN_KEY = '__VA_TOOLS_SERVICE_UNSEEN__';
 const SERVICE_UNSEEN_ROLLOUT_AT = Date.parse('2026-10-29T17:20:31.000Z');
@@ -250,8 +251,9 @@ export function startServiceUnseenRuntime() {
 
   const onRefresh = () => void refreshServiceUnseen();
   const onFocus = () => {
-    if (!document.hidden) void refreshServiceUnseen();
+    if (!document.hidden) {void refreshServiceUnseen();void refreshChatUnread();}
   };
+  const onPush = (event)=>{if(event.data?.type==='va-tools:push-unread')onFocus();};
   const onClick = (event) => {
     const row = event.target.closest?.('[data-journal-list-record],[data-user-journal-record]');
     if (!row || !unseenForRow(row)) return;
@@ -265,11 +267,10 @@ export function startServiceUnseenRuntime() {
   window.addEventListener('focus', onFocus);
   document.addEventListener('visibilitychange', onFocus);
   document.addEventListener('click', onClick, true);
+  navigator.serviceWorker?.addEventListener('message',onPush);
 
-  void refreshServiceUnseen();
-  const interval = window.setInterval(() => {
-    if (!document.hidden) void refreshServiceUnseen();
-  }, REFRESH_INTERVAL_MS);
+  onFocus();
+  const interval = window.setInterval(onFocus, REFRESH_INTERVAL_MS);
 
   return () => {
     disposed = true;
@@ -280,6 +281,7 @@ export function startServiceUnseenRuntime() {
     window.removeEventListener('focus', onFocus);
     document.removeEventListener('visibilitychange', onFocus);
     document.removeEventListener('click', onClick, true);
+    navigator.serviceWorker?.removeEventListener('message',onPush);
     initialized = false;
   };
 }

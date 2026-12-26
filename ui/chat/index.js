@@ -145,10 +145,11 @@ export function bindMessageActivation(node, onActivate, { delay = 480 } = {}) {
   };
 }
 
-async function fileAttachment(file) {
+async function fileAttachment(file, allowedTypes = null) {
   if (!(file instanceof File)) return null;
-  if (!/^(image|video)\//i.test(file.type || '') && String(file.type || '').toLowerCase() !== 'application/pdf') {
-    throw new Error('Можно прикрепить фото, видео или PDF');
+  const type=String(file.type||'').toLowerCase();
+  if(allowedTypes?!allowedTypes.includes(type):! /^(image|video)\//i.test(type)&&type!=='application/pdf'){
+    throw new Error(allowedTypes?'Для поддержки доступны PNG, JPEG, WebP, GIF, PDF, MP4, MOV и WebM':'Можно прикрепить фото, видео или PDF');
   }
   if (file.size > 8 * 1024 * 1024) throw new Error('Один файл должен быть не больше 8 МБ');
   const dataUrl = await new Promise((resolve, reject) => {
@@ -160,10 +161,11 @@ async function fileAttachment(file) {
   return { name: file.name || 'Файл', type: file.type || '', size: file.size || 0, dataUrl };
 }
 
-export function bindMessageAttachments(form) {
+export function bindMessageAttachments(form, {allowedTypes=null}={}) {
   const selected = [];
   let attachmentRevision=0;
   const input = form?.querySelector('[data-message-attachment-input]');
+  if(input&&allowedTypes)input.accept=allowedTypes.join(',');
   const trigger = form?.querySelector('[data-message-attachment]');
   const preview = form?.querySelector('[data-message-attachment-preview]');
   const redraw = () => {
@@ -179,7 +181,8 @@ export function bindMessageAttachments(form) {
     if(send)send.disabled=true;
     if(form)form.dataset.attachmentsLoading='true';
     try {
-      const next = (await Promise.all(files.map(fileAttachment))).filter(Boolean);
+      if(allowedTypes&&(input.files?.length||0)>3)throw new Error('Можно прикрепить не более трёх файлов');
+      const next = (await Promise.all(files.map(file=>fileAttachment(file,allowedTypes)))).filter(Boolean);
       if(revision!==attachmentRevision)return;
       selected.splice(0, selected.length, ...next);
       redraw();
@@ -198,7 +201,13 @@ export function bindMessageAttachments(form) {
       if(revision===attachmentRevision){if(form)delete form.dataset.attachmentsLoading;if(send)send.disabled=false;}
     }
   });
-  return () => [...selected];
+  const get=()=>[...selected];
+  get.set=(items)=>{
+    ++attachmentRevision;
+    if(input)input.value='';
+    selected.splice(0,selected.length,...items);redraw();
+  };
+  return get;
 }
 
 export function initMessageComposer(root = document) {

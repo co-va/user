@@ -78,16 +78,18 @@
       return '';
     }
 
-    const showBootFailure = async (message) => {
+    const showBootFailure = async (message, { diagnosticOnly = false } = {}) => {
       if (!app || app.querySelector('[data-user-runtime]')) return;
       const diagnostic = await diagnoseModuleFailure();
+      // Slow imports may mount successfully while the watchdog diagnoses them.
+      if (app.querySelector('[data-user-runtime]') || (diagnosticOnly && !diagnostic)) return;
       const detail = diagnostic ? `${String(message || 'Неизвестная ошибка')}\n${diagnostic}` : String(message || 'Неизвестная ошибка');
       app.innerHTML = `<div class="app-bootstrap" role="alert"><div class="app-bootstrap__error"><strong>Не удалось запустить приложение</strong><small>${detail.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>')}</small><button type="button" data-user-reload>Повторить</button></div></div>`;
       app.querySelector('[data-user-reload]')?.addEventListener('click', () => location.reload());
     };
 
     const watchdog = window.setTimeout(() => {
-      if (app?.querySelector('.app-bootstrap')) void showBootFailure('Запуск приложения не завершён.');
+      if (app?.querySelector('.app-bootstrap')) void showBootFailure('Запуск приложения не завершён.', { diagnosticOnly: true });
     }, 8000);
 
     try {

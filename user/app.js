@@ -90,8 +90,10 @@ function createState(initial = {}) {
     accountJournalDate: /^\d{4}-\d{2}-\d{2}$/.test(journalDate)
       ? new Date(`${journalDate}T12:00:00`)
       : null,
-    accountTab: tab,
-    accountChatTargetTenantId: tab==='chat'?String(initial.tenantId||'').trim():'',
+    accountTab: tab==='chat'&&initial.support===true?'chat-thread':tab,
+    accountChatSupport: tab==='chat'&&initial.support===true,
+    accountChatReturn: tab==='chat'&&initial.support===true?'chat':undefined,
+    accountChatTargetTenantId: tab==='chat'&&initial.support!==true?String(initial.tenantId||'').trim():'',
     accountSelectedContactTenantId: tab === 'contact-detail' ? String(initial.tenantId || '') : '',
   };
 }
@@ -168,7 +170,7 @@ function shellCallbacks(root, state) {
       root.accountOverviewDispose = null;
       root.accountChatDispose?.();
       root.accountChatDispose = null;
-      delete state.accountChatTargetTenantId; delete state.accountChatContact; delete state.accountChatConversation; delete state.accountChatReturn; delete state.accountChatListQuery; delete state.accountChatContactQuery;
+      delete state.accountChatTargetTenantId; delete state.accountChatSupport; delete state.accountChatContact; delete state.accountChatConversation; delete state.accountChatReturn; delete state.accountChatListQuery; delete state.accountChatContactQuery;
       root.accountRecordEvents?.abort();
       state.error = '';
       renderEntry(root, state);

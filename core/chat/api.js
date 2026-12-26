@@ -1,4 +1,30 @@
 import { accountRequest, accountSession, assertAccountSession } from '../account/index.js';
+import { publishChatUnreadCount } from '../notifications/app-badge.js';
+
+let unreadRead=null;
+export async function refreshChatUnread(afterRead=false) {
+  const session=accountSession();
+  if(!session.token)return;
+  if(unreadRead?.session.token===session.token&&unreadRead.session.revision===session.revision) {
+    if(!afterRead)return unreadRead.promise;
+    unreadRead.stale=true;
+    await unreadRead.promise;
+    try{assertAccountSession(session);}catch{return;}
+    return refreshChatUnread();
+  }
+  const active={session,stale:false};
+  unreadRead=active;
+  active.promise=(async()=>{
+    try{
+      const payload=await accountRequest('/account/unread-summary',{auth:true},'Не удалось проверить непрочитанные сообщения');
+      assertAccountSession(session);
+      if(!active.stale&&Number.isInteger(payload?.total)&&payload.total>=0&&Array.isArray(payload.byTenant))
+        publishChatUnreadCount(payload.total);
+    }catch{ /* Keep the last known count on temporary failures. */ }
+    finally{if(unreadRead===active)unreadRead=null;}
+  })();
+  return active.promise;
+}
 
 const key = (value) => String(value ?? '').trim();
 const endpoint = (tenantId) => {
@@ -18,9 +44,9 @@ function conversationPath(tenantId, conversationId) {
   return endpoint(tenantId) + '/conversations/' + encodeURIComponent(id);
 }
 export function directConversation(rows) {
-  return list(rows).filter(item => item.type === 'DIRECT')
-    .sort((a,b) => (Date.parse(b.lastMessageAt)||0)-(Date.parse(a.lastMessageAt)||0)
-      || (Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0))[0] || null;
+  const dialogs = list(rows).filter(item => item.type === 'DIRECT');
+  if (dialogs.length > 1) throw new Error('Сервер вернул несколько прямых диалогов');
+  return dialogs[0] || null;
 }
 export async function getDirectConversation(tenantId) {
   const rows = await accountRequest(endpoint(tenantId) + '/conversations', { auth: true }, 'Не удалось открыть диалог');
@@ -34,7 +60,9 @@ export async function getDirectDialogSummary(tenantId) {
   if(!Array.isArray(rows))throw new Error('Сервер не подтвердил данные переписки');
   const pending=rows.filter(row=>row?.pendingDirect===true);
   if(pending.length>1||pending.some(row=>row.id!==null||row.type!=='DIRECT'||key(row.tenantId)!==key(tenantId)||!Number.isFinite(Date.parse(row.lastMessageAt))))throw new Error('Сервер не подтвердил историю');
-  return directConversation(rows.filter(row=>row?.pendingDirect!==true))||pending[0]||null;
+  const dialog=directConversation(rows.filter(row=>row?.pendingDirect!==true));
+  if(dialog&&pending.length)throw new Error('Сервер вернул противоречивое состояние диалога');
+  return dialog||pending[0]||null;
 }
 export async function openDirectConversation(tenantId) {
   const session=accountSession();
@@ -83,4 +111,38 @@ export async function loadDirectDialogs(relationships, load = getDirectDialogSum
   }
   items.sort((a,b) => (Date.parse(b.conversation.lastMessageAt)||0)-(Date.parse(a.conversation.lastMessageAt)||0));
   return {items,failed};
+}
+
+const SUPPORT_PATH='/account/support';
+function supportMessages(value) {
+  const rows=list(value);
+  if(rows.some(row=>row.conversationId!=='support'||!['inbound','outbound','system'].includes(row.direction)))
+    throw new Error('Сервер не подтвердил переписку поддержки');
+  return rows;
+}
+function supportUnread(value) {
+  if(!Number.isInteger(value?.unreadCount)||value.unreadCount<0)throw new Error('Сервер не подтвердил непрочитанные сообщения поддержки');
+  return value.unreadCount;
+}
+export async function getSupportSummary(){
+  const result=await accountRequest(SUPPORT_PATH,{auth:true},'Не удалось загрузить чат поддержки');
+  if(result?.id!=='support'||typeof result.body!=='string'||(result.lastMessageAt!==null&&!Number.isFinite(Date.parse(result.lastMessageAt))))
+    throw new Error('Сервер не подтвердил чат поддержки');
+  supportUnread(result);
+  return result;
+}
+export async function getSupportMessages(query=''){
+  const params=new URLSearchParams({limit:'300'});
+  if(key(query))params.set('q',key(query));
+  return supportMessages(await accountRequest(SUPPORT_PATH+'/messages?'+params,{auth:true},'Не удалось загрузить переписку поддержки'));
+}
+export async function sendSupportMessage({body='',attachments=[],clientMessageId}={}){
+  const result=await accountRequest(SUPPORT_PATH+'/messages',{auth:true,method:'POST',body:JSON.stringify({body,attachments,clientMessageId})},'Не удалось отправить сообщение в поддержку');
+  if(supportMessages([result])[0].direction!=='inbound')throw new Error('Сервер не подтвердил отправку сообщения. Проверьте переписку.');
+  return result;
+}
+export async function markSupportMessagesRead(messageIds){
+  const ids=[...new Set(messageIds.map(key).filter(Boolean))];
+  if(!ids.length)return;
+  return supportUnread(await accountRequest(SUPPORT_PATH+'/read',{auth:true,method:'POST',body:JSON.stringify({messageIds:ids})},'Не удалось подтвердить прочтение'));
 }

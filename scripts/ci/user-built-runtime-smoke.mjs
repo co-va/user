@@ -82,6 +82,40 @@ try {
   console.log('PASS: compiled User startup, 1 CSS, ' + jsRequests.length +
     ' JS bundles/chunks, 0 raw JS/CSS, no missing assets, correct version ' + revision);
   await page.close();
+
+  // Hold a real startup import and let the existing watchdog run. A delayed
+  // diagnostic must not turn a successfully mounted login back into an error.
+  for(const diagnosticStatus of [200,404]){
+    const slow=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+    let releaseImports;const imports=new Promise(resolve=>{releaseImports=resolve;});
+    try{
+      await slow.addInitScript(status=>{
+        const setTimeoutOriginal=window.setTimeout.bind(window);
+        window.setTimeout=(fn,ms,...args)=>setTimeoutOriginal(fn,ms===8000?50:ms,...args);
+        const entries=performance.getEntriesByType.bind(performance);
+        performance.getEntriesByType=type=>type==='resource'?[{name:location.origin+'/watchdog-fixture.js'}]:entries(type);
+        const fetchOriginal=window.fetch.bind(window);
+        window.fetch=(url,options)=>{
+          if(new URL(url,location.href).pathname!=='/watchdog-fixture.js')return fetchOriginal(url,options);
+          window.watchdogDiagnosticStarted=true;
+          return new Promise(resolve=>{window.finishWatchdogDiagnostic=()=>resolve(new Response('',{status,headers:{'Content-Type':'text/javascript'}}));});
+        };
+      },diagnosticStatus);
+      await slow.route('**/*.js',async route=>{await imports;await route.continue();});
+      await slow.goto(base,{waitUntil:'commit'});
+      await slow.waitForFunction(()=>window.watchdogDiagnosticStarted===true);
+      if(diagnosticStatus===200){
+        await slow.evaluate(async()=>{window.finishWatchdogDiagnostic();await new Promise(r=>setTimeout(r,0));});
+        assert.equal(await slow.locator('.app-bootstrap[role="alert"]').count(),0,'A pending, healthy import is not a startup failure');
+      }
+      releaseImports();
+      await slow.locator('[data-global-account-entry]').waitFor({state:'visible',timeout:12000});
+      if(diagnosticStatus===404)await slow.evaluate(async()=>{window.finishWatchdogDiagnostic();await new Promise(r=>setTimeout(r,0));});
+      assert.equal(await slow.locator('[data-global-account-entry]').isVisible(),true,'Successful login survives stale watchdog diagnostics');
+      assert.equal(await slow.locator('.app-bootstrap').count(),0);
+    }finally{releaseImports();await slow.close();}
+  }
+  console.log('PASS: delayed startup is not declared failed; stale watchdog cannot replace mounted runtime');
 } finally {
   server.closeAllConnections();
   await browser.close();
