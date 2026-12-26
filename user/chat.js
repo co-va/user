@@ -6,6 +6,17 @@ import { searchField } from '../ui/inputs/index.js';
 import { emptyState } from '../ui/states/index.js';
 import { shortDate, shortDateTime, shortTime } from '../ui/utils/date-time.js';
 
+// Keep only in-flight or unconfirmed sends for the current authenticated account,
+// scoped to their exact thread. Navigation cannot create a second POST or lose its draft.
+const sendsByState=new WeakMap();
+function threadSends(state,session){
+  let entry=sendsByState.get(state);
+  if(!entry||entry.session.token!==session.token||entry.session.revision!==session.revision){
+    entry={session,threads:new Map()};sendsByState.set(state,entry);
+  }
+  return entry.threads;
+}
+
 const SUPPORT_ATTACHMENT_TYPES=['image/png','image/jpeg','image/webp','image/gif','application/pdf','video/mp4','video/quicktime','video/webm'];
 
 function normalize(value) { return String(value ?? '').trim().toLocaleLowerCase('ru'); }
@@ -85,7 +96,9 @@ export async function renderUserChat(root,state,{
   const error=shell.querySelector('[data-user-chat-error]');
   let timer=0, busy=false;
   const events=new AbortController();
+  let detachSend=()=>{};
   root.accountChatDispose=()=>{
+    detachSend();
     active=false;
     clearTimeout(timer);
     events.abort();
@@ -212,9 +225,12 @@ export async function renderUserChat(root,state,{
     await read();
     return;
   }
-  let conversation=support?null:state.accountChatConversation;
-  let pendingSupportSend=null;
-  let messages=[], searchRows=null, searchRevision=0, signature='', sending=false, generation=0, sendError=false;
+  const sends=threadSends(state,session),sendKey=support?'support':'tenant:'+String(selected.tenantId);
+  let currentSend=sends.get(sendKey)||null;
+  let conversation=support?null:currentSend?.conversation||state.accountChatConversation;
+  let pendingSupportSend=currentSend?.supportRetry||null;
+  let messages=currentSend?.history||[], searchRows=null, searchRevision=0, signature='', sending=false, generation=0, sendError=false;
+
   const log=shell.querySelector('[data-user-chat-log]');
   const composer=shell.querySelector('[data-user-chat-composer]');
   const form=composer.querySelector('form');
@@ -226,7 +242,7 @@ export async function renderUserChat(root,state,{
     if(!valid())return;
     const query=searchInput.value.trim();
     if(query&&searchRows===null)return;
-    const visible=query?searchRows:messages;
+    const visible=query?searchRows:currentSend?.status==='processing'?[...messages,currentSend.pending]:messages;
     const next=JSON.stringify(visible);
     if(!force&&signature===next)return;
     const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<70;
@@ -313,43 +329,76 @@ export async function renderUserChat(root,state,{
       if(first)requestAnimationFrame(()=>{
         if(valid()&&!searchInput.value.trim())log.scrollTop=log.scrollHeight;
       });
-    }catch(e){setError(messageError(e,'Не удалось загрузить переписку. Повторяем…'));}
+    }catch(e){if(revision===generation&&!sending&&!sendError)setError(messageError(e,'Не удалось загрузить переписку. Повторяем…'));}
     finally{
       busy=false;
       if(valid()){clearTimeout(timer);timer=setTimeout(()=>void read(),5000);}
     }
   }
+  const sendButton=form.querySelector('[data-message-send]');
+  const lockComposer=locked=>{
+    sending=locked;sendButton.disabled=locked;input.readOnly=locked;fileInput.disabled=locked;attachmentButton.disabled=locked;
+  };
+  const draftText=value=>{input.value=value;input.dispatchEvent(new Event('input'));};
+  const applySendResult=job=>{
+    if(!valid()||currentSend!==job)return;
+    generation++;
+    lockComposer(false);
+    if(job.status==='sent'){
+      currentSend=null;
+      messages=[...messages.filter(row=>row.id!==job.item.id),job.item];
+      pendingSupportSend=null;sendError=false;setError('');
+    }else{
+      draftText(job.rawBody);
+      getAttachments.set(job.attachments);
+      sendError=true;
+      setError(messageError(job.error,'Отправка не подтверждена.')+' Проверьте переписку перед повтором.');
+    }
+    draw(true);
+    clearTimeout(timer);timer=setTimeout(()=>void read(),1200);
+  };
+  detachSend=()=>{if(currentSend?.listener===applySendResult)currentSend.listener=null;};
+  function showSend(job){
+    currentSend=job;
+    composer.hidden=false;initMessageComposer(shell);
+    job.listener=applySendResult;
+    if(job.status==='processing'){
+      lockComposer(true);setError('');draw(true);
+    }else applySendResult(job);
+  }
   form.addEventListener('submit',async event=>{
     event.preventDefault();
     if(!valid()||sending||(!support&&!conversation)||form.dataset.attachmentsLoading==='true')return;
-    const body=input.value.trim(),attachments=getAttachments();
+    const rawBody=input.value,body=rawBody.trim(),attachments=getAttachments();
     if(!body&&!attachments.length)return;
-    if(attachments.some(file=>support?!SUPPORT_ATTACHMENT_TYPES.includes(String(file.type).toLowerCase()):!(/^(image|video)\//i.test(String(file.type)))&&String(file.type).toLowerCase()!=='application/pdf')) {setError(support?'Для поддержки доступны PNG, JPEG, WebP, GIF, PDF, MP4, MOV и WebM.':'Можно прикрепить фото, видео или PDF.');return;}
-    sending=true;generation++;sendError=false;
-    const sendButton=form.querySelector('[data-message-send]');
-    sendButton.disabled=true;
-    input.readOnly=true;fileInput.disabled=true;attachmentButton.disabled=true;
-    setError('');
+    if(attachments.some(file=>support?!SUPPORT_ATTACHMENT_TYPES.includes(String(file.type).toLowerCase()):!(/^(image|video)\\//i.test(String(file.type)))&&String(file.type).toLowerCase()!=='application/pdf')) {setError(support?'Для поддержки доступны PNG, JPEG, WebP, GIF, PDF, MP4, MOV и WebM.':'Можно прикрепить фото, видео или PDF.');return;}
+    generation++;sendError=false;
+    if(support){
+      const draft=JSON.stringify({body,attachments});
+      if(pendingSupportSend?.draft!==draft)pendingSupportSend={draft,id:crypto.randomUUID()};
+    }
+    const job={status:'processing',history:messages,conversation,rawBody,attachments,supportRetry:pendingSupportSend,
+      pending:{id:'local:'+crypto.randomUUID(),direction:'inbound',body,attachments,createdAt:new Date().toISOString(),status:'processing'}};
+    sends.set(sendKey,job);
+    draftText('');getAttachments.set([]);
+    showSend(job);
+    // The local bubble is processing, not a server receipt. There is one POST,
+    // and the validated server ID replaces it even if the user left/reopened the thread.
     try{
-      if(support){
-        const draft=JSON.stringify({body,attachments});
-        if(pendingSupportSend?.draft!==draft)pendingSupportSend={draft,id:crypto.randomUUID()};
-      }
-      const item=support?await sendSupportMessage({body,attachments,clientMessageId:pendingSupportSend.id}):await sendChatMessage(selected.tenantId,conversation.id,{body,attachments});
-      if(support)pendingSupportSend=null;
-      if(!valid())return;
-      messages=[...messages.filter(row=>row.id!==item.id),item];
-      input.value='';
-      input.dispatchEvent(new Event('input'));
-      const file=form.querySelector('[data-message-attachment-input]');
-      if(file){file.value='';file.dispatchEvent(new Event('change'));}
-      draw(true);
-    }catch(e){sendError=true;setError(messageError(e,'Отправка не подтверждена. Проверьте переписку перед повтором.'));}
-    finally{sending=false;if(valid()){sendButton.disabled=false;input.readOnly=false;fileInput.disabled=false;attachmentButton.disabled=false;clearTimeout(timer);timer=setTimeout(()=>void read(),1200);}}
+      job.item=support?await sendSupportMessage({body,attachments,clientMessageId:job.supportRetry.id}):await sendChatMessage(selected.tenantId,conversation.id,{body,attachments});
+      assertAccountSession(session);
+      job.status='sent';sends.delete(sendKey);
+    }catch(e){
+      try{assertAccountSession(session);}catch{sends.delete(sendKey);return;}
+      job.status='failed';job.error=e;
+    }
+    job.listener?.(job);
+    job.listener=null;
   });
   navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='va-tools:push-unread')void read();},{signal:events.signal});
   window.addEventListener('focus',()=>void read(),{signal:events.signal});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void read();},{signal:events.signal});
-  setError('Загрузка…');
+  if(currentSend)showSend(currentSend);
+  else setError('Загрузка…');
   await read();
 }

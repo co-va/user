@@ -201,7 +201,13 @@ export function bindMessageAttachments(form, {allowedTypes=null}={}) {
       if(revision===attachmentRevision){if(form)delete form.dataset.attachmentsLoading;if(send)send.disabled=false;}
     }
   });
-  return () => [...selected];
+  const get=()=>[...selected];
+  get.set=(items)=>{
+    ++attachmentRevision;
+    if(input)input.value='';
+    selected.splice(0,selected.length,...items);redraw();
+  };
+  return get;
 }
 
 export function initMessageComposer(root = document) {

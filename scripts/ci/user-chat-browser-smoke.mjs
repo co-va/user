@@ -12,6 +12,7 @@ const messages={a:[{id:'m-a',conversationId:'d-a',direction:'outbound',body:'Д�
   {id:'mail-fixture',direction:'outbound',channel:'EMAIL',body:'Письмо профессионала',createdAt:'2026-12-24T05:12:00Z',status:'sent'}],b:[]};
 const newProfessional={tenantId:'d',profile:{name:'Новый специалист',profession:'Стилист',phones:['+79991234567']},workplaces:[],programs:[],connected:false};
 let openedB=false,openedC=false,creates=0,sends=0,failC=false,adds=0,searches=0;
+let directGate=null,directPosted=null,directReject=false;
 const supportRows=[], supportArchive=[], supportPosts=[], supportReceipts=[];
 let supportUnavailable=false,loseSupportResponse=true;
 const supportByClientId=new Map();
@@ -104,7 +105,11 @@ const server=createServer(async(req,res)=>{
         const chunks=[];for await(const chunk of req)chunks.push(chunk);
         const {body,attachments}=JSON.parse(Buffer.concat(chunks).toString());sends++;
         const row={id:'m-'+id+'-'+sends,conversationId:'d-'+id,direction:'inbound',body,attachments,createdAt:'2026-12-24T05:40:00Z',status:'sent'};
-        messages[id].push(row);return json(res,row);
+        const reject=directReject;directReject=false;
+        if(!reject)messages[id].push(row);
+        directPosted?.();directPosted=null;
+        if(directGate)await directGate;
+        return reject?json(res,{message:'Сообщение отклонено'},503):json(res,row);
       }
     }
     return json(res,{},404);
@@ -280,9 +285,50 @@ try{
   await page.locator('[data-message-composer] textarea').fill('Сообщение для Марии');
   await page.locator('[data-message-attachment-input]').setInputFiles({name:'Документ.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')});
   await page.locator('[data-message-attachment-preview]').getByText('Документ.pdf').waitFor();
+  // The server has saved the message (and could already notify the professional)
+  // but the POST response is deliberately held back until the visible pending state is verified.
+  let releaseDirect;directGate=new Promise(resolve=>{releaseDirect=resolve;});
+  let posted=new Promise(resolve=>{directPosted=resolve;});
   await page.locator('[data-message-send]').click();
-  await page.getByText('Сообщение для Марии',{exact:true}).waitFor();
+  const pending=page.locator('[data-message-id^="local:"]');
+  await pending.waitFor();
+  await posted;
+  assert.equal(await page.locator('[data-message-composer] textarea').inputValue(),'');
+  assert.equal(await page.locator('[data-message-attachment-preview] .message-composer__attachment-chip').count(),0);
+  assert.equal(await pending.getByRole('img',{name:'Отправляется'}).count(),1);
+  assert.equal(await pending.getByRole('img',{name:'Отправлено'}).count(),0);
+  const localId=await pending.getAttribute('data-message-id');
+  assert.equal(await page.locator('[data-message-send]').isDisabled(),true);
+  assert.equal(messages.b.length,1);
+  await page.getByRole('button',{name:'Назад в чат'}).click();
+  await page.getByRole('button',{name:'Открыть чат с Мария'}).click();
+  await pending.waitFor();
+  assert.equal(await pending.getAttribute('data-message-id'),localId);
+  assert.equal(await page.locator('[data-message-id="m-b-1"]').count(),0,'Stored server message cannot duplicate the pending bubble before ACK');
+  assert.equal(await page.locator('[data-message-send]').isDisabled(),true);
+  releaseDirect();directGate=null;
+  await page.locator('[data-message-id="m-b-1"]').waitFor();
+  assert.equal(await pending.count(),0);
+  assert.equal(await page.locator('[data-message-id="m-b-1"]').count(),1);
+  assert.equal(await page.locator('[data-message-id="m-b-1"]').getByRole('img',{name:'Отправлено'}).count(),1);
   assert.equal(sends,1);assert.equal(messages.a.length,6);assert.equal(messages.b.length,1);assert.equal(messages.b[0].attachments[0].name,'Документ.pdf');
+  // A rejected send restores both draft and attachment after leaving and returning.
+  await page.locator('[data-message-composer] textarea').fill('Вернуть черновик');
+  await page.locator('[data-message-attachment-input]').setInputFiles({name:'Черновик.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')});
+  await page.locator('[data-message-attachment-preview]').getByText('Черновик.pdf').waitFor();
+  directGate=new Promise(resolve=>{releaseDirect=resolve;});posted=new Promise(resolve=>{directPosted=resolve;});directReject=true;
+  await page.locator('[data-message-send]').click();await pending.waitFor();await posted;
+  await page.getByRole('button',{name:'Назад в чат'}).click();
+  await page.getByRole('button',{name:'Открыть чат с Мария'}).click();
+  await pending.waitFor();
+  releaseDirect();directGate=null;
+  await page.getByText(/Сообщение отклонено.*Проверьте переписку перед повтором/).waitFor();
+  assert.equal(await pending.count(),0);
+  assert.equal(await page.locator('[data-message-composer] textarea').inputValue(),'Вернуть черновик');
+  assert.equal(await page.locator('[data-message-attachment-preview] .message-composer__attachment-chip').textContent(),'Черновик.pdf');
+  assert.equal(await page.locator('[data-message-send]').isDisabled(),false);
+  assert.equal(sends,2);assert.equal(messages.b.length,1,'Rejected send is never retried automatically');
+  console.log('PASS User Chat: delayed POST gives immediate processing bubble, exact ACK replaces it through back/reopen, error restores text and attachment without retry');
   await page.getByRole('button',{name:'Назад в чат'}).click();
   await page.getByRole('searchbox',{name:'Поиск'}).fill('');
   await page.locator('[data-user-chat-row]').nth(1).waitFor();
@@ -336,7 +382,7 @@ try{
   await serviceRow.getByText('Новое сообщение в открытом чате',{exact:true}).waitFor();
   await badge.filter({hasText:/^3$/}).waitFor();
   assert.equal(await serviceRow.locator('.list-entry__right small').count(),0);
-  assert.equal(creates,2);assert.equal(sends,1);
+  assert.equal(creates,2);assert.equal(sends,2);
   const official=page.getByRole('button',{name:'Открыть чат поддержки'});
   await official.getByText('Напишите в поддержку').waitFor();
   assert.equal(await official.count(),1);
@@ -366,14 +412,15 @@ try{
   await page.locator('[data-message-attachment-input]').setInputFiles({name:'Скриншот.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0BsAAAAASUVORK5CYII=','base64')});
   await page.getByText('Скриншот.png',{exact:true}).waitFor();
   await page.locator('[data-message-send]').click();
-  await page.getByText('Ответ отправки потерян',{exact:true}).waitFor();
+  await page.getByText(/Ответ отправки потерян.*Проверьте переписку перед повтором/).waitFor();
   assert.equal(supportPosts.length,1);assert.equal(supportRows.length,1);
   assert.equal(await page.locator('[data-message-composer] textarea').inputValue(),'Нужна помощь');
   await page.locator('[data-message-send]').click();
-  await page.getByText('Нужна помощь',{exact:true}).waitFor();
+  await page.locator('[data-message-id="support-own-1"]').waitFor();
+  await pending.waitFor({state:'detached'});
   assert.equal(supportPosts.length,2);assert.deepEqual(supportPosts[1],supportPosts[0],'Ambiguous send retry must retain the exact client ID and attachment payload');
   assert.equal(supportPosts[0].attachments[0].name,'Скриншот.png');
-  assert.equal(supportRows.length,1);assert.equal(creates,2);assert.equal(sends,1);
+  assert.equal(supportRows.length,1);assert.equal(creates,2);assert.equal(sends,2);
   await page.getByRole('button',{name:'Назад в чат'}).click();
   await official.getByText('Нужна помощь',{exact:true}).waitFor();
   contacts.push(...savedContacts);
@@ -416,7 +463,7 @@ try{
   await page.getByText('Сообщение для Марии',{exact:true}).waitFor();
   assert.equal(await page.getByText('Нужна помощь',{exact:true}).count(),0);
   assert.equal(await page.getByText('Ответ поддержки',{exact:true}).count(),0,'Professional thread cannot expose support data');
-  assert.equal(creates,2);assert.equal(sends,1);assert.equal(supportPosts.length,2);
+  assert.equal(creates,2);assert.equal(sends,2);assert.equal(supportPosts.length,2);
 
   const linked=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
   try{
