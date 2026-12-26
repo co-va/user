@@ -123,7 +123,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({headless:true});
 try{
   const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
-  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  const errors=[];page.on('pageerror',error=>{errors.push(error.message);console.error('User runtime:',error.stack);});
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.waitForFunction(()=>window.fixtureReady);
   const nav=page.getByRole('navigation',{name:'Меню'});
@@ -291,7 +291,10 @@ try{
   let posted=new Promise(resolve=>{directPosted=resolve;});
   await page.locator('[data-message-send]').click();
   const pending=page.locator('[data-message-id^="local:"]');
-  await pending.waitFor();
+  try{await pending.waitFor({timeout:3500});}catch(error){
+    console.error('Pending send diagnostic',JSON.stringify({errors,sends,log:await page.locator('[data-user-chat-log]').innerHTML(),draft:await page.locator('[data-message-composer] textarea').inputValue(),error:await page.locator('[data-user-chat-error]').textContent()}));
+    throw error;
+  }
   await posted;
   assert.equal(await page.locator('[data-message-composer] textarea').inputValue(),'');
   assert.equal(await page.locator('[data-message-attachment-preview] .message-composer__attachment-chip').count(),0);
