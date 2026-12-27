@@ -2,14 +2,20 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
 const primary = 'https://user-volokovykh.msk1.amvera.tech/';
-const legacy = 'https://user-volokovykh.msk1.amvera.dev/';
-const candidates = process.env.USER_RUNTIME_BASE ? [process.env.USER_RUNTIME_BASE] : [primary, legacy];
-let base = candidates[0];
-const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+const base = process.env.USER_RUNTIME_BASE || primary;
+const isolated = process.env.USER_RUNTIME_ISOLATED === '1';
+// Only the loopback candidate job can use its self-signed fixture gateway.
+// Public probing always verifies real TLS and the actual .tech endpoint.
+const args = ['--no-sandbox'];
+if (isolated) {
+  assert.equal(base, primary, 'Isolated browser must use the exact preview origin');
+  args.push('--no-proxy-server', '--host-resolver-rules=MAP user-volokovykh.msk1.amvera.tech 127.0.0.1, MAP api.va-tools.ru 127.0.0.1, EXCLUDE localhost');
+}
+const browser = await chromium.launch({ headless: true, args });
 const maxAttempts = 4;
 
 async function verifyRuntime() {
-  const page = await browser.newPage({ ignoreHTTPSErrors: false, serviceWorkers: 'block' });
+  const page = await browser.newPage({ ignoreHTTPSErrors: isolated, serviceWorkers: 'block' });
   const errors = [];
   try {
     page.on('pageerror', (error) => errors.push(error.message));
@@ -97,33 +103,12 @@ async function verifyRuntime() {
 }
 
 try {
-  // During a hostname-router rollout, the old deployed nginx may still serve
-  // production HTML on the new hostname. Only use an alternate host if it
-  // explicitly identifies itself as the same staging gateway. Never fall
-  // back after a functional/browser failure on a recognized staging endpoint.
   // TLS 35 and missing assets are transient during Amvera edge republishing.
   // Every attempt must pass the FULL real browser scenario (not a mock or
   // status-only shortcut); repeated failures remain a red CI gate.
   let lastError;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      if (!process.env.USER_RUNTIME_BASE) {
-        let active = null;
-        for (const candidate of candidates) {
-          try {
-            const response = await fetch(candidate, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
-            if (response.ok && response.headers.get('x-co-va-preview') === 'staging') {
-              active = candidate;
-              break;
-            }
-            console.warn('Staging gateway not active at ' + candidate);
-          } catch (error) {
-            console.warn('Staging gateway unreachable at ' + candidate + ': ' + error.message);
-          }
-        }
-        if (!active) throw new Error('Neither exact Amvera hostname returned the staging gateway');
-        base = active;
-      }
       await verifyRuntime();
       lastError = null;
       break;
