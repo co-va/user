@@ -466,6 +466,14 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 }
 [data-user-personal-reminder-history]:not(:empty) { margin-top: 12px; }
 
+.user-h-header:has(.user-contact-profile-actions) .user-h-identity { gap: 8px; }
+.user-h-header:has(.user-contact-profile-actions) .user-h-identity h1 {
+  min-width: 0;
+  font-size: clamp(16px, 4.7vw, 28px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .user-contact-profile-actions { gap: 8px; align-items: center; }
 .user-contact-profile-actions .ui-button.ui-button--header-action {
   background: var(--active);
