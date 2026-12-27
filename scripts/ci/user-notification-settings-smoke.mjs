@@ -69,6 +69,11 @@ try{
       const root=document.querySelector('#app');
       await renderGlobalAccount(root,state,{});
     });
+    const profileMenu=page.getByRole('button',{name:'Действия профиля',exact:true});
+    assert.equal(await page.getByRole('button',{name:'Документы',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Уведомления',exact:true}).count(),0);
+    await profileMenu.click();
+    assert.deepEqual(await page.locator('.user-h-tools [data-user-h-dropdown]').getByRole('button').allTextContents(),['Уведомления','Документы','Изменить пароль','Выйти','Удалить профиль']);
     await page.getByRole('button',{name:'Документы',exact:true}).click();
     const documents=page.locator('[data-v2-x-role] > .modal--account-controls');
     await documents.waitFor({state:'visible'});
@@ -77,6 +82,7 @@ try{
     assert.equal(await documents.locator('[data-account-notification-push]').count(),0,'Profile documents do not duplicate notification settings');
     assert.equal(verificationCalls,0,'Opening documents does not load notification preferences');
     await documents.evaluate(node=>node.closest('[data-modal]').v2Close());
+    await profileMenu.click();
     await page.getByRole('button',{name:'Уведомления',exact:true}).click();
     const sheet=page.locator('[data-account-notification-controls]');
     await sheet.waitFor({state:'visible'});
@@ -248,7 +254,7 @@ try{
     await page.goto(base);
     await page.evaluate(()=>localStorage.setItem('user.account.token','test-session'));
     const photo='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    const contact={tenantId:'fixture',profile:{name:'Александр',surname:'Волоковых'},workplaces:[{key:'space',name:workplaceTitle,address:'Тверская 12'}],
+    const contact={tenantId:'fixture',profile:{name:'Александр',surname:'Волоковых-ДлиннаяФамилия',card:{photo,photoPosition:'30% 70%'}},workplaces:[{key:'space',name:workplaceTitle,address:'Тверская 12'}],
       programs:[{type:'personal-account',title:'Личный счёт',card:{photo}},
         {type:'deposit',depositId:'dep',title:'Депозит',status:viewport.width===320?'expired':'active',card:{photo}}]};
     const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
@@ -315,7 +321,34 @@ try{
     await book.waitFor({state:'visible'});
     assert.equal(await page.locator('.user-h-header').getByRole('button',{name:'Назад в контакты'}).count(),0);
     assert.equal(notificationReads,0,'Opening the professional card does not fetch another tenant’s preferences');
-    const contactBell=page.getByRole('button',{name:'Уведомления',exact:true});
+    const header=page.locator('.user-h-header');
+    const identity=header.locator('.user-h-identity');
+    await identity.getByRole('heading',{name:'Александр Волоковых-ДлиннаяФамилия',exact:true}).waitFor();
+    await identity.locator('img').evaluate(img=>img.decode());
+    for(const width of [320,390,1280]){
+      await page.setViewportSize({width,height:viewport.height});
+      const geometry=await identity.evaluate(node=>{
+        const title=node.querySelector('h1'), avatar=node.querySelector('img');
+        const rect=title.getBoundingClientRect(), image=avatar.getBoundingClientRect();
+        const header=node.closest('header').getBoundingClientRect();
+        return {whiteSpace:getComputedStyle(title).whiteSpace,lines:rect.height/parseFloat(getComputedStyle(title).lineHeight),
+          titleLeft:rect.left,titleRight:rect.right,imageRight:image.right,headerRight:header.right,
+          imageLoaded:avatar.complete&&avatar.naturalWidth>0,photo:avatar.getAttribute('src'),crop:getComputedStyle(avatar).objectPosition};
+      });
+      assert.equal(geometry.whiteSpace,'nowrap');
+      assert.ok(geometry.lines<1.1 && geometry.titleLeft>=geometry.imageRight && geometry.titleRight<=geometry.headerRight,JSON.stringify(geometry));
+      assert.equal(geometry.imageLoaded,true);
+      assert.equal(geometry.photo,photo);
+      assert.equal(geometry.crop,'30% 70%');
+      assert.equal(await header.getByRole('button',{name:'Чат с профессионалом',exact:true}).isVisible(),true);
+      assert.equal(await book.isVisible(),true);
+    }
+    await page.setViewportSize(viewport);
+    assert.equal(await header.getByRole('button',{name:'Уведомления',exact:true}).count(),0);
+    assert.equal(await header.getByRole('button',{name:'Документы',exact:true}).count(),0);
+    await more.click();
+    assert.deepEqual(await actions.locator('[data-user-h-dropdown]').getByRole('button').allTextContents(),['Уведомления','Документы','Удалить профиль']);
+    const contactBell=actions.getByRole('button',{name:'Уведомления',exact:true});
     await contactBell.click();
     const contactSettings=page.locator('[data-contact-notification-host]');
     const contactPush=contactSettings.locator('[data-contact-notification-channel="PUSH"]');
@@ -328,6 +361,7 @@ try{
     await page.waitForFunction(()=>document.querySelector('[data-contact-notification-channel="EMAIL"]')?.checked===false&&!document.querySelector('[data-contact-notification-channel="EMAIL"]')?.disabled);
     assert.deepEqual(notificationWrites,[{enabled:false}],'Only the exact selected contact email preference changed');
     await contactSettings.evaluate(node=>node.closest('[data-modal]').v2Close());
+    await more.click();
     await contactBell.click();
     await contactEmail.waitFor({state:'visible'});
     assert.equal(await contactEmail.isChecked(),false,'Reopening the same professional reads the saved permission');

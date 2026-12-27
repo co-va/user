@@ -318,7 +318,7 @@ try {
   await h.locator('.user-h-avatar').click();
   assert.equal(await h.getByRole('heading', { name: 'Профиль' }).count(), 1);
   await h.getByRole('button', { name: 'Действия профиля' }).click();
-  for (const text of ['Изменить пароль', 'Выйти', 'Удалить профиль']) assert.equal(await h.getByRole('button', { name: text, exact: true }).count(), 1);
+  for (const text of ['Уведомления', 'Документы', 'Изменить пароль', 'Выйти', 'Удалить профиль']) assert.equal(await h.getByRole('button', { name: text, exact: true }).count(), 1);
   assert.equal(await h.getByRole('button', { name: 'Фото', exact: true }).count(), 0, 'No separate Photo control in the H profile');
   const bottomMenu = h.getByRole('navigation', { name: 'Меню' });
   assert.equal(await bottomMenu.isVisible(), true, 'Bottom navigation stays visible on Profile');
@@ -509,7 +509,7 @@ try {
   assert.equal(await contactBook.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(216, 211, 207)');
   await contactMenu.click();
   const contactDropdown = contactHeader.locator('.user-contact-profile-actions [data-user-h-dropdown]');
-  assert.deepEqual(await contactDropdown.getByRole('button').allTextContents(), ['Удалить профиль']);
+  assert.deepEqual(await contactDropdown.getByRole('button').allTextContents(), ['Уведомления','Документы','Удалить профиль']);
   await contactDropdown.getByRole('button', {name:'Удалить профиль'}).click();
   await page.locator('[data-confirm-delete-contact]').waitFor();
   await page.locator('[data-cancel-delete-contact]').click();
@@ -521,7 +521,8 @@ try {
       value: async () => ({ pushManager: { getSubscription: async () => ({ endpoint: 'https://push.invalid/test' }) } }),
     });
   });
-  await contactHeader.getByRole('button', {name:'Документы', exact:true}).click();
+  await contactMenu.click();
+  await contactDropdown.getByRole('button', {name:'Документы', exact:true}).click();
   const contactControls = page.locator('[data-account-consent-content]');
   try{await contactControls.locator('[data-account-consent-document]').first().waitFor({timeout:8000});}catch(error){console.log('Contact documents after click:',await page.locator('body').innerText(),await page.locator('[data-v2-layer]').count(),errors);throw error;}
   assert.ok(await contactControls.evaluate((node) => node.closest('[data-v2-x-role]')), 'Documents remain in the existing X modal');
@@ -551,7 +552,8 @@ try {
   assert.equal(await messageConsent.getAttribute('aria-pressed'),'true','Cancel preserves the signed consent');
   await contactControls.evaluate(node=>node.closest('[data-v2-layer]')?.v2Close?.());
   const openContactNotificationPermissions=async()=>{
-    await contactHeader.getByRole('button',{name:'Уведомления',exact:true}).click();
+    await contactMenu.click();
+    await contactDropdown.getByRole('button',{name:'Уведомления',exact:true}).click();
     const permissionPanel=page.locator('[data-contact-notification-host]');
     await permissionPanel.locator('[data-contact-notification-channel="EMAIL"]').waitFor();
     assert.equal(await permissionPanel.locator('[name="notificationProfessional"]').count(),0);
@@ -584,7 +586,8 @@ try {
   assert.equal(contactDelivery.push,true,'Disabling platform Push leaves the professional preference untouched');
   assert.equal(channelWrites.length,3,'Opening preferences must never change notification settings');
   await notificationPanel.evaluate(node=>node.closest('[data-v2-layer]')?.v2Close?.());
-  await contactHeader.getByRole('button',{name:'Документы',exact:true}).click();
+  await contactMenu.click();
+  await contactDropdown.getByRole('button',{name:'Документы',exact:true}).click();
   await messageConsent.waitFor();
   assert.equal(await messageConsent.getAttribute('aria-pressed'),'true','Changing delivery channels does not change document consent');
   assert.equal(await contactControls.locator('[data-contact-notification-channel]').count(),0);
