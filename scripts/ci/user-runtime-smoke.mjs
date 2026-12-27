@@ -101,26 +101,29 @@ try {
   // production HTML on the new hostname. Only use an alternate host if it
   // explicitly identifies itself as the same staging gateway. Never fall
   // back after a functional/browser failure on a recognized staging endpoint.
-  if (!process.env.USER_RUNTIME_BASE) {
-    for (const candidate of candidates) {
-      try {
-        const response = await fetch(candidate, { signal: AbortSignal.timeout(10000), cache: 'no-store' });
-        if (response.ok && response.headers.get('x-co-va-preview') === 'staging') {
-          base = candidate;
-          break;
-        }
-        console.warn('Staging gateway not active at ' + candidate);
-      } catch (error) {
-        console.warn('Staging gateway unreachable at ' + candidate + ': ' + error.message);
-      }
-    }
-  }
   // TLS 35 and missing assets are transient during Amvera edge republishing.
   // Every attempt must pass the FULL real browser scenario (not a mock or
   // status-only shortcut); repeated failures remain a red CI gate.
   let lastError;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
+      if (!process.env.USER_RUNTIME_BASE) {
+        let active = null;
+        for (const candidate of candidates) {
+          try {
+            const response = await fetch(candidate, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+            if (response.ok && response.headers.get('x-co-va-preview') === 'staging') {
+              active = candidate;
+              break;
+            }
+            console.warn('Staging gateway not active at ' + candidate);
+          } catch (error) {
+            console.warn('Staging gateway unreachable at ' + candidate + ': ' + error.message);
+          }
+        }
+        if (!active) throw new Error('Neither exact Amvera hostname returned the staging gateway');
+        base = active;
+      }
       await verifyRuntime();
       lastError = null;
       break;
