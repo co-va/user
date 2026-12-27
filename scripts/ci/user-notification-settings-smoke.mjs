@@ -334,12 +334,12 @@ try{
         return {whiteSpace:getComputedStyle(title).whiteSpace,lines:rect.height/parseFloat(getComputedStyle(title).lineHeight),
           titleLeft:rect.left,titleRight:rect.right,imageRight:image.right,headerRight:header.right,
           imageLoaded:avatar.complete&&avatar.naturalWidth>0,photo:avatar.getAttribute('src'),crop:getComputedStyle(avatar).objectPosition,
-          fontSize:parseFloat(getComputedStyle(title).fontSize),fits:title.scrollWidth<=title.clientWidth};
+          fontSize:parseFloat(getComputedStyle(title).fontSize),fits:title.scrollWidth<=title.clientWidth,scrollWidth:title.scrollWidth,clientWidth:title.clientWidth};
       });
       assert.equal(geometry.whiteSpace,'nowrap');
       assert.ok(geometry.lines<1.1 && geometry.titleLeft>=geometry.imageRight && geometry.titleRight<=geometry.headerRight,JSON.stringify(geometry));
       assert.equal(geometry.imageLoaded,true);
-      if(width===1280) assert.equal(geometry.fits,true,'Desktop header keeps the full name when space is available');
+      if(width===1280) assert.equal(geometry.fits,true,'Desktop header keeps the full name when space is available: '+JSON.stringify(geometry));
       if(width===320) assert.ok(geometry.fontSize<20,'Narrow screen uses a smaller title before clipping');
       assert.equal(geometry.photo,photo);
       assert.equal(geometry.crop,'30% 70%');
