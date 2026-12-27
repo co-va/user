@@ -8,7 +8,7 @@ import path from 'node:path';
 const root = process.cwd();
 const output = path.join(root, 'dist');
 const publicRoots = [
-  'index.html', 'service-worker.js', 'manifest.webmanifest', 'user-icon.svg',
+  'index.html', 'service-worker.js', 'manifest.webmanifest', 'user-icon.svg', 'apple-touch-icon.png',
   'css', 'core', 'user', 'ui',
 ];
 const source = (p) => path.join(root, p);

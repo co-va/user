@@ -164,33 +164,80 @@ async function fileAttachment(file, allowedTypes = null) {
 export function bindMessageAttachments(form, {allowedTypes=null}={}) {
   const selected = [];
   let attachmentRevision=0;
+  let pickerCaret=null;
   const input = form?.querySelector('[data-message-attachment-input]');
+  const textarea = form?.querySelector('.message-composer__input');
   if(input&&allowedTypes)input.accept=allowedTypes.join(',');
   const trigger = form?.querySelector('[data-message-attachment]');
   const preview = form?.querySelector('[data-message-attachment-preview]');
+  const keepDraftFocus=event=>{
+    // Clicking an attachment action while typing must not send focus to the
+    // file input or the tray (Safari can then paint its caret at the old row).
+    if(document.activeElement===textarea)event.preventDefault();
+  };
+  const draftCaret=()=>document.activeElement===textarea
+    ? {start:textarea.selectionStart,end:textarea.selectionEnd,direction:textarea.selectionDirection}
+    : null;
+  const restoreDraftCaret=caret=>{
+    if(!caret||!textarea?.isConnected||textarea.readOnly||textarea.disabled)return;
+    const active=document.activeElement;
+    if(active!==textarea&&active!==trigger&&active!==input&&active!==document.body&&!preview?.contains(active))return;
+    if(active!==textarea)textarea.focus({preventScroll:true});
+    textarea.setSelectionRange(caret.start,caret.end,caret.direction||'none');
+  };
   const redraw = () => {
     if (!preview) return;
-    preview.innerHTML = selected.map((item) => `<span class="message-composer__attachment-chip">${text(item.name || 'Медиа')}</span>`).join('');
+    preview.innerHTML = selected.map((item,index) => {
+      const name=text(item.name||'Медиа');
+      const url=String(item.dataUrl||'');
+      const isImage=/^image\//i.test(String(item.type||''))&&/^data:image\/[a-z0-9.+-]+;base64,/i.test(url);
+      const thumb=isImage?`<img class="message-composer__attachment-thumb" src="${text(url)}" alt="">`:'';
+      return `<span class="message-composer__attachment-chip">${thumb}<span class="message-composer__attachment-name">${name}</span><button type="button" class="message-composer__attachment-remove" data-message-attachment-remove="${index}" aria-label="Удалить вложение ${name}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></span>`;
+    }).join('');
   };
-  trigger?.addEventListener('click', () => input?.click());
+  trigger?.addEventListener('pointerdown',keepDraftFocus);
+  trigger?.addEventListener('click', () => {
+    pickerCaret=draftCaret();
+    input?.click();
+  });
+  input?.addEventListener('cancel',()=>{
+    restoreDraftCaret(pickerCaret);
+    pickerCaret=null;
+  });
+  preview?.addEventListener('pointerdown',event=>{
+    if(event.target.closest('[data-message-attachment-remove]'))keepDraftFocus(event);
+  });
+  preview?.addEventListener('click',event=>{
+    const button=event.target.closest('[data-message-attachment-remove]');
+    if(!button||form?.dataset.attachmentsLoading==='true')return;
+    const index=Number(button.dataset.messageAttachmentRemove);
+    if(!Number.isInteger(index)||index<0||index>=selected.length)return;
+    const caret=draftCaret();
+    selected.splice(index,1);
+    redraw();
+    restoreDraftCaret(caret);
+  });
   input?.addEventListener('change', async () => {
+    const chosen=[...(input.files||[])];
+    // Cancelling the native camera/gallery must leave the existing draft.
+    const caret=pickerCaret||draftCaret();
+    pickerCaret=null;
+    restoreDraftCaret(caret);
+    if(!chosen.length)return;
+    input.value='';
     const revision=++attachmentRevision;
     const send=form?.querySelector('[data-message-send]');
-    const files = [...(input.files || [])].slice(0, 3);
-    selected.splice(0,selected.length);redraw();
+    const files = chosen.slice(0, 3);
     if(send)send.disabled=true;
     if(form)form.dataset.attachmentsLoading='true';
     try {
-      if(allowedTypes&&(input.files?.length||0)>3)throw new Error('Можно прикрепить не более трёх файлов');
+      if(allowedTypes&&chosen.length>3)throw new Error('Можно прикрепить не более трёх файлов');
       const next = (await Promise.all(files.map(file=>fileAttachment(file,allowedTypes)))).filter(Boolean);
       if(revision!==attachmentRevision)return;
       selected.splice(0, selected.length, ...next);
       redraw();
     } catch (error) {
       if(revision!==attachmentRevision)return;
-      selected.splice(0, selected.length);
-      if (input) input.value = '';
-      redraw();
       openNotice({
         title: 'Файл не прикреплён',
         message: error instanceof Error ? error.message : 'Не удалось прикрепить файл',
@@ -204,6 +251,7 @@ export function bindMessageAttachments(form, {allowedTypes=null}={}) {
   const get=()=>[...selected];
   get.set=(items)=>{
     ++attachmentRevision;
+    pickerCaret=null;
     if(input)input.value='';
     selected.splice(0,selected.length,...items);redraw();
   };
@@ -237,5 +285,5 @@ export function messageComposer({
     'message-composer',
     attachments && !externalAttachmentTrigger ? 'message-composer--with-attachments' : 'message-composer--plain',
   ].filter(Boolean).join(' ');
-  return `<form class="${classes}" ${data}>${attachments ? `<input class="sr-only" type="file" accept="image/*,video/*,application/pdf,.pdf" multiple data-message-attachment-input><button type="button" class="message-composer__attach${externalAttachmentTrigger ? ' sr-only' : ''}" data-message-attachment aria-label="Прикрепить файл">${attachmentIcon()}</button>` : ''}<textarea class="message-composer__input" name="message" rows="1" placeholder="${text(placeholder)}" aria-label="${text(placeholder)}"></textarea>${button('➤', { className: 'message-composer__send', type: 'submit', data: sendData, aria: 'Отправить' })}${attachments ? '<div class="message-composer__attachments" data-message-attachment-preview></div>' : ''}</form>`;
+  return `<form class="${classes}" ${data}>${attachments ? `<input type="file" accept="image/*,video/*,application/pdf,.pdf" multiple data-message-attachment-input hidden tabindex="-1"><div class="message-composer__attachments" data-message-attachment-preview></div><button type="button" class="message-composer__attach${externalAttachmentTrigger ? ' sr-only' : ''}" data-message-attachment aria-label="Прикрепить файл">${attachmentIcon()}</button>` : ''}<textarea class="message-composer__input" name="message" rows="1" placeholder="${text(placeholder)}" aria-label="${text(placeholder)}"></textarea>${button('➤', { className: 'message-composer__send', type: 'submit', data: sendData, aria: 'Отправить' })}</form>`;
 }

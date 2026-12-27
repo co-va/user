@@ -318,7 +318,7 @@ try {
   await h.locator('.user-h-avatar').click();
   assert.equal(await h.getByRole('heading', { name: 'Профиль' }).count(), 1);
   await h.getByRole('button', { name: 'Действия профиля' }).click();
-  for (const text of ['Изменить пароль', 'Выйти', 'Удалить профиль']) assert.equal(await h.getByRole('button', { name: text, exact: true }).count(), 1);
+  for (const text of ['Уведомления', 'Документы', 'Изменить пароль', 'Выйти', 'Удалить профиль']) assert.equal(await h.getByRole('button', { name: text, exact: true }).count(), 1);
   assert.equal(await h.getByRole('button', { name: 'Фото', exact: true }).count(), 0, 'No separate Photo control in the H profile');
   const bottomMenu = h.getByRole('navigation', { name: 'Меню' });
   assert.equal(await bottomMenu.isVisible(), true, 'Bottom navigation stays visible on Profile');
@@ -509,7 +509,7 @@ try {
   assert.equal(await contactBook.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(216, 211, 207)');
   await contactMenu.click();
   const contactDropdown = contactHeader.locator('.user-contact-profile-actions [data-user-h-dropdown]');
-  assert.deepEqual(await contactDropdown.getByRole('button').allTextContents(), ['Удалить профиль']);
+  assert.deepEqual(await contactDropdown.getByRole('button').allTextContents(), ['Уведомления','Документы','Удалить профиль']);
   await contactDropdown.getByRole('button', {name:'Удалить профиль'}).click();
   await page.locator('[data-confirm-delete-contact]').waitFor();
   await page.locator('[data-cancel-delete-contact]').click();
@@ -521,7 +521,8 @@ try {
       value: async () => ({ pushManager: { getSubscription: async () => ({ endpoint: 'https://push.invalid/test' }) } }),
     });
   });
-  await contactHeader.getByRole('button', {name:'Документы', exact:true}).click();
+  await contactMenu.click();
+  await contactDropdown.getByRole('button', {name:'Документы', exact:true}).click();
   const contactControls = page.locator('[data-account-consent-content]');
   try{await contactControls.locator('[data-account-consent-document]').first().waitFor({timeout:8000});}catch(error){console.log('Contact documents after click:',await page.locator('body').innerText(),await page.locator('[data-v2-layer]').count(),errors);throw error;}
   assert.ok(await contactControls.evaluate((node) => node.closest('[data-v2-x-role]')), 'Documents remain in the existing X modal');
@@ -550,16 +551,15 @@ try {
   await page.locator('[data-cancel-consent-revoke]').click();
   assert.equal(await messageConsent.getAttribute('aria-pressed'),'true','Cancel preserves the signed consent');
   await contactControls.evaluate(node=>node.closest('[data-v2-layer]')?.v2Close?.());
-  const openChatNotifications=async()=>{
-    await page.locator('[data-user-chat-menu] [data-user-h-menu-toggle]').click();
-    await page.getByRole('button',{name:'Уведомления',exact:true}).click();
-    const notificationPanel=page.locator('[data-account-notification-controls]');
-    await notificationPanel.getByRole('button',{name:'Профессионал',exact:true}).click();
-    await page.getByRole('option',{name:'Свой специалист',exact:true}).click();
-    return notificationPanel;
+  const openContactNotificationPermissions=async()=>{
+    await contactMenu.click();
+    await contactDropdown.getByRole('button',{name:'Уведомления',exact:true}).click();
+    const permissionPanel=page.locator('[data-contact-notification-host]');
+    await permissionPanel.locator('[data-contact-notification-channel="EMAIL"]').waitFor();
+    assert.equal(await permissionPanel.locator('[name="notificationProfessional"]').count(),0);
+    return permissionPanel;
   };
-  await bottomMenu.getByRole('button',{name:'Чат',exact:true}).click();
-  const notificationPanel=await openChatNotifications();
+  const notificationPanel=await openContactNotificationPermissions();
   const push = notificationPanel.locator('[data-contact-notification-channel="PUSH"]');
   const email = notificationPanel.locator('[data-contact-notification-channel="EMAIL"]');
   await notificationPanel.locator('[data-contact-notification-channel="PUSH"]:checked:not(:disabled)').waitFor();
@@ -574,22 +574,20 @@ try {
   await notificationPanel.locator('[data-contact-notification-channel="PUSH"]:checked:not(:disabled)').waitFor();
   assert.equal(await email.isChecked(),false);
   assert.deepEqual(channelWrites,[{channel:'PUSH',enabled:false},{channel:'EMAIL',enabled:false},{channel:'PUSH',enabled:true}]);
-  await page.getByRole('button',{name:'Назад в чат'}).click();
-  await openChatNotifications();
+  await notificationPanel.evaluate(node=>node.closest('[data-v2-layer]')?.v2Close?.());
+  await openContactNotificationPermissions();
   await notificationPanel.locator('[data-contact-notification-channel="PUSH"]:checked').waitFor();
   await notificationPanel.locator('[data-contact-notification-channel="EMAIL"]:not(:checked)').waitFor();
-  await page.getByRole('button',{name:'Назад в чат'}).click();
+  await notificationPanel.evaluate(node=>node.closest('[data-v2-layer]')?.v2Close?.());
   platformPushSubscribed = false;
-  await openChatNotifications();
+  await openContactNotificationPermissions();
   await notificationPanel.locator('[data-contact-notification-channel="PUSH"]:disabled:not(:checked)').waitFor();
   assert.equal(await email.isDisabled(),false,'Platform Push being off must not affect Email');
   assert.equal(contactDelivery.push,true,'Disabling platform Push leaves the professional preference untouched');
   assert.equal(channelWrites.length,3,'Opening preferences must never change notification settings');
-  await page.getByRole('button',{name:'Назад в чат'}).click();
-  await bottomMenu.getByRole('button',{name:'Контакты',exact:true}).click();
-  await search.waitFor();
-  await h.getByRole('button',{name:'Открыть Свой специалист'}).click();
-  await contactHeader.getByRole('button',{name:'Документы',exact:true}).click();
+  await notificationPanel.evaluate(node=>node.closest('[data-v2-layer]')?.v2Close?.());
+  await contactMenu.click();
+  await contactDropdown.getByRole('button',{name:'Документы',exact:true}).click();
   await messageConsent.waitFor();
   assert.equal(await messageConsent.getAttribute('aria-pressed'),'true','Changing delivery channels does not change document consent');
   assert.equal(await contactControls.locator('[data-contact-notification-channel]').count(),0);
@@ -790,14 +788,24 @@ try {
     }
     assert.equal(await editor.evaluate((node) => node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind), 'bottom');
     assert.equal(await journal.locator('[data-record-creation-flow]').count(), 0, 'Journal Z is not replaced by the editor');
-    const [bodyBox, footerBox, buttonBox] = await Promise.all([
-      editor.locator('[data-record-creation-body]').boundingBox(),
-      editor.locator('[data-record-creation-action]').boundingBox(),
-      editor.getByRole('button', { name: 'Создать', exact: true }).boundingBox(),
-    ]);
+    // X enters with an animation. Three independent boundingBox RPCs can
+    // sample different frames on a busy runner; measure the settled geometry
+    // atomically, retaining both original strict assertions.
+    const actionGeometry=await editor.evaluate(async node=>{
+      const layer=node.closest('[data-v2-layer-kind]')||node;
+      const moving=layer.getAnimations({subtree:true}).filter(animation=>Number.isFinite(animation.effect?.getComputedTiming().endTime));
+      await Promise.all(moving.map(animation=>animation.finished.catch(()=>{})));
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      const body=node.querySelector('[data-record-creation-body]');
+      const footer=node.querySelector('[data-record-creation-action]');
+      const button=[...node.querySelectorAll('button')].find(item=>item.textContent.trim()==='Создать');
+      const box=item=>{if(!item)return null;const r=item.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
+      return {bodyBox:box(body),footerBox:box(footer),buttonBox:box(button)};
+    });
+    const {bodyBox,footerBox,buttonBox}=actionGeometry;
     assert.ok(bodyBox && footerBox && buttonBox && buttonBox.y >= bodyBox.y + bodyBox.height
       && Math.abs(buttonBox.x + buttonBox.width - footerBox.x - footerBox.width) <= 1,
-      'Create is below the scroll area, aligned to the bottom right like Professional');
+      'Create is below the scroll area, aligned to the bottom right like Professional: '+JSON.stringify(actionGeometry));
     if (title === 'Заметка') {
       const originalViewport = page.viewportSize();
       for (const width of [320, 390, 430]) {

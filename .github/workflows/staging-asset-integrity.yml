@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'index.html'
+      - 'manifest.webmanifest'
+      - 'user-icon.svg'
+      - 'apple-touch-icon.png'
       - 'css/**'
       - 'core/**'
       - 'user/**'

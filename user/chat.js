@@ -39,7 +39,7 @@ function formatMessages(rows) {
 function messageError(error,fallback) { return accountErrorMessage(error,fallback); }
 
 export async function renderUserChat(root,state,{
-  mountShell,control,contactTitle,contactProfile,listQuery,menuOption,render,chatMenu='',openNotifications,onListMounted
+  mountShell,control,contactTitle,contactProfile,listQuery,menuOption,render
 }) {
   const session=accountSession();
   let active=true;
@@ -68,7 +68,6 @@ export async function renderUserChat(root,state,{
   };
   const search = searchField({name:'chatSearch',placeholder:'Поиск по переписке',aria:'Поиск',data:'data-user-chat-search'});
   const menuActions=Object.create(null);
-  if(!thread)menuActions['chat-notifications']=openNotifications;
   mountShell({
     title:thread?(support?'Поддержка':contactTitle(selected)):'Чат',
     identityPhoto:thread&&!support?contactProfile(selected):null,
@@ -78,7 +77,7 @@ export async function renderUserChat(root,state,{
     navigation:!thread,
     menuActions,
     tools:thread?control('search','Поиск по переписке','data-user-chat-find aria-expanded="false" aria-controls="user-chat-thread-search"')
-      :control('add','Найти профессионала','data-user-chat-create')+chatMenu,
+      :control('add','Найти профессионала','data-user-chat-create'),
     body:thread?`<div class="user-chat-thread-search" id="user-chat-thread-search" hidden>${search}</div><section class="user-chat-thread" data-user-chat-thread>
       <div class="user-chat-log" role="log" aria-live="polite" data-user-chat-log></div>
       <div class="user-chat-error" role="status" data-user-chat-error></div>
@@ -106,7 +105,6 @@ export async function renderUserChat(root,state,{
   const setError=(value)=>{ if(valid())error.textContent=value; };
   const searchInput=shell.querySelector(thread?'[data-user-chat-search]':'[data-account-chat-search]');
   if (!thread) {
-    onListMounted?.(shell);
     let rows=[],relationships=Array.isArray(state.relationships)?state.relationships:[],failed=0,loaded=false;
     let supportSummary=null,supportFailed=false;
     const query=state.accountChatListQuery||={status:'all',profession:'',period:'all',sort:'newest',text:''};

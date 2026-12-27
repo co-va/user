@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 
-// Real chat-owned User notification H, document X and shared Q/CSS; API responses are controlled.
+// Real profile/contact-owned User notification X, document X and shared Q/CSS; API responses are controlled.
 const root=process.cwd();
 const html=await readFile('index.html','utf8');
 const styles=[...html.matchAll(/<link\s+rel="stylesheet"\s+href="([^"]+)"/g)].map(x=>x[1]);
@@ -69,6 +69,11 @@ try{
       const root=document.querySelector('#app');
       await renderGlobalAccount(root,state,{});
     });
+    const profileMenu=page.getByRole('button',{name:'Действия профиля',exact:true});
+    assert.equal(await page.getByRole('button',{name:'Документы',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Уведомления',exact:true}).count(),0);
+    await profileMenu.click();
+    assert.deepEqual(await page.locator('.user-h-tools [data-user-h-dropdown]').getByRole('button').allTextContents(),['Уведомления','Документы','Изменить пароль','Выйти','Удалить профиль']);
     await page.getByRole('button',{name:'Документы',exact:true}).click();
     const documents=page.locator('[data-v2-x-role] > .modal--account-controls');
     await documents.waitFor({state:'visible'});
@@ -77,25 +82,14 @@ try{
     assert.equal(await documents.locator('[data-account-notification-push]').count(),0,'Profile documents do not duplicate notification settings');
     assert.equal(verificationCalls,0,'Opening documents does not load notification preferences');
     await documents.evaluate(node=>node.closest('[data-modal]').v2Close());
-    await page.getByRole('navigation',{name:'Меню'}).getByRole('button',{name:'Чат',exact:true}).click();
-    await page.locator('[data-user-chat-row]').nth(23).waitFor();
-    const listLayout=await page.locator('.user-chat-list').evaluate(list=>{
-      const toolbar=list.querySelector('[data-user-chat-search]'),host=list.querySelector('[data-user-chat-list]'),shell=list.closest('.user-h-shell');
-      const top=()=>toolbar.getBoundingClientRect().top,headerTop=()=>shell.querySelector('.user-h-header').getBoundingClientRect().top;
-      const before=top(),headBefore=headerTop();
-      host.scrollTop=host.scrollHeight;
-      return {before,after:top(),headBefore,headAfter:headerTop(),scroll:host.scrollTop,bodyScroll:list.closest('.user-h-body').scrollTop};
-    });
-    assert.ok(listLayout.scroll>0&&listLayout.before===listLayout.after&&listLayout.headBefore===listLayout.headAfter&&listLayout.bodyScroll===0,JSON.stringify(listLayout));
-    assert.equal(await page.getByRole('button',{name:'Найти профессионала'}).count(),1,'The plus remains separate');
-    await page.locator('[data-user-chat-menu] [data-user-h-menu-toggle]').click();
+    await profileMenu.click();
     await page.getByRole('button',{name:'Уведомления',exact:true}).click();
     const sheet=page.locator('[data-account-notification-controls]');
     await sheet.waitFor({state:'visible'});
-    await page.getByRole('heading',{name:'Уведомления',exact:true}).waitFor();
-    assert.equal(await page.locator('[data-v2-x-role] > .modal--account-controls').count(),0,'Notifications are a single H screen, not an X overlay');
-    assert.deepEqual(await sheet.evaluate(panel=>[getComputedStyle(panel).backgroundColor,getComputedStyle(panel.closest('.user-h-shell')).backgroundColor,getComputedStyle(panel).borderRadius]),['rgb(245, 245, 243)','rgb(47, 51, 56)','18px']);
+    assert.equal(await page.locator('[data-v2-x-role] > .modal--account-controls').count(),1,'Profile permission belongs in the existing X, not in Chat H');
     assert.equal(await sheet.locator('[data-account-platform-document]').count(),0);
+    assert.equal(await sheet.locator('[name="notificationProfessional"]').count(),0,'Global device permissions never select a professional');
+    assert.equal(await sheet.locator('[data-contact-notification-host]').count(),0,'No per-professional preferences in own profile');
     const email=sheet.locator('[data-account-notification-email-status]');
     await email.waitFor({state:'visible'});
     assert.equal(await email.isChecked(),verified,'Email check must mirror verification state');
@@ -234,21 +228,51 @@ try{
     assert.equal(await email.isChecked(),verified,'Disabled checkbox cannot change');
     assert.equal(verificationCalls,1,'Status fetched once from canonical account API');
     assert.equal(emailPreferenceCalls,0,'User must not call removed preference API');
+    await sheet.evaluate(node=>node.closest('[data-modal]').v2Close());
+    await page.getByRole('navigation',{name:'Меню'}).getByRole('button',{name:'Чат',exact:true}).click();
+    await page.locator('[data-user-chat-row]').nth(23).waitFor();
+    const listLayout=await page.locator('.user-chat-list').evaluate(list=>{
+      const toolbar=list.querySelector('[data-user-chat-search]'),host=list.querySelector('[data-user-chat-list]'),shell=list.closest('.user-h-shell');
+      const top=()=>toolbar.getBoundingClientRect().top,headerTop=()=>shell.querySelector('.user-h-header').getBoundingClientRect().top;
+      const before=top(),headBefore=headerTop();
+      host.scrollTop=host.scrollHeight;
+      return {before,after:top(),headBefore,headAfter:headerTop(),scroll:host.scrollTop,bodyScroll:list.closest('.user-h-body').scrollTop};
+    });
+    assert.ok(listLayout.scroll>0&&listLayout.before===listLayout.after&&listLayout.headBefore===listLayout.headAfter&&listLayout.bodyScroll===0,JSON.stringify(listLayout));
+    assert.equal(await page.getByRole('button',{name:'Найти профессионала'}).count(),1,'The plus remains separate');
+    assert.equal(await page.locator('[data-user-chat-menu]').count(),0,'Chat does not own notification permission actions');
+    assert.equal(await page.getByRole('button',{name:'Уведомления',exact:true}).count(),0,'No duplicate Chat notification route');
+    assert.equal(await page.locator('[data-account-notification-controls],[data-contact-notification-host],[name="notificationProfessional"]').count(),0);
+    assert.equal(verificationCalls,1,'Chat must not load profile notification preferences');
     assert.deepEqual(errors,[],'No JS errors');
     await page.close();
   }
-  console.log('User notifications: existing Push and verified Email moved into one Chat H, Profile docs remain X, fixed long chat toolbar, 320px shared Q title: PASS');
+  console.log('User notifications: existing profile Push and verified Email in profile X, no Chat duplicates, Profile docs remain X, fixed long chat toolbar, 320px shared Q title: PASS');
   for (const viewport of [{width:320,height:640},{width:430,height:932}]) {
     const workplaceTitle=viewport.width===320?'Длинное название рабочего пространства':'Бьюти тория';
     const page=await browser.newPage({viewport,serviceWorkers:'block'});
     await page.goto(base);
     await page.evaluate(()=>localStorage.setItem('user.account.token','test-session'));
     const photo='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    const contact={tenantId:'fixture',profile:{name:'Александр',surname:'Волоковых'},workplaces:[{key:'space',name:workplaceTitle,address:'Тверская 12'}],
+    const contact={tenantId:'fixture',profile:{name:'Александр',surname:viewport.width===320?'Волоковых-ДлиннаяФамилия':'Волоковых',card:{photo,photoPosition:'30% 70%'}},workplaces:[{key:'space',name:workplaceTitle,address:'Тверская 12'}],
       programs:[{type:'personal-account',title:'Личный счёт',card:{photo}},
         {type:'deposit',depositId:'dep',title:'Депозит',status:viewport.width===320?'expired':'active',card:{photo}}]};
     const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
     await page.route('**/account/contacts/fixture',route=>json(route,contact));
+    let notificationReads=0,emailEnabled=true;
+    const notificationWrites=[];
+    await page.route('**/account/push/config',route=>json(route,{enabled:false,publicKey:''}));
+    await page.route('**/account/contacts/fixture/notification-channels',route=>{
+      notificationReads++;
+      return json(route,{push:true,email:emailEnabled});
+    });
+    await page.route('**/account/contacts/fixture/notification-channels/EMAIL',route=>{
+      assert.equal(route.request().method(),'PUT');
+      const body=route.request().postDataJSON();
+      notificationWrites.push(body);
+      emailEnabled=body.enabled;
+      return json(route,{enabled:emailEnabled});
+    });
     await page.route('**/account/record-targets',route=>json(route,[{tenantId:'fixture'}]));
     const visit={id:'visit',tenantId:'fixture',workplaceId:'space',date:viewport.width===320?'2099-12-19':'2026-12-19',from:'19:15',to:'20:15',
       procedures:[{name:'Стрижка',price:7000,variable:true}],
@@ -296,6 +320,64 @@ try{
     const more=actions.getByRole('button',{name:'Настройки контакта',exact:true});
     await book.waitFor({state:'visible'});
     assert.equal(await page.locator('.user-h-header').getByRole('button',{name:'Назад в контакты'}).count(),0);
+    assert.equal(notificationReads,0,'Opening the professional card does not fetch another tenant’s preferences');
+    const header=page.locator('.user-h-header');
+    const identity=header.locator('.user-h-identity');
+    await identity.getByRole('heading',{name:'Александр '+contact.profile.surname,exact:true}).waitFor();
+    await identity.locator('img').evaluate(img=>img.decode());
+    for(const width of [320,390,1280]){
+      await page.setViewportSize({width,height:viewport.height});
+      const geometry=await identity.evaluate(node=>{
+        const title=node.querySelector('h1'), avatar=node.querySelector('img');
+        const rect=title.getBoundingClientRect(), image=avatar.getBoundingClientRect();
+        const headerNode=node.closest('header');
+        const header=headerNode.getBoundingClientRect();
+        const chat=headerNode.querySelector('[data-contact-chat]').getBoundingClientRect();
+        const actions=headerNode.querySelector('.user-contact-profile-actions').getBoundingClientRect();
+        return {whiteSpace:getComputedStyle(title).whiteSpace,lines:rect.height/parseFloat(getComputedStyle(title).lineHeight),
+          titleLeft:rect.left,titleRight:rect.right,imageRight:image.right,headerRight:header.right,
+          imageLoaded:avatar.complete&&avatar.naturalWidth>0,photo:avatar.getAttribute('src'),crop:getComputedStyle(avatar).objectPosition,
+          fontSize:parseFloat(getComputedStyle(title).fontSize),fits:title.scrollWidth<=title.clientWidth,scrollWidth:title.scrollWidth,clientWidth:title.clientWidth,
+          chatLeft:chat.left,chatTop:chat.top,chatBottom:chat.bottom,actionsTop:actions.top,titleBottom:rect.bottom,topControls:headerNode.querySelectorAll('.user-h-tools button').length,bottomControls:headerNode.querySelectorAll('.user-contact-profile-actions>span button,.user-contact-profile-actions .user-h-menu>button').length};
+      });
+      assert.equal(geometry.whiteSpace,'nowrap');
+      assert.ok(geometry.lines<1.1 && geometry.titleLeft>=geometry.imageRight && geometry.titleRight<=geometry.headerRight,JSON.stringify(geometry));
+      assert.equal(geometry.imageLoaded,true);
+      if(width===1280&&viewport.width===430) assert.equal(geometry.fits,true,'Desktop header keeps the full normal name: '+JSON.stringify(geometry));
+      assert.equal(geometry.topControls,1);
+      assert.equal(geometry.bottomControls,2);
+      assert.ok(geometry.chatLeft>=geometry.titleRight && geometry.actionsTop>=Math.max(geometry.titleBottom,geometry.chatBottom), 'Chat sits right of title; Book/menu second row: '+JSON.stringify(geometry));
+      if(width===320) assert.ok(geometry.fontSize<20,'Narrow screen uses a smaller title before clipping');
+      assert.equal(geometry.photo,photo);
+      assert.equal(geometry.crop,'30% 70%');
+      assert.equal(await header.getByRole('button',{name:'Чат с профессионалом',exact:true}).isVisible(),true);
+      assert.equal(await book.isVisible(),true);
+    }
+    console.log('User professional profile actual photo/crop, single-line title, exact header rows at 320/390/1280: PASS ('+contact.profile.surname+')');
+    await page.setViewportSize(viewport);
+    assert.equal(await header.getByRole('button',{name:'Уведомления',exact:true}).count(),0);
+    assert.equal(await header.getByRole('button',{name:'Документы',exact:true}).count(),0);
+    await more.click();
+    assert.deepEqual(await actions.locator('[data-user-h-dropdown]').getByRole('button').allTextContents(),['Уведомления','Документы','Удалить профиль']);
+    const contactBell=actions.getByRole('button',{name:'Уведомления',exact:true});
+    await contactBell.click();
+    const contactSettings=page.locator('[data-contact-notification-host]');
+    const contactPush=contactSettings.locator('[data-contact-notification-channel="PUSH"]');
+    const contactEmail=contactSettings.locator('[data-contact-notification-channel="EMAIL"]');
+    await contactEmail.waitFor({state:'visible'});
+    assert.equal(await contactPush.isDisabled(),true,'Device Push permission must be granted in own profile first');
+    assert.equal(await contactEmail.isChecked(),true);
+    assert.equal(await contactSettings.locator('[name="notificationProfessional"],[data-account-notification-push]').count(),0,'Contact settings are exactly the selected professional, not a selector or global permissions');
+    await contactEmail.click();
+    await page.waitForFunction(()=>document.querySelector('[data-contact-notification-channel="EMAIL"]')?.checked===false&&!document.querySelector('[data-contact-notification-channel="EMAIL"]')?.disabled);
+    assert.deepEqual(notificationWrites,[{enabled:false}],'Only the exact selected contact email preference changed');
+    await contactSettings.evaluate(node=>node.closest('[data-modal]').v2Close());
+    await more.click();
+    await contactBell.click();
+    await contactEmail.waitFor({state:'visible'});
+    assert.equal(await contactEmail.isChecked(),false,'Reopening the same professional reads the saved permission');
+    assert.equal(notificationReads,2);
+    await contactSettings.evaluate(node=>node.closest('[data-modal]').v2Close());
     for (const [card, name] of [
       ['[data-global-contact-workplace="space"]',workplaceTitle],
       ['[data-global-contact-personal-account]','Личный счёт'],
@@ -334,7 +416,7 @@ try{
       if (name===workplaceTitle) {
         const mini=sheet.locator('[data-global-contact-history="0"]');
         await mini.waitFor();
-        assert.equal(await mini.locator('.mini-card__record-identity').textContent(),'Александр Волоковых');
+        assert.equal(await mini.locator('.mini-card__record-identity').textContent(),'Александр '+contact.profile.surname);
         assert.ok(!(await mini.textContent()).includes(workplaceTitle),'The workplace name is not repeated on the card');
         assert.equal(await mini.getByRole('button',{name:'Повторить запись'}).count(),1);
         const footer=await mini.locator('.mini-card__record-stat').evaluateAll(stats=>Object.fromEntries(stats.map(stat=>[
