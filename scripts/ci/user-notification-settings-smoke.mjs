@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 
-// Real chat-owned User notification H, document X and shared Q/CSS; API responses are controlled.
+// Real profile/contact-owned User notification X, document X and shared Q/CSS; API responses are controlled.
 const root=process.cwd();
 const html=await readFile('index.html','utf8');
 const styles=[...html.matchAll(/<link\s+rel="stylesheet"\s+href="([^"]+)"/g)].map(x=>x[1]);
@@ -77,25 +77,13 @@ try{
     assert.equal(await documents.locator('[data-account-notification-push]').count(),0,'Profile documents do not duplicate notification settings');
     assert.equal(verificationCalls,0,'Opening documents does not load notification preferences');
     await documents.evaluate(node=>node.closest('[data-modal]').v2Close());
-    await page.getByRole('navigation',{name:'Меню'}).getByRole('button',{name:'Чат',exact:true}).click();
-    await page.locator('[data-user-chat-row]').nth(23).waitFor();
-    const listLayout=await page.locator('.user-chat-list').evaluate(list=>{
-      const toolbar=list.querySelector('[data-user-chat-search]'),host=list.querySelector('[data-user-chat-list]'),shell=list.closest('.user-h-shell');
-      const top=()=>toolbar.getBoundingClientRect().top,headerTop=()=>shell.querySelector('.user-h-header').getBoundingClientRect().top;
-      const before=top(),headBefore=headerTop();
-      host.scrollTop=host.scrollHeight;
-      return {before,after:top(),headBefore,headAfter:headerTop(),scroll:host.scrollTop,bodyScroll:list.closest('.user-h-body').scrollTop};
-    });
-    assert.ok(listLayout.scroll>0&&listLayout.before===listLayout.after&&listLayout.headBefore===listLayout.headAfter&&listLayout.bodyScroll===0,JSON.stringify(listLayout));
-    assert.equal(await page.getByRole('button',{name:'Найти профессионала'}).count(),1,'The plus remains separate');
-    await page.locator('[data-user-chat-menu] [data-user-h-menu-toggle]').click();
     await page.getByRole('button',{name:'Уведомления',exact:true}).click();
     const sheet=page.locator('[data-account-notification-controls]');
     await sheet.waitFor({state:'visible'});
-    await page.getByRole('heading',{name:'Уведомления',exact:true}).waitFor();
-    assert.equal(await page.locator('[data-v2-x-role] > .modal--account-controls').count(),0,'Notifications are a single H screen, not an X overlay');
-    assert.deepEqual(await sheet.evaluate(panel=>[getComputedStyle(panel).backgroundColor,getComputedStyle(panel.closest('.user-h-shell')).backgroundColor,getComputedStyle(panel).borderRadius]),['rgb(245, 245, 243)','rgb(47, 51, 56)','18px']);
+    assert.equal(await page.locator('[data-v2-x-role] > .modal--account-controls').count(),1,'Profile permission belongs in the existing X, not in Chat H');
     assert.equal(await sheet.locator('[data-account-platform-document]').count(),0);
+    assert.equal(await sheet.locator('[name="notificationProfessional"]').count(),0,'Global device permissions never select a professional');
+    assert.equal(await sheet.locator('[data-contact-notification-host]').count(),0,'No per-professional preferences in own profile');
     const email=sheet.locator('[data-account-notification-email-status]');
     await email.waitFor({state:'visible'});
     assert.equal(await email.isChecked(),verified,'Email check must mirror verification state');
@@ -234,10 +222,26 @@ try{
     assert.equal(await email.isChecked(),verified,'Disabled checkbox cannot change');
     assert.equal(verificationCalls,1,'Status fetched once from canonical account API');
     assert.equal(emailPreferenceCalls,0,'User must not call removed preference API');
+    await sheet.evaluate(node=>node.closest('[data-modal]').v2Close());
+    await page.getByRole('navigation',{name:'Меню'}).getByRole('button',{name:'Чат',exact:true}).click();
+    await page.locator('[data-user-chat-row]').nth(23).waitFor();
+    const listLayout=await page.locator('.user-chat-list').evaluate(list=>{
+      const toolbar=list.querySelector('[data-user-chat-search]'),host=list.querySelector('[data-user-chat-list]'),shell=list.closest('.user-h-shell');
+      const top=()=>toolbar.getBoundingClientRect().top,headerTop=()=>shell.querySelector('.user-h-header').getBoundingClientRect().top;
+      const before=top(),headBefore=headerTop();
+      host.scrollTop=host.scrollHeight;
+      return {before,after:top(),headBefore,headAfter:headerTop(),scroll:host.scrollTop,bodyScroll:list.closest('.user-h-body').scrollTop};
+    });
+    assert.ok(listLayout.scroll>0&&listLayout.before===listLayout.after&&listLayout.headBefore===listLayout.headAfter&&listLayout.bodyScroll===0,JSON.stringify(listLayout));
+    assert.equal(await page.getByRole('button',{name:'Найти профессионала'}).count(),1,'The plus remains separate');
+    assert.equal(await page.locator('[data-user-chat-menu]').count(),0,'Chat does not own notification permission actions');
+    assert.equal(await page.getByRole('button',{name:'Уведомления',exact:true}).count(),0,'No duplicate Chat notification route');
+    assert.equal(await page.locator('[data-account-notification-controls],[data-contact-notification-host],[name="notificationProfessional"]').count(),0);
+    assert.equal(verificationCalls,1,'Chat must not load profile notification preferences');
     assert.deepEqual(errors,[],'No JS errors');
     await page.close();
   }
-  console.log('User notifications: existing Push and verified Email moved into one Chat H, Profile docs remain X, fixed long chat toolbar, 320px shared Q title: PASS');
+  console.log('User notifications: existing profile Push and verified Email in profile X, no Chat duplicates, Profile docs remain X, fixed long chat toolbar, 320px shared Q title: PASS');
   for (const viewport of [{width:320,height:640},{width:430,height:932}]) {
     const workplaceTitle=viewport.width===320?'Длинное название рабочего пространства':'Бьюти тория';
     const page=await browser.newPage({viewport,serviceWorkers:'block'});
@@ -249,6 +253,20 @@ try{
         {type:'deposit',depositId:'dep',title:'Депозит',status:viewport.width===320?'expired':'active',card:{photo}}]};
     const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
     await page.route('**/account/contacts/fixture',route=>json(route,contact));
+    let notificationReads=0,emailEnabled=true;
+    const notificationWrites=[];
+    await page.route('**/account/push/config',route=>json(route,{enabled:false,publicKey:''}));
+    await page.route('**/account/contacts/fixture/notification-channels',route=>{
+      notificationReads++;
+      return json(route,{push:true,email:emailEnabled});
+    });
+    await page.route('**/account/contacts/fixture/notification-channels/EMAIL',route=>{
+      assert.equal(route.request().method(),'PUT');
+      const body=route.request().postDataJSON();
+      notificationWrites.push(body);
+      emailEnabled=body.enabled;
+      return json(route,{enabled:emailEnabled});
+    });
     await page.route('**/account/record-targets',route=>json(route,[{tenantId:'fixture'}]));
     const visit={id:'visit',tenantId:'fixture',workplaceId:'space',date:viewport.width===320?'2099-12-19':'2026-12-19',from:'19:15',to:'20:15',
       procedures:[{name:'Стрижка',price:7000,variable:true}],
@@ -296,6 +314,25 @@ try{
     const more=actions.getByRole('button',{name:'Настройки контакта',exact:true});
     await book.waitFor({state:'visible'});
     assert.equal(await page.locator('.user-h-header').getByRole('button',{name:'Назад в контакты'}).count(),0);
+    assert.equal(notificationReads,0,'Opening the professional card does not fetch another tenant’s preferences');
+    const contactBell=page.getByRole('button',{name:'Уведомления',exact:true});
+    await contactBell.click();
+    const contactSettings=page.locator('[data-contact-notification-host]');
+    const contactPush=contactSettings.locator('[data-contact-notification-channel="PUSH"]');
+    const contactEmail=contactSettings.locator('[data-contact-notification-channel="EMAIL"]');
+    await contactEmail.waitFor({state:'visible'});
+    assert.equal(await contactPush.isDisabled(),true,'Device Push permission must be granted in own profile first');
+    assert.equal(await contactEmail.isChecked(),true);
+    assert.equal(await contactSettings.locator('[name="notificationProfessional"],[data-account-notification-push]').count(),0,'Contact settings are exactly the selected professional, not a selector or global permissions');
+    await contactEmail.click();
+    await page.waitForFunction(()=>document.querySelector('[data-contact-notification-channel="EMAIL"]')?.checked===false&&!document.querySelector('[data-contact-notification-channel="EMAIL"]')?.disabled);
+    assert.deepEqual(notificationWrites,[{enabled:false}],'Only the exact selected contact email preference changed');
+    await contactSettings.evaluate(node=>node.closest('[data-modal]').v2Close());
+    await contactBell.click();
+    await contactEmail.waitFor({state:'visible'});
+    assert.equal(await contactEmail.isChecked(),false,'Reopening the same professional reads the saved permission');
+    assert.equal(notificationReads,2);
+    await contactSettings.evaluate(node=>node.closest('[data-modal]').v2Close());
     for (const [card, name] of [
       ['[data-global-contact-workplace="space"]',workplaceTitle],
       ['[data-global-contact-personal-account]','Личный счёт'],

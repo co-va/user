@@ -157,6 +157,54 @@ try{
     document.documentElement.style.setProperty('--ui-keyboard-inset','300px');
   });
   assert.deepEqual(await checkInsets(),{...safe,outside:300},'Keyboard inset raises the panel and composer without shifting H header or adding inner gap');
+  // Native gallery/camera return File objects through the same actual picker.
+  // The attachment tray must grow above, not under, the active typing row.
+  const draftInput=page.locator('[data-message-composer] textarea');
+  const mediaInput=page.locator('[data-message-attachment-input]');
+  const tray=page.locator('[data-message-attachment-preview]');
+  const clip=page.getByRole('button',{name:'Прикрепить файл'});
+  await draftInput.fill('Тест снять фото');
+  await draftInput.evaluate(el=>el.setSelectionRange(4,4));
+  const typingRow=()=>conversationPanel.evaluate(panel=>{
+    const textarea=panel.querySelector('textarea'),row=textarea.getBoundingClientRect();
+    const tray=panel.querySelector('[data-message-attachment-preview]').getBoundingClientRect();
+    return {top:row.top,bottom:row.bottom,left:row.left,right:row.right,
+      trayBottom:tray.bottom,focused:document.activeElement===textarea,
+      selection:textarea.selectionStart,value:textarea.value};
+  });
+  const startRow=await typingRow();
+  assert.equal(await mediaInput.getAttribute('tabindex'),'-1');
+  assert.equal(await mediaInput.isVisible(),false,'Native picker itself is not a focusable layout row');
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0BsAAAAASUVORK5CYII=','base64');
+  const jpeg=Buffer.from(await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=2;canvas.height=2;
+    const context=canvas.getContext('2d');context.fillStyle='#ff0000';context.fillRect(0,0,2,2);
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  }),'base64');
+  for(const image of [{name:'Галерея.png',mimeType:'image/png',buffer:png},{name:'image.jpg',mimeType:'image/jpeg',buffer:jpeg}]){
+    const chooser=page.waitForEvent('filechooser');
+    await clip.click();
+    await (await chooser).setFiles(image);
+    await tray.getByText(image.name,{exact:true}).waitFor();
+    await tray.locator('img').evaluate(img=>img.decode());
+    const row=await typingRow();
+    assert.ok(row.trayBottom<=row.top-1,'Photo preview must be above the input, not below');
+    for(const key of ['top','bottom','left','right'])assert.ok(Math.abs(row[key]-startRow[key])<1,'Typing row moved on attachment: '+key+' '+JSON.stringify(row));
+    assert.equal(row.focused,true,'Attach does not focus a hidden control or displace the caret');
+    assert.equal(row.selection,4,'The writing caret is preserved across image choice');
+    assert.equal(row.value,'Тест снять фото');
+    await tray.getByRole('button',{name:'Удалить вложение '+image.name,exact:true}).click();
+    assert.equal(await tray.locator('.message-composer__attachment-chip').count(),0);
+    const removed=await typingRow();
+    assert.equal(removed.focused,true,'Removing a photo leaves the textarea focused');
+    assert.equal(removed.selection,4);
+    assert.ok(Math.abs(removed.bottom-startRow.bottom)<1,'Removing a photo does not move the typing row');
+  }
+  await page.keyboard.insertText('!');
+  assert.equal(await draftInput.inputValue(),'Тест! снять фото','Typing after gallery/camera stays in the same actual textarea');
+  await draftInput.fill('');
+  console.log('PASS User Chat: native gallery/camera File chooser, visible image preview above input, remove, stable typing row and caret with keyboard inset');
   await page.evaluate(()=>{
     document.activeElement?.blur();
     document.documentElement.classList.remove('keyboard-open');
