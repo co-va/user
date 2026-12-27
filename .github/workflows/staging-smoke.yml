@@ -25,7 +25,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base='https://user-volokovykh.msk1.amvera.dev'
+          base='https://user-volokovykh.msk1.amvera.tech'
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
 

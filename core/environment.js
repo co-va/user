@@ -18,7 +18,8 @@ const PRODUCTION_HOSTS = new Set([
   new URL(PRODUCTION_API_BASE).hostname,
 ]);
 const CODESPACES_SUFFIX = '.app.github.dev';
-const AMVERA_SUFFIX = '.amvera.dev';
+const AMVERA_SUFFIXES = ['.amvera.tech','.amvera.dev'];
+const amveraHost=host=>AMVERA_SUFFIXES.some(suffix=>host.endsWith(suffix));
 
 function normalizedBase(value) {
   return String(value || '').trim().replace(/\/$/, '');
@@ -31,7 +32,7 @@ export function resolveApiBase({ hostname = '', override = '' } = {}) {
   const host = String(hostname || '').trim().toLowerCase();
   if (LOCAL_HOSTS.has(host)) return LOCAL_STAGING_API_BASE;
   if (host.endsWith(CODESPACES_SUFFIX)) return CODESPACES_STAGING_API_BASE;
-  if (host.endsWith(AMVERA_SUFFIX)) return AMVERA_PREVIEW_API_BASE;
+  if (amveraHost(host)) return AMVERA_PREVIEW_API_BASE;
   if (PRODUCTION_HOSTS.has(host)) return PRODUCTION_API_BASE;
 
   return '';
@@ -39,7 +40,7 @@ export function resolveApiBase({ hostname = '', override = '' } = {}) {
 
 export function resolveRuntimeEnvironment({ hostname = '', override = '' } = {}) {
   const host = String(hostname || '').trim().toLowerCase();
-  if (host.endsWith(AMVERA_SUFFIX)) return 'staging';
+  if (amveraHost(host)) return 'staging';
   const base = resolveApiBase({ hostname: host, override });
   return base === PRODUCTION_API_BASE ? 'production' : 'staging';
 }
