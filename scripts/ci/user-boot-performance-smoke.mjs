@@ -785,14 +785,24 @@ try {
     }
     assert.equal(await editor.evaluate((node) => node.closest('[data-v2-layer-kind]')?.dataset.v2LayerKind), 'bottom');
     assert.equal(await journal.locator('[data-record-creation-flow]').count(), 0, 'Journal Z is not replaced by the editor');
-    const [bodyBox, footerBox, buttonBox] = await Promise.all([
-      editor.locator('[data-record-creation-body]').boundingBox(),
-      editor.locator('[data-record-creation-action]').boundingBox(),
-      editor.getByRole('button', { name: 'Создать', exact: true }).boundingBox(),
-    ]);
+    // X enters with an animation. Three independent boundingBox RPCs can
+    // sample different frames on a busy runner; measure the settled geometry
+    // atomically, retaining both original strict assertions.
+    const actionGeometry=await editor.evaluate(async node=>{
+      const layer=node.closest('[data-v2-layer-kind]')||node;
+      const moving=layer.getAnimations({subtree:true}).filter(animation=>Number.isFinite(animation.effect?.getComputedTiming().endTime));
+      await Promise.all(moving.map(animation=>animation.finished.catch(()=>{})));
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      const body=node.querySelector('[data-record-creation-body]');
+      const footer=node.querySelector('[data-record-creation-action]');
+      const button=[...node.querySelectorAll('button')].find(item=>item.textContent.trim()==='Создать');
+      const box=item=>{if(!item)return null;const r=item.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
+      return {bodyBox:box(body),footerBox:box(footer),buttonBox:box(button)};
+    });
+    const {bodyBox,footerBox,buttonBox}=actionGeometry;
     assert.ok(bodyBox && footerBox && buttonBox && buttonBox.y >= bodyBox.y + bodyBox.height
       && Math.abs(buttonBox.x + buttonBox.width - footerBox.x - footerBox.width) <= 1,
-      'Create is below the scroll area, aligned to the bottom right like Professional');
+      'Create is below the scroll area, aligned to the bottom right like Professional: '+JSON.stringify(actionGeometry));
     if (title === 'Заметка') {
       const originalViewport = page.viewportSize();
       for (const width of [320, 390, 430]) {
