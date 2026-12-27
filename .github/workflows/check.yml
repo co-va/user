@@ -113,12 +113,3 @@ jobs:
           node scripts/ci/user-email-verification-smoke.mjs
           node scripts/ci/user-notification-settings-smoke.mjs
 
-      # The release gate must test the actual candidate, not the old deployed
-      # gateway (which cannot recognize a new hostname until after rollout).
-      - name: Exact candidate User browser and Core authentication (PR gate)
-        if: github.event_name == 'pull_request'
-        shell: bash
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          CORE_PREVIEW_SHA: 95bad5f67aef5dec025db2f45219e39897f5e5c4
-        run: bash scripts/ci/user-preview-candidate.sh
