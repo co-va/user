@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
-const base = process.env.USER_RUNTIME_BASE || 'https://user-volokovykh.msk1.amvera.tech/';
+const primary = 'https://user-volokovykh.msk1.amvera.tech/';
+const legacy = 'https://user-volokovykh.msk1.amvera.dev/';
+const candidates = process.env.USER_RUNTIME_BASE ? [process.env.USER_RUNTIME_BASE] : [primary, legacy];
+let base = candidates[0];
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 const maxAttempts = 4;
 
@@ -18,6 +21,9 @@ async function verifyRuntime() {
 
     const response = await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 20_000 });
     assert.equal(response?.status(), 200, 'User HTML must return 200');
+    if (['.amvera.tech','.amvera.dev'].some(suffix=>new URL(base).hostname.endsWith(suffix))) {
+      assert.equal((await response.allHeaders())['x-co-va-preview'], 'staging', 'Must test the actual staging gateway, never production fallback HTML');
+    }
     await page.locator('[data-global-account-entry]').waitFor({ state: 'visible', timeout: 18_000 });
     assert.equal(await page.locator('.app-bootstrap').count(), 0, 'User must not remain on Loading');
     assert.equal(errors.length, 0, 'User bootstrap errors: ' + errors.join('; '));
@@ -91,6 +97,24 @@ async function verifyRuntime() {
 }
 
 try {
+  // During a hostname-router rollout, the old deployed nginx may still serve
+  // production HTML on the new hostname. Only use an alternate host if it
+  // explicitly identifies itself as the same staging gateway. Never fall
+  // back after a functional/browser failure on a recognized staging endpoint.
+  if (!process.env.USER_RUNTIME_BASE) {
+    for (const candidate of candidates) {
+      try {
+        const response = await fetch(candidate, { signal: AbortSignal.timeout(10000), cache: 'no-store' });
+        if (response.ok && response.headers.get('x-co-va-preview') === 'staging') {
+          base = candidate;
+          break;
+        }
+        console.warn('Staging gateway not active at ' + candidate);
+      } catch (error) {
+        console.warn('Staging gateway unreachable at ' + candidate + ': ' + error.message);
+      }
+    }
+  }
   // TLS 35 and missing assets are transient during Amvera edge republishing.
   // Every attempt must pass the FULL real browser scenario (not a mock or
   // status-only shortcut); repeated failures remain a red CI gate.
