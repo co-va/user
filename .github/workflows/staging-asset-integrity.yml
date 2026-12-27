@@ -2,7 +2,7 @@ name: User / Staging Asset Integrity
 
 on:
   push:
-    branches: [staging]
+    branches: [main]
     paths:
       - 'index.html'
       - 'css/**'
@@ -14,6 +14,9 @@ on:
       - 'scripts/ci/staging-asset-integrity.mjs'
       - 'scripts/build-web.mjs'
       - 'Dockerfile'
+      - 'nginx.conf'
+      - 'scripts/ci/user-preview-candidate.sh'
+      - 'scripts/ci/user-runtime-smoke.mjs'
       - '.github/workflows/check.yml'
   workflow_dispatch:
 
@@ -26,12 +29,14 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: staging
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Verify the staging preview against this staging commit
         env:
-          USER_PREVIEW_BASE: https://user-volokovykh.msk1.amvera.dev
+          USER_PREVIEW_BASE: https://user-volokovykh.msk1.amvera.tech
         run: node scripts/ci/staging-asset-integrity.mjs
       - name: Check out the actual production source revision
         uses: actions/checkout@v4

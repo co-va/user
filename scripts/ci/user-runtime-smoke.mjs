@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
-const base = process.env.USER_RUNTIME_BASE || 'https://user-volokovykh.msk1.amvera.dev/';
-const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+const primary = 'https://user-volokovykh.msk1.amvera.tech/';
+const base = process.env.USER_RUNTIME_BASE || primary;
+const isolated = process.env.USER_RUNTIME_ISOLATED === '1';
+// Only the loopback candidate job can use its self-signed fixture gateway.
+// Public probing always verifies real TLS and the actual .tech endpoint.
+const args = ['--no-sandbox'];
+if (isolated) {
+  assert.equal(base, primary, 'Isolated browser must use the exact preview origin');
+  args.push('--no-proxy-server', '--host-resolver-rules=MAP user-volokovykh.msk1.amvera.tech 127.0.0.1, MAP api.va-tools.ru 127.0.0.1, EXCLUDE localhost');
+}
+const browser = await chromium.launch({ headless: true, args });
 const maxAttempts = 4;
 
 async function verifyRuntime() {
-  const page = await browser.newPage({ ignoreHTTPSErrors: false, serviceWorkers: 'block' });
+  const page = await browser.newPage({ ignoreHTTPSErrors: isolated, serviceWorkers: 'block' });
   const errors = [];
   try {
     page.on('pageerror', (error) => errors.push(error.message));
@@ -18,12 +27,15 @@ async function verifyRuntime() {
 
     const response = await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 20_000 });
     assert.equal(response?.status(), 200, 'User HTML must return 200');
+    if (['.amvera.tech','.amvera.dev'].some(suffix=>new URL(base).hostname.endsWith(suffix))) {
+      assert.equal((await response.allHeaders())['x-co-va-preview'], 'staging', 'Must test the actual staging gateway, never production fallback HTML');
+    }
     await page.locator('[data-global-account-entry]').waitFor({ state: 'visible', timeout: 18_000 });
     assert.equal(await page.locator('.app-bootstrap').count(), 0, 'User must not remain on Loading');
     assert.equal(errors.length, 0, 'User bootstrap errors: ' + errors.join('; '));
     console.log('PASS: anonymous User runtime renders interactive login at ' + base);
 
-    if (new URL(base).hostname.endsWith('.amvera.dev')) {
+    if (['.amvera.tech','.amvera.dev'].some(suffix=>new URL(base).hostname.endsWith(suffix))) {
       // This test actually runs in the preview browser and proves that
       // authenticated write routes reach the Core API, not preview's 405.
       const writeProbe = await page.evaluate(async () => {

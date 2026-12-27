@@ -3,7 +3,6 @@ name: User / Staging Smoke
 on:
   push:
     branches:
-      - staging
       - main
   pull_request:
     branches:
@@ -13,6 +12,7 @@ on:
 permissions:
   contents: read
 
+# Public deployment checks are separate from the isolated release gate.
 concurrency:
   group: user-staging-smoke-${{ github.ref }}
   cancel-in-progress: true
@@ -20,12 +20,41 @@ concurrency:
 jobs:
   staging-smoke:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
+      # Preserve the protected staging-smoke check name. On a pull request,
+      # test the exact candidate and real isolated Core before it is deployed.
+      # On main/manual, test the actual public .tech gateway instead.
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        if: github.event_name == 'pull_request'
+        with:
+          node-version: '22'
+      - name: Prepare candidate browser and nginx
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          test "${{ github.head_ref }}" = staging
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install chromium
+          docker build --progress=plain -t user-immutable-assets .
+          docker run --rm user-immutable-assets nginx -t
+      - name: Exact candidate User browser and Core authentication (protected PR gate)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CORE_PREVIEW_SHA: 95bad5f67aef5dec025db2f45219e39897f5e5c4
+        run: bash scripts/ci/user-preview-candidate.sh
       - name: Verify live Amvera staging preview
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
-          base='https://user-volokovykh.msk1.amvera.dev'
+          base='https://user-volokovykh.msk1.amvera.tech'
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
 
@@ -93,3 +122,21 @@ jobs:
               *) echo "Core write contract failed: $method $path -> $write_status"; exit 1 ;;
             esac
           done
+
+  live-browser:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run the complete public User browser and expired-session scenario
+        shell: bash
+        env:
+          USER_RUNTIME_BASE: https://user-volokovykh.msk1.amvera.tech/
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install chromium
+          node scripts/ci/user-runtime-smoke.mjs
