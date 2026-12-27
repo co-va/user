@@ -47,9 +47,10 @@ async function allAssets(dir) {
   }
   return results;
 }
+const iconAssets = ['manifest.webmanifest', 'user-icon.svg', 'apple-touch-icon.png'];
 const expected = built
-  ? ['index.html', 'service-worker.js', ...(await allAssets('dist/assets')).map((file) => file.slice(5))]
-  : ['index.html', ...css, 'service-worker.js', ...js];
+  ? ['index.html', 'service-worker.js', ...iconAssets, ...(await allAssets('dist/assets')).map((file) => file.slice(5))]
+  : ['index.html', ...css, 'service-worker.js', ...iconAssets, ...js];
 assert.equal(new Set(expected).size, expected.length, 'Duplicate expected asset');
 if (built) {
   assert.ok(expected.length > 3, 'Production bundles missing');
@@ -75,6 +76,12 @@ async function get(path) {
       }
     }
     if (path.endsWith('.css') && !type.includes('text/css')) {
+      return { path, status: response.status, note: 'Unexpected type ' + type };
+    }
+    if (path.endsWith('.png') && !type.includes('image/png')) {
+      return { path, status: response.status, note: 'Unexpected type ' + type };
+    }
+    if (path.endsWith('.svg') && !type.includes('image/svg+xml')) {
       return { path, status: response.status, note: 'Unexpected type ' + type };
     }
     if (path.endsWith('.js') && !type.includes('javascript')) {

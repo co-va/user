@@ -72,13 +72,19 @@ local_fetch() {
     --resolve "$preview:443:127.0.0.1" --resolve "$api:443:127.0.0.1" \
     --retry 5 --retry-all-errors --retry-delay 4 --connect-timeout 8 --max-time 25 -sS "$@"
 }
-for f in index.html core/environment.js user/main.js ui/v2/v2.css; do
+for f in index.html core/environment.js user/main.js ui/v2/v2.css manifest.webmanifest user-icon.svg apple-touch-icon.png; do
   url="/$f"; if [ "$f" = index.html ]; then url=/; fi
   local_fetch --fail -D "$fixture/headers" "$base$url" -o "$fixture/actual"
   grep -qi '^x-co-va-preview: staging' "$fixture/headers"
+  if [ "$f" = apple-touch-icon.png ]; then grep -qi '^content-type:.*image/png' "$fixture/headers"; fi
   git show "$HEAD_SHA:$f" > "$fixture/expected"
   cmp "$fixture/expected" "$fixture/actual"
 done
+# The separate production image must also ship the identical, real PNG.
+curl -fsS --retry 5 --retry-all-errors -D "$fixture/production-icon.headers" \
+  -H 'Host: user.va-tools.ru' http://127.0.0.1:3100/apple-touch-icon.png -o "$fixture/production-icon"
+grep -qi '^content-type:.*image/png' "$fixture/production-icon.headers"
+cmp "$fixture/production-icon" apple-touch-icon.png
 test "$(local_fetch -o /dev/null -w '%{http_code}' -X PUT "$base/api/account/me")" = 405
 status="$(local_fetch -D "$fixture/cors" -o /dev/null -w '%{http_code}' \
   -X OPTIONS "https://$api/account/me" -H "Origin: $base" \

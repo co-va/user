@@ -30,6 +30,12 @@ assert(resolveApiBase({ hostname: 'user.va-tools.ru' }) === 'https://api.va-tool
 const manifest = JSON.parse(read('manifest.webmanifest'));
 assert(manifest.start_url === '/', 'Installed User app must open root /');
 assert(manifest.scope === '/', 'Installed User app scope must remain /');
+assert(read('index.html').includes('<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">'), 'iPhone must receive the approved PNG home-screen icon');
+assert(manifest.icons.some(icon => icon.src === '/apple-touch-icon.png' && icon.sizes === '180x180' && icon.type === 'image/png'), 'User manifest PNG icon missing');
+const appleIcon = fs.readFileSync(path.join(ROOT, 'apple-touch-icon.png'));
+assert(appleIcon.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])), 'Apple touch icon is not a PNG');
+assert(appleIcon.readUInt32BE(16) === 180 && appleIcon.readUInt32BE(20) === 180, 'Apple touch icon must be 180 x 180');
+
 
 const nginx = read('nginx.conf');
 assert(nginx.includes('server_name user.va-tools.ru _;'), 'Production User host missing');
