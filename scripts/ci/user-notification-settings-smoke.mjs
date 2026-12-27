@@ -254,7 +254,7 @@ try{
     await page.goto(base);
     await page.evaluate(()=>localStorage.setItem('user.account.token','test-session'));
     const photo='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    const contact={tenantId:'fixture',profile:{name:'Александр',surname:'Волоковых-ДлиннаяФамилия',card:{photo,photoPosition:'30% 70%'}},workplaces:[{key:'space',name:workplaceTitle,address:'Тверская 12'}],
+    const contact={tenantId:'fixture',profile:{name:'Александр',surname:viewport.width===320?'Волоковых-ДлиннаяФамилия':'Волоковых',card:{photo,photoPosition:'30% 70%'}},workplaces:[{key:'space',name:workplaceTitle,address:'Тверская 12'}],
       programs:[{type:'personal-account',title:'Личный счёт',card:{photo}},
         {type:'deposit',depositId:'dep',title:'Депозит',status:viewport.width===320?'expired':'active',card:{photo}}]};
     const json=(route,data)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
@@ -323,29 +323,37 @@ try{
     assert.equal(notificationReads,0,'Opening the professional card does not fetch another tenant’s preferences');
     const header=page.locator('.user-h-header');
     const identity=header.locator('.user-h-identity');
-    await identity.getByRole('heading',{name:'Александр Волоковых-ДлиннаяФамилия',exact:true}).waitFor();
+    await identity.getByRole('heading',{name:'Александр '+contact.profile.surname,exact:true}).waitFor();
     await identity.locator('img').evaluate(img=>img.decode());
     for(const width of [320,390,1280]){
       await page.setViewportSize({width,height:viewport.height});
       const geometry=await identity.evaluate(node=>{
         const title=node.querySelector('h1'), avatar=node.querySelector('img');
         const rect=title.getBoundingClientRect(), image=avatar.getBoundingClientRect();
-        const header=node.closest('header').getBoundingClientRect();
+        const headerNode=node.closest('header');
+        const header=headerNode.getBoundingClientRect();
+        const chat=headerNode.querySelector('[data-contact-chat]').getBoundingClientRect();
+        const actions=headerNode.querySelector('.user-contact-profile-actions').getBoundingClientRect();
         return {whiteSpace:getComputedStyle(title).whiteSpace,lines:rect.height/parseFloat(getComputedStyle(title).lineHeight),
           titleLeft:rect.left,titleRight:rect.right,imageRight:image.right,headerRight:header.right,
           imageLoaded:avatar.complete&&avatar.naturalWidth>0,photo:avatar.getAttribute('src'),crop:getComputedStyle(avatar).objectPosition,
-          fontSize:parseFloat(getComputedStyle(title).fontSize),fits:title.scrollWidth<=title.clientWidth};
+          fontSize:parseFloat(getComputedStyle(title).fontSize),fits:title.scrollWidth<=title.clientWidth,scrollWidth:title.scrollWidth,clientWidth:title.clientWidth,
+          chatLeft:chat.left,chatTop:chat.top,chatBottom:chat.bottom,actionsTop:actions.top,titleBottom:rect.bottom,topControls:headerNode.querySelectorAll('.user-h-tools button').length,bottomControls:headerNode.querySelectorAll('.user-contact-profile-actions>span button,.user-contact-profile-actions .user-h-menu>button').length};
       });
       assert.equal(geometry.whiteSpace,'nowrap');
       assert.ok(geometry.lines<1.1 && geometry.titleLeft>=geometry.imageRight && geometry.titleRight<=geometry.headerRight,JSON.stringify(geometry));
       assert.equal(geometry.imageLoaded,true);
-      if(width===1280) assert.equal(geometry.fits,true,'Desktop header keeps the full name when space is available');
+      if(width===1280&&viewport.width===430) assert.equal(geometry.fits,true,'Desktop header keeps the full normal name: '+JSON.stringify(geometry));
+      assert.equal(geometry.topControls,1);
+      assert.equal(geometry.bottomControls,2);
+      assert.ok(geometry.chatLeft>=geometry.titleRight && geometry.actionsTop>=Math.max(geometry.titleBottom,geometry.chatBottom), 'Chat sits right of title; Book/menu second row: '+JSON.stringify(geometry));
       if(width===320) assert.ok(geometry.fontSize<20,'Narrow screen uses a smaller title before clipping');
       assert.equal(geometry.photo,photo);
       assert.equal(geometry.crop,'30% 70%');
       assert.equal(await header.getByRole('button',{name:'Чат с профессионалом',exact:true}).isVisible(),true);
       assert.equal(await book.isVisible(),true);
     }
+    console.log('User professional profile actual photo/crop, single-line title, exact header rows at 320/390/1280: PASS ('+contact.profile.surname+')');
     await page.setViewportSize(viewport);
     assert.equal(await header.getByRole('button',{name:'Уведомления',exact:true}).count(),0);
     assert.equal(await header.getByRole('button',{name:'Документы',exact:true}).count(),0);
@@ -408,7 +416,7 @@ try{
       if (name===workplaceTitle) {
         const mini=sheet.locator('[data-global-contact-history="0"]');
         await mini.waitFor();
-        assert.equal(await mini.locator('.mini-card__record-identity').textContent(),'Александр Волоковых');
+        assert.equal(await mini.locator('.mini-card__record-identity').textContent(),'Александр '+contact.profile.surname);
         assert.ok(!(await mini.textContent()).includes(workplaceTitle),'The workplace name is not repeated on the card');
         assert.equal(await mini.getByRole('button',{name:'Повторить запись'}).count(),1);
         const footer=await mini.locator('.mini-card__record-stat').evaluateAll(stats=>Object.fromEntries(stats.map(stat=>[

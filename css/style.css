@@ -466,10 +466,10 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 }
 [data-user-personal-reminder-history]:not(:empty) { margin-top: 12px; }
 
-.user-h-header:has(.user-contact-profile-actions) .user-h-identity { gap: 8px; }
+.user-h-header:has(.user-contact-profile-actions) .user-h-identity { gap: 8px; container-type: inline-size; }
 .user-h-header:has(.user-contact-profile-actions) .user-h-identity h1 {
   min-width: 0;
-  font-size: clamp(16px, 4.7vw, 28px);
+  font-size: clamp(16px, 5cqi, 28px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
