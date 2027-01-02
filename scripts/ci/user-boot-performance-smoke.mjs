@@ -1652,8 +1652,8 @@ try {
     professional: { name: 'Александр', surname: 'Тестовый' },
     workplace: { name: 'Фея', city: 'Анапа', address: 'Тестовый адрес' },
     participants: [
-      { id: 'p-a', name: 'Клиент A', procedures: [{ id: 'cut', name: 'Стрижка', duration: 60, cost: 4000, priceText: 'от 4 000 ₽' }], finance: { serviceTotal: 4000, planTotal: null, discountTotal: null }, totalText: 'от 4 000 ₽', discountText: '—' },
-      { id: 'p-b', name: 'Клиент B', procedures: [{ id: 'color', name: 'Окраска', duration: 90, cost: 8000, priceText: '8 000 ₽' }], finance: { serviceTotal: 8000, planTotal: 7200, discountTotal: 800 }, totalText: '7 200 ₽', discountText: '800 ₽' },
+      { id: 'p-a', name: 'Клиент A', isBooker: true, procedures: [{ id: 'cut', name: 'Стрижка', duration: 60, cost: 4000, priceText: 'от 4 000 ₽' }], finance: { serviceTotal: 4000, planTotal: null, discountTotal: null }, totalText: 'от 4 000 ₽', discountText: '—' },
+      { id: 'p-b', name: 'Клиент B', isBooker: false, procedures: [{ id: 'color', name: 'Окраска', duration: 90, cost: 8000, priceText: '8 000 ₽' }], finance: { serviceTotal: 8000, planTotal: 7200, discountTotal: 800 }, totalText: '7 200 ₽', discountText: '800 ₽' },
 
     ],
   }];
@@ -1692,9 +1692,11 @@ try {
       assert.equal(card.label,'Предварительная запись');
       assert.equal(card.provider,'Александр Тестовый');
       assert.match(card.date,/Желаемая дата/);
-      assert.doesNotMatch(card.text,/Оплачено|К оплате|\d{2}:\d{2}|Фея|Анапа|Клиент A|Клиент B/);
+      assert.doesNotMatch(card.text,/Оплачено|К оплате|\d{2}:\d{2}|Фея|Анапа|Клиент A/);
       assert.deepEqual([card.width,card.height,card.white,card.noClip],[290,200,'rgb(255, 255, 255)',true]);
     }
+    assert.doesNotMatch(cardContent[0].text,/Клиент B/,'Own card never shows another participant');
+    assert.match(cardContent[1].text,/Клиент B.*Окраска/s,'Only an explicitly different participant has a name in the body');
     assert.deepEqual(cardContent.map(({service,price,footer})=>({service,price,footer})),[
       {service:'Стрижка',price:'от 4 000 ₽',footer:[['Время','1 ч'],['Скидка','—'],['Итого','от 4 000 ₽']]},
       {service:'Окраска',price:'8 000 ₽',footer:[['Время','1 ч 30 мин'],['Скидка','800 ₽'],['Итого','7 200 ₽']]},

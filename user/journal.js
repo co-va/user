@@ -98,10 +98,14 @@ export function preliminaryBookingCards(booking) {
       viewerIdentity: 'Предварительная запись',
       viewerSubtitle: preliminaryProvider(booking),
       date: 'Желаемая дата · ' + shortDate(booking.date, ''),
-      procedures: (participant.procedures || []).map(item => ({
-        name: String(item.name || 'Процедура'),
-        priceText: String(item.priceText || '') || (numeric(item.cost) ? money(item.cost) : '—'),
-      })),
+      procedures: [
+        ...(participant.isBooker === false && String(participant.name || '').trim()
+          ? [{ name: String(participant.name).trim() }] : []),
+        ...(participant.procedures || []).map(item => ({
+          name: String(item.name || 'Процедура'),
+          priceText: String(item.priceText || '') || (numeric(item.cost) ? money(item.cost) : '—'),
+        })),
+      ],
       duration: recordDurationLabel(participant) || '—',
       discount: String(participant.discountText || '') || (numeric(discount) ? money(discount) : '—'),
       total: String(participant.totalText || '') || (numeric(amount) ? money(amount) : '—'),
