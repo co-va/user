@@ -396,6 +396,13 @@ export async function deleteGlobalAccountRelationship(tenantId) {
   return requireAccountPayload(result,value=>value?.deleted===true,'Сервер не подтвердил удаление контакта');
 }
 
+export async function getAccountPreliminaryBookings() {
+  const result = await accountRequest('/account/preliminary-bookings', { auth: true }, 'Не удалось загрузить предварительные записи');
+  if (!Array.isArray(result?.items)) throw new AccountRequestError('Не удалось загрузить предварительные записи');
+  return result.items.filter(item => item && accountText(item.id) && accountText(item.tenantId)
+    && /^\d{4}-\d{2}-\d{2}$/.test(String(item.date || '')) && Array.isArray(item.participants));
+}
+
 export async function getGlobalAccountRecords() {
   const token = getAccountToken();
   if (accountRecordsInFlight && accountRecordsInFlightToken === token) return accountRecordsInFlight;

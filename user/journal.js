@@ -11,6 +11,7 @@ import {
   mountModal,
   openNotice,
   recordMiniCard,
+  miniCard,
   shortDate,
   v2ListEntries,
   v2ListEntry,
@@ -68,6 +69,67 @@ function money(value) {
 function readRecords(source) {
   const value = typeof source === 'function' ? source() : source;
   return Array.isArray(value) ? value : [];
+}
+
+function preliminaryBookingKey(booking) {
+  return JSON.stringify([String(booking.tenantId), String(booking.id)]);
+}
+
+function preliminaryProvider(booking) {
+  return [booking.professional?.name, booking.professional?.surname].filter(Boolean).join(' ');
+}
+
+function preliminaryVenue(booking) {
+  return [booking.workplace?.name, booking.workplace?.city].filter(Boolean).join(' · ');
+}
+
+function preliminaryServices(booking) {
+  return booking.participants.flatMap(participant => (participant.procedures || []).map(procedure => String(procedure.name || ''))).filter(Boolean).join(' · ');
+}
+
+export function preliminaryBookingMiniCard(booking) {
+  return miniCard({
+    recordLayout: {
+      headerMode: 'person',
+      identity: 'Предварительная запись',
+      moment: 'Желаемая дата · ' + shortDate(booking.date, ''),
+      services: [
+        ...[preliminaryProvider(booking), preliminaryVenue(booking)].filter(Boolean).map(value => ({ value, strong: true })),
+        ...booking.participants.map(participant => ({
+          value: [participant.name, (participant.procedures || []).map(procedure => String(procedure.name || '')).filter(Boolean).join(' · ')].filter(Boolean).join(' — '),
+        })),
+      ],
+    },
+    aria: 'Предварительная запись',
+    data: `data-user-preliminary-card="${escapeHtml(preliminaryBookingKey(booking))}"`,
+    interactive: true,
+  });
+}
+
+export function openPreliminaryBooking(booking) {
+  const content = [
+    { label: 'Желаемая дата', value: shortDate(booking.date, '') },
+    { label: 'Профессионал', value: preliminaryProvider(booking) },
+    { label: 'Место', value: preliminaryVenue(booking) },
+    { label: 'Адрес', value: booking.workplace?.address || '' },
+    ...booking.participants.map(participant => ({
+      label: participant.name || '',
+      value: (participant.procedures || []).map(procedure => String(procedure.name || '')).filter(Boolean).join(' · '),
+    })),
+  ].filter(row => row.value);
+  const fields = content.map(row => `<div class="mini-card__row"><span class="mini-card__row-label">${escapeHtml(row.label)}</span><strong class="mini-card__row-value">${escapeHtml(row.value)}</strong></div>`).join('');
+  return mountModal(document.body, modal(
+    `<div data-user-preliminary-details>${fields}<p>Дата предварительная. Время ещё не назначено.</p></div>`,
+    { variant: 's', surface: 'app', title: 'Предварительная запись' },
+  ));
+}
+
+function bindPreliminaryList(root, bookings) {
+  const byKey = new Map(bookings.map(booking => [preliminaryBookingKey(booking), booking]));
+  root.querySelectorAll('[data-user-journal-preliminary]').forEach(node => node.addEventListener('click', () => {
+    const booking = byKey.get(node.dataset.userJournalPreliminary);
+    if (booking) openPreliminaryBooking(booking);
+  }));
 }
 
 function recordId(record = {}) {
@@ -352,7 +414,7 @@ function openJournalEventPreview(event, rerender) {
   if (preview) void markPersonalEntitySeen('event', eventId(event));
 }
 
-function renderDay(root, { date, records, navigationRoot, onChange, openRecord, onNoteCreated }) {
+function renderDay(root, { date, records, preliminaryBookings, navigationRoot, onChange, openRecord, onNoteCreated }) {
   if (navigationRoot) initDateNavigator(navigationRoot, { date, onChange });
   const day = dateKey(date);
   let disposed = false;
@@ -360,6 +422,7 @@ function renderDay(root, { date, records, navigationRoot, onChange, openRecord, 
   const rerender = () => {
     if (disposed || !root.isConnected || root.querySelector('[data-record-creation-flow]')) return;
     disposeClock();
+    const preliminary = readRecords(preliminaryBookings).filter(booking => booking.date === day);
     root.innerHTML = '<div data-user-journal-day-content><div data-user-journal-timeline></div></div>';
     const visible = readRecords(records)
       .filter((record) => String(record?.date || '').slice(0, 10) === day)
@@ -375,7 +438,22 @@ function renderDay(root, { date, records, navigationRoot, onChange, openRecord, 
     const timeline = root.querySelector('[data-user-journal-timeline]');
     if (!timeline) return;
     timeline.innerHTML = journalDayTimeline({ from: JOURNAL_DAY_FROM, to: JOURNAL_DAY_TO, usages, day });
-    disposeClock = initJournalDayTimeline(timeline, {
+    // The white Journal itself owns the date-only cards. They occupy no time
+    // slot and the usage/current-time tracks retain their original alignment.
+    const grid = timeline.querySelector('.time-timeline');
+    let resizePreliminary = null;
+    if (grid && preliminary.length) {
+      grid.insertAdjacentHTML('afterbegin', `<div data-user-journal-preliminary-day>${preliminary.map(preliminaryDayEntry).join('')}</div>`);
+      bindPreliminaryList(grid, preliminary);
+      const cloud = grid.querySelector('[data-user-journal-preliminary-day]');
+      const alignTracks = () => grid.style.setProperty('--user-preliminary-offset', cloud.getBoundingClientRect().height + 'px');
+      alignTracks();
+      if (typeof ResizeObserver === 'function') {
+        resizePreliminary = new ResizeObserver(alignTracks);
+        resizePreliminary.observe(cloud);
+      }
+    }
+    const stopClock = initJournalDayTimeline(timeline, {
       onUsageClick: ({ usageId }) => {
         const id = String(usageId || '');
         const event = eventById.get(id);
@@ -388,6 +466,7 @@ function renderDay(root, { date, records, navigationRoot, onChange, openRecord, 
       },
       onSlotClick: ({ from }) => openDayAction({ day, from, targetSource, rerender, onNoteCreated }),
     });
+    disposeClock = () => { resizePreliminary?.disconnect(); stopClock(); };
   };
   if (!accountEventsLoaded()) void loadAccountEvents().then(rerender).catch(() => {});
   void syncAccountCalendars().then(async (result) => {
@@ -411,10 +490,10 @@ function monthEventColor(event = {}) {
   return /^#[0-9A-Fa-f]{6}$/.test(color) ? color : EVENT_DEFAULT_COLOR;
 }
 
-function monthData(records = [], events = []) {
+function monthData(records = [], events = [], preliminaryBookings = []) {
   const index = new Map();
   const day = (key) => {
-    if (!index.has(key)) index.set(key, { records: [], events: [] });
+    if (!index.has(key)) index.set(key, { records: [], events: [], preliminary: [] });
     return index.get(key);
   };
 
@@ -428,6 +507,9 @@ function monthData(records = [], events = []) {
     const key = String(event?.date || '').slice(0, 10);
     if (!key) return;
     day(key).events.push(event);
+  });
+  preliminaryBookings.forEach(booking => {
+    if (booking.date) day(booking.date).preliminary.push(booking);
   });
   return index;
 }
@@ -487,12 +569,13 @@ function monthDateContent(day = {}) {
   const counts = [
     records.length ? `<span>${records.length} зап</span>` : '',
     events.length ? `<span>${events.length} соб</span>` : '',
+    day.preliminary?.length ? `<span data-user-month-preliminary title="Предварительных записей: ${day.preliminary.length}">${day.preliminary.length} предв.</span>` : '',
   ].filter(Boolean).join('');
   const count = counts ? `<span class="calendar__date-count">${counts}</span>` : '';
   return `${fill}${count}`;
 }
 
-function renderMonth(root, { month, records, onDateSelect, onMonthChange }) {
+function renderMonth(root, { month, records, preliminaryBookings, onDateSelect, onMonthChange }) {
   let disposed = false;
   let visibleMonth = new Date(month);
 
@@ -501,7 +584,7 @@ function renderMonth(root, { month, records, onDateSelect, onMonthChange }) {
     root.innerHTML = '<div data-user-journal-calendar></div>';
     const calendar = root.querySelector('[data-user-journal-calendar]');
     if (!calendar) return;
-    const index = monthData(readRecords(records), getAccountEvents());
+    const index = monthData(readRecords(records), getAccountEvents(), readRecords(preliminaryBookings));
     initCalendar(calendar, {
       workingDates: [],
       month: visibleMonth,
@@ -546,6 +629,28 @@ function journalListCard({ label, title, date, from, duration = '', amount = '',
     data,
     aria,
     className: `journal-list-item ${className}`,
+  });
+}
+
+function preliminaryDayEntry(booking) {
+  return `<button type="button" class="journal-record journal-record--preliminary" data-user-journal-preliminary="${escapeHtml(preliminaryBookingKey(booking))}" aria-label="Предварительная запись">
+    <strong class="journal-record__identity">Предварительная запись</strong>
+    <span class="journal-record__service">${escapeHtml(preliminaryProvider(booking))}</span>
+    <span class="journal-record__service">${escapeHtml(preliminaryServices(booking))}</span>
+    <span>Желаемая дата · ${escapeHtml(shortDate(booking.date, ''))}</span>
+  </button>`;
+}
+
+function preliminaryListEntry(booking) {
+  return journalListCard({
+    label: 'Предварительная запись',
+    title: [preliminaryProvider(booking), preliminaryServices(booking)].filter(Boolean).join(' · '),
+    date: booking.date,
+    status: 'Время не назначено',
+    fillColor: '#FFFFFF',
+    className: 'journal-list-preliminary',
+    data: `data-user-journal-preliminary="${escapeHtml(preliminaryBookingKey(booking))}"`,
+    aria: 'Предварительная запись',
   });
 }
 
@@ -622,6 +727,8 @@ function deletedNoticeEntry(notice = {}) {
 }
 
 function listItemAppointmentTime(item, edge = 'from') {
+  // Date-only sorting key; never passed to the timed grid.
+  if (item?.type === 'preliminary') return Date.parse(item.value.date + 'T00:00:00');
   if (item?.type === 'deleted-notice') {
     const scheduled = eventAppointmentTime(item.value, edge);
     return Number.isFinite(scheduled) ? scheduled : Date.parse(String(item.value?.removedAt || ''));
@@ -633,6 +740,7 @@ function listItemAppointmentTime(item, edge = 'from') {
 }
 
 function listItemEntry(item) {
+  if (item?.type === 'preliminary') return preliminaryListEntry(item.value);
   if (item?.type === 'deleted-notice') return deletedNoticeEntry(item.value);
   return item?.type === 'event'
     ? eventListEntry(item.value)
@@ -814,6 +922,11 @@ function filterCalendarItems(items, query) {
     if (query.filter === 'events' && !event) return false;
     if (query.filter === 'records' && event) return false;
     if (!words.length) return true;
+    if (item.type === 'preliminary') {
+      const text = searchHistoryText(['Предварительная запись', preliminaryProvider(value), preliminaryVenue(value),
+        preliminaryServices(value), value.date, shortDate(value.date, '')].join(' '));
+      return words.every(word => text.includes(word));
+    }
     const name = event ? value.title : (Array.isArray(value.procedures) ? value.procedures.map((item) => item?.name || '').join(' ') : '');
     const label = event ? 'Событие' : `Запись ${userHistoryRecordStatus(deleted ? { deleted: true } : value).label}`;
     const text = searchHistoryText([label, name, event ? value.description : '', value.workplaceName,
@@ -922,7 +1035,7 @@ function bindHistorySelection(root, selection, ordered, hiddenKeys, draw) {
   };
 }
 
-function renderList(root, { records, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery, journalListQuery, onOpenHistoryReceipt, historySelection, historyRecordAppearance, openRecord }) {
+function renderList(root, { records, preliminaryBookings, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery, journalListQuery, onOpenHistoryReceipt, historySelection, historyRecordAppearance, openRecord }) {
   let disposed = false;
   // Keep the same deleted rows while switching List modes; never flash them away.
   let deletedNotices = deletedHistory.items;
@@ -937,6 +1050,7 @@ function renderList(root, { records, hiddenKeys, deletedHistory, loadDeletedHist
     }
     const recordRows = readRecords(records);
     const eventRows = getAccountEvents();
+    const preliminaryRows = historyQuery ? [] : readRecords(preliminaryBookings);
     const currentKeys = new Set(recordRows.map((row) => JSON.stringify([
       String(row.tenantId || ''), recordId(row),
     ])));
@@ -949,6 +1063,7 @@ function renderList(root, { records, hiddenKeys, deletedHistory, loadDeletedHist
     const allItems = [
       ...recordRows.map((value) => ({ type: 'record', value })),
       ...eventRows.map((value) => ({ type: 'event', value })),
+      ...preliminaryRows.map(value => ({ type: 'preliminary', value })),
       ...deletedRows.map((value) => ({ type: 'deleted-notice', value })),
     ];
 
@@ -979,6 +1094,7 @@ function renderList(root, { records, hiddenKeys, deletedHistory, loadDeletedHist
 
     const ordered = sortCalendarItems(items, journalListQuery?.sort || 'newest');
     root.innerHTML = v2ListEntries(ordered.map((item) => listItemEntry(item)));
+    bindPreliminaryList(root, preliminaryRows);
     bindListItems(root, recordRows, eventRows, deletedRows, draw, onOpenHistoryReceipt, openRecord);
   };
 
@@ -1096,6 +1212,7 @@ export function renderJournal(root, options = {}) {
       disposeView = renderDay(viewRoot, {
         date: selectedDate,
         records: visibleRecords,
+        preliminaryBookings: options.preliminaryBookings,
         navigationRoot,
         openRecord,
         onNoteCreated: options.onNoteCreated,
@@ -1109,6 +1226,7 @@ export function renderJournal(root, options = {}) {
       disposeView = renderMonth(viewRoot, {
         month: selectedDate,
         records: visibleRecords,
+        preliminaryBookings: options.preliminaryBookings,
         onMonthChange: (nextMonth) => {
           const day = Math.min(selectedDate.getDate(), new Date(nextMonth.getFullYear(), nextMonth.getMonth() + 1, 0).getDate());
           selectedDate = new Date(nextMonth.getFullYear(), nextMonth.getMonth(), day);
@@ -1122,7 +1240,7 @@ export function renderJournal(root, options = {}) {
         },
       });
     } else {
-      disposeView = renderList(viewRoot, { records: visibleRecords, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery, journalListQuery, onOpenHistoryReceipt: options.onOpenHistoryReceipt, historySelection, historyRecordAppearance: options.historyRecordAppearance, openRecord });
+      disposeView = renderList(viewRoot, { records: visibleRecords, preliminaryBookings: options.preliminaryBookings, hiddenKeys, deletedHistory, loadDeletedHistory, historyQuery: options.historyQuery, journalListQuery, onOpenHistoryReceipt: options.onOpenHistoryReceipt, historySelection, historyRecordAppearance: options.historyRecordAppearance, openRecord });
     }
 
     if (primaryRoot && !options.historyOnly) initViewNavigation(primaryRoot, {

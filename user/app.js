@@ -7,6 +7,7 @@ import {
   getGlobalAccount,
   getGlobalAccountPlatformState,
   getGlobalAccountRecords,
+  getAccountPreliminaryBookings,
   getGlobalAccountRelationships,
   getRememberedAccountIdentifier,
   isAccountSystemError,
@@ -85,6 +86,7 @@ function createState(initial = {}) {
     relationshipsLoaded: false,
     relationshipsPromise: null,
     accountRecords: [],
+    preliminaryBookings: [],
     accountRecordsLoaded: false,
     error: '',
     accountJournalDate: /^\d{4}-\d{2}-\d{2}$/.test(journalDate)
@@ -158,6 +160,8 @@ function shellCallbacks(root, state) {
       state.relationshipsLoaded = false;
       state.relationshipsPromise = null;
       state.accountRecords = [];
+      state.preliminaryBookings = [];
+      state.preliminaryBookingsPromise = null;
       state.overviewVenues?.clear();
       state.bookingProfessionalNames?.clear();
       state.accountRecordsLoaded = false;
@@ -194,7 +198,10 @@ function loadAccountContacts(root, state) {
 }
 
 function refreshVisibleRecords(root, state, { afterPending = false } = {}) {
-  if (state.recordsPromise && !afterPending) return;
+  if (state.recordsPromise && !afterPending) {
+    loadPreliminaryBookings(root, state);
+    return;
+  }
   state.accountRecordsLoaded = false;
   if (root.querySelector('[data-user-overview-bookings], [data-account-journal-root]')) {
     if (state.recordsPromise) void state.recordsPromise.then(() => {
@@ -207,7 +214,25 @@ function refreshVisibleRecords(root, state, { afterPending = false } = {}) {
   }
 }
 
+function loadPreliminaryBookings(root, state) {
+  if (state.preliminaryBookingsPromise) return;
+  const account = state.account;
+  const pending = getAccountPreliminaryBookings().then((items) => {
+    if (!root.isConnected || root.userRelationshipState !== state || state.account !== account) return;
+    state.preliminaryBookings = items;
+    root.querySelector('[data-account-journal-root]')?.userJournalRefresh?.();
+    root.querySelector('[data-user-overview-bookings]')?.userOverviewRefresh?.();
+  }).catch(() => {
+    // Preserve the last confirmed snapshot on a failed refresh. Ordinary records
+    // are independently loaded and do not depend on the preliminary endpoint.
+  }).finally(() => {
+    if (state.preliminaryBookingsPromise === pending) state.preliminaryBookingsPromise = null;
+  });
+  state.preliminaryBookingsPromise = pending;
+}
+
 function loadAccountRecords(root, state) {
+  loadPreliminaryBookings(root, state);
   if (state.accountRecordsLoaded || state.recordsPromise) return;
   const account = state.account;
   const pending = getGlobalAccountRecords().then((records) => {
