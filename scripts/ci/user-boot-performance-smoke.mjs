@@ -1659,7 +1659,20 @@ try {
   }];
   const prelimPage=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
   try {
-    await prelimPage.addInitScript(()=>{window.__USER_API_BASE__=location.origin;localStorage.setItem('user.account.token','perf-only-token');});
+    await prelimPage.addInitScript(()=>{
+      window.__USER_API_BASE__=location.origin;localStorage.setItem('user.account.token','perf-only-token');
+      window.__appBadgeCalls=[];
+      Object.defineProperty(navigator,'setAppBadge',{configurable:true,value:async count=>{window.__appBadgeCalls.push(count);}});
+      Object.defineProperty(navigator,'clearAppBadge',{configurable:true,value:async()=>{window.__appBadgeCalls.push(0);}});
+    });
+    let preRead=0;
+    const preNotice={id:'prelim-notice',tenantId:'own-pro',type:'booking.preliminary-created',entityType:'preliminary-booking',entityId:'preliminary-1',recordIds:[],createdAt:'2027-01-02T09:00:00Z'};
+    const unrelatedNotice={id:'other-notice',tenantId:'perf-tenant',type:'booking.created',entityType:'record',entityId:'perf-paid',recordIds:['perf-paid'],createdAt:'2027-01-02T09:00:00Z'};
+    await prelimPage.route('**/account/service-unseen',route=>route.fulfill({json:{items:[unrelatedNotice,...(preRead?[]:[preNotice])]}}));
+    await prelimPage.route('**/online-booking/own-pro/account/notifications/prelim-notice/read',route=>{
+      assert.equal(route.request().method(),'POST');preRead++;
+      return route.fulfill({json:{...preNotice,read:true}});
+    });
     await prelimPage.clock.setFixedTime(journalTestToday);
     await prelimPage.goto(pageUrl,{waitUntil:'load'});
     const prelimReadsBefore = preliminaryRequests;
@@ -1707,8 +1720,12 @@ try {
       await overviewCards.nth(1).scrollIntoViewIfNeeded();
       await prelimPage.screenshot({path:process.env.USER_PRELIMINARY_SCREENSHOT_PREFIX+'-2.png'});
     }
+    await prelimPage.waitForFunction(()=>window.__VA_TOOLS_SERVICE_UNSEEN__?.total===2&&window.__appBadgeCalls.includes(2+(window.__VA_TOOLS_ACCOUNT_UNREAD__?.total||0)));
     await overviewCard.click();
     await prelimPage.locator('[data-user-preliminary-details]').waitFor();
+    await prelimPage.waitForFunction(()=>window.__VA_TOOLS_SERVICE_UNSEEN__?.total===1&&window.__VA_TOOLS_SERVICE_UNSEEN__.items[0]?.id==='other-notice'&&window.__appBadgeCalls.at(-1)===1+(window.__VA_TOOLS_ACCOUNT_UNREAD__?.total||0));
+    assert.equal(preRead,1,'Exact unread preliminary notice acknowledged; other record stays unread');
+    console.log('PASS: existing User icon badge counts preliminary notice and clears exactly that notice on card open');
     assert.match(await prelimPage.locator('[data-user-preliminary-details]').textContent(),/Клиент A.*Стрижка.*Время ещё не назначено/s);
     assert.doesNotMatch(await prelimPage.locator('[data-user-preliminary-details]').textContent(),/Клиент B|Окраска/);
     await prelimPage.locator('[data-user-preliminary-details]').evaluate(node=>node.closest('[data-modal]').v2Close());
