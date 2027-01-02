@@ -13,6 +13,8 @@ assert.ok(!index.includes('apple-mobile-web-app-status-bar-style'), 'User must n
 const styles = [...index.matchAll(/<link\s+rel="stylesheet"\s+href="[^"]+"[^>]*>/g)].map(([link]) => link).join('');
 let releaseHistory;
 let recordsRequested = 0;
+let preliminaryItems = [];
+let preliminaryRequests = 0;
 const directoryQueries = [];
 let bookedFixture = null;
 let bookingWrites = 0;
@@ -72,6 +74,11 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/account/push/config') return send(res, { enabled: true, publicKey: 'fixture-key' });
   if (path === '/account/push/subscription' && req.method === 'GET') return send(res, { subscribed: platformPushSubscribed, enabled:true });
+  if (path === '/account/preliminary-bookings') {
+    preliminaryRequests++;
+    assert.equal(req.headers.authorization, 'Bearer perf-only-token');
+    return send(res, { items: preliminaryItems });
+  }
   if (path === '/account/records') {
     recordsRequested++;
     await pendingHistory;
@@ -1636,6 +1643,74 @@ try {
     releaseExclusions();
     await delayedPage.close();
   }
+
+  // Actual authenticated Overview and Journal entry points. The active
+  // preliminary source must never create a timed usage or historical receipt.
+  preliminaryItems = [{
+    id: 'preliminary-1', tenantId: 'own-pro', workplaceKey: 'studio', date: tomorrowJournalDate,
+    periodFrom: tomorrowJournalDate, periodTo: tomorrowJournalDate,
+    professional: { name: 'Профи', surname: 'Тест' },
+    workplace: { name: 'Фея', city: 'Анапа', address: 'Тестовый адрес' },
+    participants: [
+      { name: 'Клиент A', procedures: [{ id: 'cut', name: 'Предварительная стрижка', duration: 60 }] },
+      { name: 'Клиент B', procedures: [{ id: 'color', name: 'Предварительная окраска', duration: 90 }] },
+    ],
+  }];
+  const prelimPage=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+  try {
+    await prelimPage.addInitScript(()=>{window.__USER_API_BASE__=location.origin;localStorage.setItem('user.account.token','perf-only-token');});
+    await prelimPage.clock.setFixedTime(journalTestToday);
+    await prelimPage.goto(pageUrl,{waitUntil:'load'});
+    const prelimReadsBefore = preliminaryRequests;
+    await prelimPage.evaluate(()=>{window.__perfRender=import('/user/app.js').then(({renderUser})=>renderUser(document.querySelector('#user-content')));});
+    const shell = prelimPage.locator('[data-user-h-shell]');
+    const menu = shell.getByRole('navigation',{name:'Меню'});
+    const overviewCard = shell.locator('[data-user-overview-bookings] [data-user-preliminary-card]');
+    await overviewCard.waitFor({state:'visible', timeout:12000});
+    assert.ok(preliminaryRequests > prelimReadsBefore, 'Actual authenticated Overview reads active preliminary records');
+    const cardContent = await overviewCard.textContent();
+    assert.match(cardContent,/Предварительная запись.*Желаемая дата/s);
+    assert.match(cardContent,/Клиент A.*Предварительная стрижка.*Клиент B.*Предварительная окраска/s);
+    assert.doesNotMatch(cardContent,/Оплачено|К оплате|\d{2}:\d{2}/);
+    assert.equal(await overviewCard.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(255, 255, 255)');
+    await overviewCard.click();
+    await prelimPage.locator('[data-user-preliminary-details]').waitFor();
+    assert.match(await prelimPage.locator('[data-user-preliminary-details]').textContent(),/Время ещё не назначено/);
+    await prelimPage.locator('[data-user-preliminary-details]').evaluate(node=>node.closest('[data-modal]').v2Close());
+    await menu.getByRole('button',{name:'История',exact:true}).click();
+    assert.equal(await shell.locator('[data-user-journal-preliminary], [data-user-preliminary-card]').count(),0,'Preliminary is not in History');
+    await menu.getByRole('button',{name:'Настройки',exact:true}).click();
+    await shell.getByRole('checkbox',{name:'Личный журнал'}).click();
+    const day = shell.locator('[data-account-journal-root]');
+    await day.locator('.time-timeline').waitFor();
+    assert.equal(await day.locator('[data-user-journal-preliminary]').count(),0,'Only desired date has preliminary entry');
+    await shell.getByRole('button',{name:'Следующий день'}).click();
+    const dayPrelim = day.locator('[data-user-journal-preliminary-day] [data-user-journal-preliminary]');
+    await dayPrelim.waitFor();
+    assert.equal(await dayPrelim.evaluate(node => Boolean(node.closest('.time-timeline')) && !node.closest('.time-timeline__usages')),true,'Preliminary is in the white Journal itself but not a time usage');
+    const geometry = await dayPrelim.evaluate(node=>{
+      const grid=node.closest('.time-timeline'), slot=grid.querySelector('[data-time-slot-from]'), track=grid.querySelector('.time-timeline__usages');
+      return {cardEnd:node.getBoundingClientRect().bottom, slotStart:slot.getBoundingClientRect().top, trackStart:track.getBoundingClientRect().top, color:getComputedStyle(grid).backgroundColor};
+    });
+    assert.ok(geometry.cardEnd <= geometry.slotStart + 1 && Math.abs(geometry.slotStart - geometry.trackStart) <= 1 && geometry.color === 'rgb(255, 255, 255)','White preliminary cloud is above timed lines, which stay aligned');
+    assert.doesNotMatch(await dayPrelim.textContent(),/\d{2}:\d{2}|Оплачено|К оплате/);
+    await shell.getByRole('tab',{name:'Месяц',exact:true}).click();
+    const monthPrelim = day.locator('[data-calendar-date="'+tomorrowJournalDate+'"] [data-user-month-preliminary]');
+    await monthPrelim.waitFor();
+    assert.equal(await monthPrelim.textContent(),'1 предв.');
+    await shell.getByRole('tab',{name:/^Список/}).click();
+    const listPrelim = day.locator('[data-user-journal-preliminary]');
+    await listPrelim.waitFor();
+    assert.equal(await listPrelim.count(),1);
+    assert.match(await listPrelim.textContent(),/Время не назначено/);
+    preliminaryItems = []; // Represents server conversion/cancellation of the preliminary request.
+    await menu.getByRole('button',{name:'Контакты',exact:true}).click();
+    await menu.getByRole('button',{name:'Журнал',exact:true}).click();
+    await prelimPage.waitForFunction(()=>document.querySelector('#user-content').userRelationshipState.preliminaryBookings.length===0);
+    await shell.getByRole('tab',{name:/^Список/}).click();
+    await listPrelim.waitFor({state:'hidden'});
+    console.log('PASS: authenticated preliminary Overview, date-only Journal cloud, Month/List, no timed slots/history/payment, disappearance after server removal');
+  } finally { preliminaryItems=[]; await prelimPage.close(); }
 
   const authPage=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
   let releaseLogin; const heldLogin=new Promise(resolve=>{releaseLogin=resolve;}); let loginPosts=0;

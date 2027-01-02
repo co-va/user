@@ -416,6 +416,21 @@ html:not(.keyboard-open) .app-shell:has([data-user-h-shell]) { --user-h-screen-h
 .user-overview-event-card > .user-h-control:hover,
 .user-overview-event-card > .user-h-control[aria-expanded="true"] { background: var(--surface-dark); color: var(--white); }
 .user-overview-event-card .note-sticker__title { padding-inline-end: calc(var(--ui-header-action-size) + 2px); }
+/* Date-only preliminary requests share the Journal's white field, not a time slot. */
+.time-timeline > [data-user-journal-preliminary-day] {
+  margin-inline: 56px 10px;
+  padding-block: 4px 12px;
+  display: grid;
+  gap: 8px;
+}
+[data-user-journal-preliminary-day] .journal-record--preliminary {
+  position: relative;
+  height: auto;
+  background: var(--white);
+}
+.time-timeline:has(> [data-user-journal-preliminary-day]) > :is(.time-timeline__usages, .time-timeline__now-track) {
+  top: calc(8px + var(--user-preliminary-offset, 0px));
+}
 .user-overview-records-rail { padding-inline: 0; scroll-padding-inline: 0; }
 .user-overview-records-rail > .mini-card { scroll-snap-align: start; }
 .user-event-preview .note-sticker--event {
