@@ -89,19 +89,19 @@ export function getServiceUnseenState() {
 
 function normalizeAccountItems(payload) {
   return (Array.isArray(payload?.items) ? payload.items : [])
-    .filter((item) => text(item?.entityType).toLowerCase() === 'record' && afterRollout(item?.createdAt))
+    .filter((item) => ['record','preliminary-booking'].includes(text(item?.entityType).toLowerCase()) && afterRollout(item?.createdAt))
     .map((item) => ({
       id: text(item?.id),
       tenantId: text(item?.tenantId),
       type: text(item?.type),
-      entityType: 'record',
+      entityType: text(item?.entityType).toLowerCase(),
       entityId: text(item?.entityId),
-      recordIds: recordIds(item?.recordIds?.length ? item.recordIds : [item?.entityId]),
+      recordIds: text(item?.entityType).toLowerCase()==='record'?recordIds(item?.recordIds?.length ? item.recordIds : [item?.entityId]):[],
       date: text(item?.date).slice(0, 10),
       createdAt: item?.createdAt || '',
       owner: 'account',
     }))
-    .filter((item) => item.id && item.recordIds.length);
+    .filter((item) => item.id && (item.entityType==='preliminary-booking'?item.tenantId&&item.entityId:item.recordIds.length));
 }
 
 function journalRecordIdentity(row) {
@@ -198,6 +198,39 @@ export async function markRecordsSeen(ids, { force = false, tenantId = '' } = {}
   finally { keys.forEach(key => seenInFlight.delete(key)); }
 }
 
+function preliminaryIdentity(row) {
+  try {
+    const key=JSON.parse(row?.dataset?.preliminaryBookingKey||row?.dataset?.userJournalPreliminary||'');
+    return Array.isArray(key)&&key.length===2?{tenantId:text(key[0]),id:text(key[1])}:null;
+  } catch {return null;}
+}
+
+async function markPreliminarySeen({tenantId,id}) {
+  const session=accountSession();const token=session.token;
+  if(!token||!tenantId||!id)return;
+  const items=getServiceUnseenState().items.filter(item=>item.entityType==='preliminary-booking'&&item.tenantId===tenantId&&item.entityId===id);
+  const completed=new Set();
+  await Promise.all(items.map(async item=>{
+    const key=JSON.stringify([token,session.revision,'preliminary-notice',item.id]);
+    if(seenInFlight.has(key))return;
+    seenInFlight.add(key);
+    try {
+      const result=await accountRequest('/account/service-unseen/seen',{
+        auth:true,method:'POST',body:JSON.stringify({tenantId,notificationIds:[item.id]})
+      },'Не удалось отметить уведомление прочитанным');
+      assertAccountSession(session);
+      if(result?.tenantId!==tenantId||!Array.isArray(result.notificationIds)||result.notificationIds.length!==1||result.notificationIds[0]!==item.id||!Number.isInteger(result.seen)||result.seen<1)return;
+      completed.add(item.id);
+      if(refreshAcknowledged?.token===token&&refreshAcknowledged.revision===session.revision)refreshAcknowledged.noticeIds.add(item.id);
+    } catch { /* Leave unread until the server confirms the exact notice. */ }
+    finally {seenInFlight.delete(key);}
+  }));
+  if(completed.size){
+    try{assertAccountSession(session);}catch{return;}
+    publish(getServiceUnseenState().items.filter(item=>!completed.has(item.id)));
+  }
+}
+
 function publish(items) {
   const state = publishServiceUnseen(items);
   syncMarkers();
@@ -219,13 +252,13 @@ export async function refreshServiceUnseen() {
   }
   refreshBusy=true;refreshQueued=false;
   const acknowledged=new Set();
-  const active={token,revision:session.revision,ids:acknowledged};
+  const active={token,revision:session.revision,ids:acknowledged,noticeIds:new Set()};
   refreshAcknowledged=active;
   try {
     const payload = await accountRequest('/account/service-unseen', { auth: true }, 'Не удалось обновить сервисные уведомления');
     assertAccountSession(session);
     if (payload && Array.isArray(payload.items))
-      publish(normalizeAccountItems(payload).filter(item=>!item.recordIds.some(id=>acknowledged.has(seenKey(item.tenantId,id)))));
+      publish(normalizeAccountItems(payload).filter(item=>!active.noticeIds.has(item.id)&&!item.recordIds.some(id=>acknowledged.has(seenKey(item.tenantId,id)))));
   } catch {
     // Notifications must never block the User application.
   } finally {
@@ -255,6 +288,8 @@ export function startServiceUnseenRuntime() {
   };
   const onPush = (event)=>{if(event.data?.type==='va-tools:push-unread')onFocus();};
   const onClick = (event) => {
+    const pre=event.target.closest?.('[data-preliminary-booking-key],[data-user-journal-preliminary]');
+    if(pre){const identity=preliminaryIdentity(pre);if(identity)void markPreliminarySeen(identity);return;}
     const row = event.target.closest?.('[data-journal-list-record],[data-user-journal-record]');
     if (!row || !unseenForRow(row)) return;
     const { recordId, tenantId } = journalRecordIdentity(row);

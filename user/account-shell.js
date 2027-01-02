@@ -62,7 +62,7 @@ import { notificationSettings } from '../ui/settings/index.js';
 import { openAccountConsentSettings } from './consent-settings.js';
 import { openAccountPasswordSettings } from './password-settings.js';
 import { openAccountPersonalDataZ } from './personal-data.js';
-import { canSetUserRecordReminder, openUserRecordActions, recordDiscountLabel, recordDurationLabel, renderJournal, targetSourceFor, userRecordMiniCard, preliminaryBookingMiniCard, openPreliminaryBooking } from './journal.js';
+import { canSetUserRecordReminder, openUserRecordActions, recordDiscountLabel, recordDurationLabel, renderJournal, targetSourceFor, userRecordMiniCard, preliminaryBookingCards, openPreliminaryBooking } from './journal.js';
 import { accountEventActions, getAccountEvents, loadAccountEvents } from '../core/event/account-owner.js';
 import { getServiceUnseenState, journalHiddenSnapshot, loadJournalHiddenRecords, markRecordsSeen } from '../core/notifications/service-unseen.js';
 import { getChatUnreadCount } from '../core/notifications/app-badge.js';
@@ -467,8 +467,8 @@ function renderAccountMenu(root, state, handlers) {
         if (event.target !== preliminaryCard || !['Enter', ' '].includes(event.key)) return;
         event.preventDefault();
       }
-      const booking = shownPreliminary.get(preliminaryCard.dataset.userPreliminaryCard);
-      if (booking) openPreliminaryBooking(booking);
+      const item = shownPreliminary.get(preliminaryCard.dataset.userPreliminaryCard);
+      if (item) openPreliminaryBooking(item.booking, item.participant);
       return;
     }
     const card = event.target.closest('[data-user-overview-receipt]');
@@ -645,7 +645,8 @@ function renderAccountMenu(root, state, handlers) {
     if (!alive()) return;
     const now = Date.now();
     const preliminary = Array.isArray(state.preliminaryBookings) ? state.preliminaryBookings : [];
-    shownPreliminary = new Map(preliminary.map(booking => [JSON.stringify([String(booking.tenantId), String(booking.id)]), booking]));
+    const preliminaryCards = preliminary.flatMap(preliminaryBookingCards);
+    shownPreliminary = new Map(preliminaryCards.map(item => [item.key, item]));
     const rail = host.querySelector('[data-v2-horizontal-rail]');
     const offset = rail?.scrollLeft || 0;
     shown = hiddenRecordsLoaded ? overviewBookings((records() || []).filter((record) =>
@@ -661,7 +662,7 @@ function renderAccountMenu(root, state, handlers) {
         overview: { ...display, data: `data-user-overview-receipt="${index}"${reminder}` },
       });
     });
-    cards.unshift(...preliminary.map(preliminaryBookingMiniCard));
+    cards.unshift(...preliminaryCards.map(item => item.card));
     const markup = (hiddenRecordsError && !hiddenRecordsLoaded ? '<div class="muted">Не удалось проверить скрытые записи. Откройте раздел повторно.</div>' : '') + (cards.length ? `<section class="user-overview-section"><h2 class="user-overview-section__title">Запись</h2>${cards.length > 1 ? miniCardRail(cards, { className: 'user-overview-records-rail' }) : miniCardStack(cards)}</section>` : '');
     if (host.overviewMarkup !== markup) {
       host.overviewMarkup = markup;

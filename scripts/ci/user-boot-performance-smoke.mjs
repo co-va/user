@@ -1649,33 +1649,87 @@ try {
   preliminaryItems = [{
     id: 'preliminary-1', tenantId: 'own-pro', workplaceKey: 'studio', date: tomorrowJournalDate,
     periodFrom: tomorrowJournalDate, periodTo: tomorrowJournalDate,
-    professional: { name: 'Профи', surname: 'Тест' },
+    professional: { name: 'Александр', surname: 'Тестовый' },
     workplace: { name: 'Фея', city: 'Анапа', address: 'Тестовый адрес' },
     participants: [
-      { name: 'Клиент A', procedures: [{ id: 'cut', name: 'Предварительная стрижка', duration: 60 }] },
-      { name: 'Клиент B', procedures: [{ id: 'color', name: 'Предварительная окраска', duration: 90 }] },
+      { id: 'p-a', name: 'Клиент A', isBooker: true, procedures: [{ id: 'cut', name: 'Стрижка', duration: 60, cost: 4000, priceText: 'от 4 000 ₽' }], finance: { serviceTotal: 4000, planTotal: null, discountTotal: null }, totalText: 'от 4 000 ₽', discountText: '—' },
+      { id: 'p-b', name: 'Клиент B', isBooker: false, procedures: [{ id: 'color', name: 'Окраска', duration: 90, cost: 8000, priceText: '8 000 ₽' }], finance: { serviceTotal: 8000, planTotal: 7200, discountTotal: 800 }, totalText: '7 200 ₽', discountText: '800 ₽' },
+
     ],
   }];
   const prelimPage=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
   try {
-    await prelimPage.addInitScript(()=>{window.__USER_API_BASE__=location.origin;localStorage.setItem('user.account.token','perf-only-token');});
+    await prelimPage.addInitScript(()=>{
+      window.__USER_API_BASE__=location.origin;localStorage.setItem('user.account.token','perf-only-token');
+      window.__appBadgeCalls=[];
+      Object.defineProperty(navigator,'setAppBadge',{configurable:true,value:async count=>{window.__appBadgeCalls.push(count);}});
+      Object.defineProperty(navigator,'clearAppBadge',{configurable:true,value:async()=>{window.__appBadgeCalls.push(0);}});
+    });
+    let preRead=0;
+    const preNotice={id:'prelim-notice',tenantId:'own-pro',type:'booking.preliminary-created',entityType:'preliminary-booking',entityId:'preliminary-1',recordIds:[],createdAt:'2027-01-02T09:00:00Z'};
+    const unrelatedNotice={id:'other-notice',tenantId:'perf-tenant',type:'booking.created',entityType:'record',entityId:'perf-paid',recordIds:['perf-paid'],createdAt:'2027-01-02T09:00:00Z'};
+    await prelimPage.route('**/account/service-unseen',route=>route.fulfill({json:{items:[unrelatedNotice,...(preRead?[]:[preNotice])]}}));
+    await prelimPage.route('**/account/service-unseen/seen',route=>{
+      const body=route.request().postDataJSON();
+      if(!body.notificationIds)return route.continue();
+      assert.deepEqual(body,{tenantId:'own-pro',notificationIds:['prelim-notice']});preRead++;
+      return route.fulfill({json:{tenantId:'own-pro',notificationIds:['prelim-notice'],seen:1}});
+    });
     await prelimPage.clock.setFixedTime(journalTestToday);
     await prelimPage.goto(pageUrl,{waitUntil:'load'});
     const prelimReadsBefore = preliminaryRequests;
     await prelimPage.evaluate(()=>{window.__perfRender=import('/user/app.js').then(({renderUser})=>renderUser(document.querySelector('#user-content')));});
     const shell = prelimPage.locator('[data-user-h-shell]');
     const menu = shell.getByRole('navigation',{name:'Меню'});
-    const overviewCard = shell.locator('[data-user-overview-bookings] [data-user-preliminary-card]');
+    const overviewCards = shell.locator('[data-user-overview-bookings] [data-user-preliminary-card]');
+    const overviewCard = overviewCards.first();
     await overviewCard.waitFor({state:'visible', timeout:12000});
     assert.ok(preliminaryRequests > prelimReadsBefore, 'Actual authenticated Overview reads active preliminary records');
-    const cardContent = await overviewCard.textContent();
-    assert.match(cardContent,/Предварительная запись.*Желаемая дата/s);
-    assert.match(cardContent,/Клиент A.*Предварительная стрижка.*Клиент B.*Предварительная окраска/s);
-    assert.doesNotMatch(cardContent,/Оплачено|К оплате|\d{2}:\d{2}/);
-    assert.equal(await overviewCard.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(255, 255, 255)');
+    assert.equal(await overviewCards.count(), 2, 'Two participants receive two separate standard mini-cards');
+    const cardContent = await overviewCards.evaluateAll(nodes => nodes.map(node => {
+      const field = selector => node.querySelector(selector)?.textContent?.trim() || '';
+      const rect = node.getBoundingClientRect();
+      const provider = node.querySelector('.mini-card__record-phone');
+      return {
+        label:field('.mini-card__record-identity'),
+        provider:field('.mini-card__record-phone'),
+        date:field('.mini-card__record-moment'),
+        service:field('.mini-card__record-center .mini-card__line-text'),
+        price:field('.mini-card__record-center .mini-card__line-right'),
+        footer:[...node.querySelectorAll('.mini-card__record-stat')].map(stat => [stat.querySelector('.mini-card__record-stat-label')?.textContent,stat.querySelector('.mini-card__record-stat-value')?.textContent]),
+        noClip:provider.scrollWidth <= provider.clientWidth + 1,
+        width:Math.round(rect.width),height:Math.round(rect.height),
+        white:getComputedStyle(node).backgroundColor,
+        text:node.textContent,
+      };
+    }));
+    for (const card of cardContent) {
+      assert.equal(card.label,'Предварительная запись');
+      assert.equal(card.provider,'Александр Тестовый');
+      assert.match(card.date,/Желаемая дата/);
+      assert.doesNotMatch(card.text,/Оплачено|К оплате|\d{2}:\d{2}|Фея|Анапа|Клиент A/);
+      assert.deepEqual([card.width,card.height,card.white,card.noClip],[290,200,'rgb(255, 255, 255)',true]);
+    }
+    assert.doesNotMatch(cardContent[0].text,/Клиент B/,'Own card never shows another participant');
+    assert.match(cardContent[1].text,/Клиент B.*Окраска/s,'Only an explicitly different participant has a name in the body');
+    assert.deepEqual(cardContent.map(({service,price,footer})=>({service,price,footer})),[
+      {service:'Стрижка',price:'от 4 000 ₽',footer:[['Время','1 ч'],['Скидка','—'],['Итого','от 4 000 ₽']]},
+      {service:'Окраска',price:'8 000 ₽',footer:[['Время','1 ч 30 мин'],['Скидка','800 ₽'],['Итого','7 200 ₽']]},
+    ]);
+    if(process.env.USER_PRELIMINARY_SCREENSHOT_PREFIX){
+      await overviewCard.scrollIntoViewIfNeeded();
+      await prelimPage.screenshot({path:process.env.USER_PRELIMINARY_SCREENSHOT_PREFIX+'-1.png'});
+      await overviewCards.nth(1).scrollIntoViewIfNeeded();
+      await prelimPage.screenshot({path:process.env.USER_PRELIMINARY_SCREENSHOT_PREFIX+'-2.png'});
+    }
+    await prelimPage.waitForFunction(()=>window.__VA_TOOLS_SERVICE_UNSEEN__?.total===2&&window.__appBadgeCalls.includes(2+(window.__VA_TOOLS_ACCOUNT_UNREAD__?.total||0)));
     await overviewCard.click();
     await prelimPage.locator('[data-user-preliminary-details]').waitFor();
-    assert.match(await prelimPage.locator('[data-user-preliminary-details]').textContent(),/Время ещё не назначено/);
+    await prelimPage.waitForFunction(()=>window.__VA_TOOLS_SERVICE_UNSEEN__?.total===1&&window.__VA_TOOLS_SERVICE_UNSEEN__.items[0]?.id==='other-notice'&&window.__appBadgeCalls.at(-1)===1+(window.__VA_TOOLS_ACCOUNT_UNREAD__?.total||0));
+    assert.equal(preRead,1,'Exact unread preliminary notice acknowledged; other record stays unread');
+    console.log('PASS: existing User icon badge counts preliminary notice and clears exactly that notice on card open');
+    assert.match(await prelimPage.locator('[data-user-preliminary-details]').textContent(),/Клиент A.*Стрижка.*Время ещё не назначено/s);
+    assert.doesNotMatch(await prelimPage.locator('[data-user-preliminary-details]').textContent(),/Клиент B|Окраска/);
     await prelimPage.locator('[data-user-preliminary-details]').evaluate(node=>node.closest('[data-modal]').v2Close());
     await menu.getByRole('button',{name:'История',exact:true}).click();
     assert.equal(await shell.locator('[data-user-journal-preliminary], [data-user-preliminary-card]').count(),0,'Preliminary is not in History');
@@ -1709,7 +1763,7 @@ try {
     await prelimPage.waitForFunction(()=>document.querySelector('#user-content').userRelationshipState.preliminaryBookings.length===0);
     await shell.getByRole('tab',{name:/^Список/}).click();
     await listPrelim.waitFor({state:'hidden'});
-    console.log('PASS: authenticated preliminary Overview, date-only Journal cloud, Month/List, no timed slots/history/payment, disappearance after server removal');
+    console.log('PASS: two participant-specific preliminary standard cards with provider, desired date, exact price and three-column footer; date-only Journal cloud, Month/List, no timed slots/history/payment');
   } finally { preliminaryItems=[]; await prelimPage.close(); }
 
   const authPage=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
