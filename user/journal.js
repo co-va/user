@@ -11,7 +11,6 @@ import {
   mountModal,
   openNotice,
   recordMiniCard,
-  miniCard,
   shortDate,
   v2ListEntries,
   v2ListEntry,
@@ -87,34 +86,42 @@ function preliminaryServices(booking) {
   return booking.participants.flatMap(participant => (participant.procedures || []).map(procedure => String(procedure.name || ''))).filter(Boolean).join(' · ');
 }
 
-export function preliminaryBookingMiniCard(booking) {
-  return miniCard({
-    recordLayout: {
-      headerMode: 'person',
-      identity: 'Предварительная запись',
-      moment: 'Желаемая дата · ' + shortDate(booking.date, ''),
-      services: [
-        ...[preliminaryProvider(booking), preliminaryVenue(booking)].filter(Boolean).map(value => ({ value, strong: true })),
-        ...booking.participants.map(participant => ({
-          value: [participant.name, (participant.procedures || []).map(procedure => String(procedure.name || '')).filter(Boolean).join(' · ')].filter(Boolean).join(' — '),
-        })),
-      ],
-    },
-    aria: 'Предварительная запись',
-    data: `data-user-preliminary-card="${escapeHtml(preliminaryBookingKey(booking))}"`,
-    interactive: true,
+export function preliminaryBookingCards(booking) {
+  return booking.participants.map((participant, index) => {
+    const key = JSON.stringify([String(booking.tenantId), String(booking.id), index]);
+    const amount = participant.finance?.planTotal;
+    const discount = participant.finance?.discountTotal;
+    const numeric = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
+    const card = recordMiniCard({
+      confirmation: true,
+      viewer: true,
+      viewerIdentity: 'Предварительная запись',
+      viewerSubtitle: preliminaryProvider(booking),
+      date: 'Желаемая дата · ' + shortDate(booking.date, ''),
+      procedures: (participant.procedures || []).map(item => ({
+        name: String(item.name || 'Процедура'),
+        priceText: String(item.priceText || '') || (numeric(item.cost) ? money(item.cost) : '—'),
+      })),
+      duration: recordDurationLabel(participant) || '—',
+      discount: String(participant.discountText || '') || (numeric(discount) ? money(discount) : '—'),
+      total: String(participant.totalText || '') || (numeric(amount) ? money(amount) : '—'),
+      aria: 'Предварительная запись',
+      data: `data-user-preliminary-card="${escapeHtml(key)}" data-preliminary-booking-key="${escapeHtml(preliminaryBookingKey(booking))}"`,
+      interactive: true,
+    });
+    return { key, booking, participant, card };
   });
 }
 
-export function openPreliminaryBooking(booking) {
+export function openPreliminaryBooking(booking, participant = null) {
   const content = [
     { label: 'Желаемая дата', value: shortDate(booking.date, '') },
     { label: 'Профессионал', value: preliminaryProvider(booking) },
     { label: 'Место', value: preliminaryVenue(booking) },
     { label: 'Адрес', value: booking.workplace?.address || '' },
-    ...booking.participants.map(participant => ({
-      label: participant.name || '',
-      value: (participant.procedures || []).map(procedure => String(procedure.name || '')).filter(Boolean).join(' · '),
+    ...(participant ? [participant] : booking.participants).map(person => ({
+      label: person.name || '',
+      value: (person.procedures || []).map(procedure => String(procedure.name || '')).filter(Boolean).join(' · '),
     })),
   ].filter(row => row.value);
   const fields = content.map(row => `<div class="mini-card__row"><span class="mini-card__row-label">${escapeHtml(row.label)}</span><strong class="mini-card__row-value">${escapeHtml(row.value)}</strong></div>`).join('');
