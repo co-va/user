@@ -1669,9 +1669,11 @@ try {
     const preNotice={id:'prelim-notice',tenantId:'own-pro',type:'booking.preliminary-created',entityType:'preliminary-booking',entityId:'preliminary-1',recordIds:[],createdAt:'2027-01-02T09:00:00Z'};
     const unrelatedNotice={id:'other-notice',tenantId:'perf-tenant',type:'booking.created',entityType:'record',entityId:'perf-paid',recordIds:['perf-paid'],createdAt:'2027-01-02T09:00:00Z'};
     await prelimPage.route('**/account/service-unseen',route=>route.fulfill({json:{items:[unrelatedNotice,...(preRead?[]:[preNotice])]}}));
-    await prelimPage.route('**/online-booking/own-pro/account/notifications/prelim-notice/read',route=>{
-      assert.equal(route.request().method(),'POST');preRead++;
-      return route.fulfill({json:{...preNotice,read:true}});
+    await prelimPage.route('**/account/service-unseen/seen',route=>{
+      const body=route.request().postDataJSON();
+      if(!body.notificationIds)return route.continue();
+      assert.deepEqual(body,{tenantId:'own-pro',notificationIds:['prelim-notice']});preRead++;
+      return route.fulfill({json:{tenantId:'own-pro',notificationIds:['prelim-notice'],seen:1}});
     });
     await prelimPage.clock.setFixedTime(journalTestToday);
     await prelimPage.goto(pageUrl,{waitUntil:'load'});

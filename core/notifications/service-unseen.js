@@ -215,11 +215,11 @@ async function markPreliminarySeen({tenantId,id}) {
     if(seenInFlight.has(key))return;
     seenInFlight.add(key);
     try {
-      const result=await accountRequest('/online-booking/'+encodeURIComponent(tenantId)+'/account/notifications/'+encodeURIComponent(item.id)+'/read',{
-        auth:true,method:'POST',body:'{}'
+      const result=await accountRequest('/account/service-unseen/seen',{
+        auth:true,method:'POST',body:JSON.stringify({tenantId,notificationIds:[item.id]})
       },'Не удалось отметить уведомление прочитанным');
       assertAccountSession(session);
-      if(result?.id!==item.id||result?.read!==true||result.entityType!=='preliminary-booking'||result.entityId!==id)return;
+      if(result?.tenantId!==tenantId||!Array.isArray(result.notificationIds)||result.notificationIds.length!==1||result.notificationIds[0]!==item.id||!Number.isInteger(result.seen)||result.seen<1)return;
       completed.add(item.id);
       if(refreshAcknowledged?.token===token&&refreshAcknowledged.revision===session.revision)refreshAcknowledged.noticeIds.add(item.id);
     } catch { /* Leave unread until the server confirms the exact notice. */ }
